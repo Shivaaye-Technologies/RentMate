@@ -472,11 +472,11 @@ export function ActivePill({ label }: { label: string }) {
   );
 }
 
-/** The pass / like / special-like buttons under a profile. */
+/** The pass / like / book buttons under a profile. The blue star books a meetup with a verified companion. */
 export function ActionBar(props: {
   onPass: () => void;
   onLike: () => void;
-  onSuperLike?: () => void;
+  onBook?: () => void;
   busy?: boolean;
 }) {
   const c = usePalette();
@@ -510,12 +510,12 @@ export function ActionBar(props: {
     <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 22 }}>
       {big("✕", "Pass", props.onPass, c.text)}
       {big("♥", "Like", props.onLike, c.like)}
-      {props.onSuperLike ? (
+      {props.onBook ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Special like"
+          accessibilityLabel="Book a meetup"
           disabled={props.busy}
-          onPress={props.onSuperLike}
+          onPress={props.onBook}
           style={({ pressed }) => ({
             width: 64,
             height: 64,
@@ -526,7 +526,8 @@ export function ActionBar(props: {
             opacity: props.busy ? 0.5 : pressed ? 0.8 : 1,
           })}
         >
-          <Text style={{ fontSize: 28, color: "#141210" }}>★</Text>
+          <Text style={{ fontSize: 24, color: "#141210", lineHeight: 26 }}>★</Text>
+          <Text style={{ fontSize: 11, color: "#141210", fontWeight: "800" }}>Book</Text>
         </Pressable>
       ) : null}
     </View>

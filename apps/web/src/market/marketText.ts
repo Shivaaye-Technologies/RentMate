@@ -192,6 +192,16 @@ export function bookingActions(
 
 /** Check-in opens 30 minutes before the start and closes at the end (mirrors private.checkin_window_open). */
 export const CHECKIN_OPENS_MINUTES = 30;
+/** Default no-show window (booking_token_settings.no_show_grace_minutes): no code by then, tokens go back. */
+export const NO_SHOW_GRACE_MINUTES = 60;
+
+/** When check-in closes: the end of the no-show window or the booking's end, whichever is sooner. */
+export function checkInDeadline(
+  b: { starts_at: string; ends_at: string },
+  graceMinutes: number = NO_SHOW_GRACE_MINUTES,
+): Date {
+  return new Date(Math.min(Date.parse(b.ends_at), Date.parse(b.starts_at) + graceMinutes * 60_000));
+}
 
 export type CheckInStep = "show_code" | "enter_code" | "checked_in" | "not_yet" | null;
 
@@ -210,6 +220,7 @@ export function checkInStep(
   },
   me: string,
   now: Date = new Date(),
+  graceMinutes: number = NO_SHOW_GRACE_MINUTES,
 ): CheckInStep {
   const role = b.member_id === me ? "member" : b.companion_id === me ? "companion" : null;
   if (!role) return null;
@@ -217,7 +228,7 @@ export function checkInStep(
   if (b.status !== "accepted") return null;
   const opens = Date.parse(b.starts_at) - CHECKIN_OPENS_MINUTES * 60_000;
   const t = now.getTime();
-  if (t > Date.parse(b.ends_at)) return null;
+  if (t > checkInDeadline(b, graceMinutes).getTime()) return null;
   if (t < opens) return "not_yet";
   return role === "member" ? "show_code" : "enter_code";
 }

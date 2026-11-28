@@ -67,6 +67,28 @@ export default function Chat() {
     return () => sub.remove();
   }, [active]);
   const [companionOf, setCompanionOf] = useState<string | null>(null);
+  // Call prices come from the server's metering_rates; the caller pays from their token wallet.
+  const [rates, setRates] = useState<{ voice: number; video: number; on: boolean } | null>(null);
+  useEffect(() => {
+    if (!supabase) return;
+    void supabase
+      .from("metering_rates")
+      .select("voice_tokens_per_minute, video_tokens_per_second, call_metering_enabled")
+      .maybeSingle()
+      .then(({ data }) => {
+        const r = data as {
+          voice_tokens_per_minute: number;
+          video_tokens_per_second: number;
+          call_metering_enabled: boolean;
+        } | null;
+        if (r)
+          setRates({
+            voice: r.voice_tokens_per_minute,
+            video: r.video_tokens_per_second * 60,
+            on: r.call_metering_enabled,
+          });
+      });
+  }, []);
   // Offer "Book an activity" only when the other person is an approved companion (visible under RLS).
   useEffect(() => {
     if (!active || !supabase) return;
@@ -296,31 +318,40 @@ export default function Chat() {
   const openProfile = (personId: string) =>
     router.push({ pathname: "/user/[id]", params: { id: personId, actions: "0" } } as never);
   const callButtons = active ? (
-    <View style={{ flexDirection: "row", gap: 10 }}>
-      <View style={{ flex: 1 }}>
-        <Button
-          label="📞 Voice call"
-          kind="plain"
-          onPress={() =>
-            router.push({
-              pathname: "/call/[id]",
-              params: { id: "new", callee: active.personId, mode: "audio" },
-            } as never)
-          }
-        />
+    <View style={{ gap: 6 }}>
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <Button
+            label="📞 Voice call"
+            kind="plain"
+            onPress={() =>
+              router.push({
+                pathname: "/call/[id]",
+                params: { id: "new", callee: active.personId, mode: "audio" },
+              } as never)
+            }
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            label="🎥 Video call"
+            kind="plain"
+            onPress={() =>
+              router.push({
+                pathname: "/call/[id]",
+                params: { id: "new", callee: active.personId, mode: "video" },
+              } as never)
+            }
+          />
+        </View>
       </View>
-      <View style={{ flex: 1 }}>
-        <Button
-          label="🎥 Video call"
-          kind="plain"
-          onPress={() =>
-            router.push({
-              pathname: "/call/[id]",
-              params: { id: "new", callee: active.personId, mode: "video" },
-            } as never)
-          }
-        />
-      </View>
+      {rates ? (
+        <Text style={{ color: c.muted, fontSize: 12, textAlign: "center" }}>
+          {rates.on
+            ? `Voice ${rates.voice} tokens/min · Video ${rates.video} tokens/min, paid by the caller`
+            : `Calls are free during testing. Later: voice ${rates.voice} tokens/min, video ${rates.video} tokens/min`}
+        </Text>
+      ) : null}
     </View>
   ) : null;
   const incoming = incomingCall ? (

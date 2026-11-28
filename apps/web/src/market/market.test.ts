@@ -7,6 +7,7 @@ import type { Booking, Service, Settings } from "./marketData";
 import {
   bookingActions,
   bookingProblem,
+  checkInDeadline,
   checkInStep,
   formatINR,
   formatIndianNumber,
@@ -314,6 +315,15 @@ describe("meetup check-in (shared with Android)", () => {
     expect(checkInStep(b, "c", new Date("2026-12-02T10:30:00Z"))).toBe("enter_code");
     expect(checkInStep(b, "c", new Date("2026-12-02T11:30:00Z"))).toBeNull();
     expect(checkInStep(b, "x", new Date("2026-12-02T10:30:00Z"))).toBeNull();
+  });
+  it("closes check-in at the end of the no-show window on longer bookings", () => {
+    const long = { ...b, ends_at: "2026-12-02T13:00:00Z" };
+    expect(checkInDeadline(long).toISOString()).toBe("2026-12-02T11:00:00.000Z");
+    expect(checkInDeadline(b).toISOString()).toBe("2026-12-02T11:00:00.000Z");
+    expect(checkInDeadline(long, 90).toISOString()).toBe("2026-12-02T11:30:00.000Z");
+    expect(checkInStep(long, "c", new Date("2026-12-02T10:59:00Z"))).toBe("enter_code");
+    expect(checkInStep(long, "c", new Date("2026-12-02T11:01:00Z"))).toBeNull();
+    expect(checkInStep(long, "m", new Date("2026-12-02T11:20:00Z"), 90)).toBe("show_code");
   });
   it("renders the panel in the booking card for the member", () => {
     const html = renderToStaticMarkup(

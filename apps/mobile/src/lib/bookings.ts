@@ -45,6 +45,8 @@ export function allowedActions(b: Booking, me: string, now = new Date()): Bookin
 // Check-in rules are shared with the web app so the two never disagree.
 export {
   CHECKIN_OPENS_MINUTES,
+  NO_SHOW_GRACE_MINUTES,
+  checkInDeadline,
   checkInStep,
   normaliseCheckInCode,
   type CheckInStep,

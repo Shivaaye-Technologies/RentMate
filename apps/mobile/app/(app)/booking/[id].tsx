@@ -1,11 +1,13 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Text } from "react-native";
 import { Card } from "../../../src/components/Card";
 import {
   allowedActions,
   bookingErrorMessage,
   checkInStep,
+  NO_SHOW_GRACE_MINUTES,
+  checkInDeadline,
   formatWhen,
   HOLD_LABEL,
   normaliseCheckInCode,
@@ -39,6 +41,20 @@ export default function BookingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [b, setB] = useState<Booking | null>(null);
   const [tokens, setTokens] = useState<Tokens | null>(null);
+  const [grace, setGrace] = useState(NO_SHOW_GRACE_MINUTES);
+  const [noShowRefund, setNoShowRefund] = useState(true);
+  useEffect(() => {
+    if (!supabase) return;
+    void supabase
+      .from("booking_token_settings")
+      .select("no_show_grace_minutes, no_show_refund")
+      .maybeSingle()
+      .then(({ data }) => {
+        const row = data as { no_show_grace_minutes?: number; no_show_refund?: boolean } | null;
+        if (typeof row?.no_show_grace_minutes === "number") setGrace(row.no_show_grace_minutes);
+        if (typeof row?.no_show_refund === "boolean") setNoShowRefund(row.no_show_refund);
+      });
+  }, []);
   const [me, setMe] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -164,7 +180,8 @@ export default function BookingDetail() {
     );
   }
   const actions = me ? allowedActions(b, me) : [];
-  const step = me ? checkInStep(b, me) : null;
+  const step = me ? checkInStep(b, me, new Date(), noShowRefund ? grace : 24 * 60) : null;
+  const deadline = formatWhen(checkInDeadline(b, noShowRefund ? grace : 24 * 60).toISOString());
   return (
     <Screen>
       <Title>{b.service_title}</Title>
@@ -201,8 +218,14 @@ export default function BookingDetail() {
           {step === "show_code" ? (
             <>
               <Text style={{ color: c.muted }}>
-                When you meet, show this code to your companion. Never share it before you are together.
+                When you meet, show this code to your companion. Never share it before you are together. The
+                tokens go to your companion only when they enter it.
               </Text>
+              {noShowRefund ? (
+                <Text style={{ color: c.text, fontWeight: "700" }}>
+                  No code entered by {deadline}? Your held tokens come back to you automatically.
+                </Text>
+              ) : null}
               {code ? (
                 <Text
                   accessibilityLabel={`Check-in code ${code.split("").join(" ")}`}
@@ -227,7 +250,16 @@ export default function BookingDetail() {
           ) : null}
           {step === "enter_code" ? (
             <>
-              <Text style={{ color: c.muted }}>Ask the member for the code in their app when you meet.</Text>
+              <Text style={{ color: c.muted }}>
+                Ask the member for the code in their app when you meet. Entering it releases the tokens to
+                you.
+              </Text>
+              {noShowRefund ? (
+                <Text style={{ color: c.text, fontWeight: "700" }}>
+                  Enter it by {deadline}, or the tokens return to the member. If you met and were not shown
+                  the code, report it below before then so RentMate can review.
+                </Text>
+              ) : null}
               <Field
                 label="Check-in code"
                 value={codeInput}
@@ -260,9 +292,10 @@ export default function BookingDetail() {
         ))}
       <Title>Safety</Title>
       <Body muted>
-        Meet only at the public place above. Check in with the code when you meet. A day after the booking
-        ends, it completes automatically if you checked in or the member confirmed; otherwise RentMate reviews
-        it before any tokens move. Reporting freezes any reserved tokens until RentMate reviews.
+        Meet only at the public place above. Tokens are held, never paid in advance: they go to the companion
+        when the check-in code is entered at the meetup, and come back to the member if no code is entered in
+        time. Never share phone numbers, social handles or payment details. Reporting freezes any held tokens
+        until RentMate reviews.
       </Body>
       <Field
         label="What happened (for a report or dispute)"

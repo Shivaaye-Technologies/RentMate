@@ -5,9 +5,10 @@ import { ActionBar, ActivePill, FactRow, Panel, PhotoCard, TopBar } from "../../
 import { loadFeed, react, takeFeedStale } from "../../../src/lib/feed";
 import { activityText, distanceText, type Person } from "../../../src/lib/people";
 import { signedPhotoUrl } from "../../../src/lib/photos";
+import { supabase } from "../../../src/lib/supabase";
 import { Body, Button, Notice, Screen, usePalette } from "../../../src/ui";
 
-/** Home: one person at a time, photo first, with pass / like / special like. */
+/** Home: one person at a time, photo first, with pass / like / book (verified companions only). */
 export default function Discover() {
   const c = usePalette();
   const router = useRouter();
@@ -48,20 +49,44 @@ export default function Discover() {
     };
   }, [person?.photoPath]);
 
-  const act = async (kind: "like" | "super" | "pass") => {
+  // The blue star books a meetup. Only approved companions are visible in companion_profiles (RLS).
+  const [isCompanion, setIsCompanion] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setIsCompanion(false);
+    if (!person || !supabase) return;
+    void supabase
+      .from("companion_profiles")
+      .select("user_id")
+      .eq("user_id", person.id)
+      .maybeSingle()
+      .then(({ data }) => alive && setIsCompanion(!!data));
+    return () => {
+      alive = false;
+    };
+  }, [person]);
+
+  const book = () => {
+    if (!person) return;
+    setError(null);
+    if (!isCompanion) {
+      setNote(
+        `${person.displayName} isn't taking bookings. Only ID-verified companions can be booked. Send a like to start chatting.`,
+      );
+      return;
+    }
+    setNote(null);
+    router.push({ pathname: "/booking/new/[companion]", params: { companion: person.id } } as never);
+  };
+
+  const act = async (kind: "like" | "pass") => {
     if (!person || busy) return;
     setBusy(true);
     setError(null);
     setNote(null);
     try {
       await react(person, kind);
-      setNote(
-        kind === "pass"
-          ? null
-          : kind === "super"
-            ? `${person.displayName} will see your special like first.`
-            : null,
-      );
+      setNote(null);
       setIndex((i) => i + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : "That action could not be saved.");
@@ -115,7 +140,7 @@ export default function Discover() {
             busy={busy}
             onPass={() => void act("pass")}
             onLike={() => void act("like")}
-            onSuperLike={() => void act("super")}
+            onBook={book}
           />
           {person.details.job || distanceText(person.distanceKm) ? (
             <Panel style={{ paddingVertical: 8 }}>

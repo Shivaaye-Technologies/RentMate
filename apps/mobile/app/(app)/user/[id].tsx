@@ -93,13 +93,24 @@ export default function UserProfile() {
     };
   }, [person]);
 
-  const act = async (kind: "like" | "super" | "pass") => {
+  const book = () => {
+    if (!person) return;
+    if (!companion) {
+      setError(
+        `${person.displayName} isn't taking bookings. Only ID-verified companions can be booked. Send a like to start chatting.`,
+      );
+      return;
+    }
+    router.push({ pathname: "/booking/new/[companion]", params: { companion: person.id } } as never);
+  };
+
+  const act = async (kind: "like" | "pass") => {
     if (!person || busy) return;
     setBusy(true);
     setError(null);
     try {
       await react(person, kind);
-      setDone(kind === "pass" ? "Passed." : kind === "super" ? "Special like sent." : "Like sent.");
+      setDone(kind === "pass" ? "Passed." : "Like sent.");
       setTimeout(() => (router.canGoBack() ? router.back() : router.replace("/discover")), 600);
     } catch (e) {
       setError(e instanceof Error ? e.message : "That action could not be saved.");
@@ -266,7 +277,7 @@ export default function UserProfile() {
             busy={busy}
             onPass={() => void act("pass")}
             onLike={() => void act("like")}
-            onSuperLike={() => void act("super")}
+            onBook={book}
           />
         </View>
       ) : null}
