@@ -175,7 +175,10 @@ export default function EditProfile() {
       })
       .eq("id", me);
     setBusy(false);
-    if (e) return setError("Could not save. Check your connection and try again.");
+    if (e)
+      return setError(
+        e.code === "23514" ? e.message : "Could not save. Check your connection and try again.",
+      );
     setDetails(r);
     setMessage("Saved.");
     setEditor(null);

@@ -16,6 +16,11 @@ const migrations = readdirSync(join(root, "supabase/migrations")).sort();
 /** Newest first. Each step undoes `migrations` with `rollback`; `suites` test those migrations once re-applied. */
 const STEPS = [
   {
+    migrations: ["20261128090000_contact_info_guard.sql"],
+    rollback: "docs/rollback/20261128_contact_info_guard.rollback.sql",
+    suites: ["rls_flow.sql", "marketplace.sql", "contact_info_guard.sql"],
+  },
+  {
     // Standalone: rehearsed on its own and kept applied while older steps are rehearsed. Without these grants the
     // app's tables are unreadable on current Supabase defaults, so no earlier state can pass the suites without them.
     standalone: true,

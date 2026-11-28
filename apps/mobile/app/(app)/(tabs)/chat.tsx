@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { CONTACT_BLOCKED_MESSAGE, findContactInfo } from "../../../src/lib/shared";
 import { Avatar, Panel, SquareButton, TopBar } from "../../../src/components/kit";
 import { supabase } from "../../../src/lib/supabase";
 import { signedPhotoUrl } from "../../../src/lib/photos";
@@ -264,6 +265,11 @@ export default function Chat() {
     if (!body || !active || sending || !supabase) return;
     if (body.length > 2000) {
       setError("Messages must be 2,000 characters or fewer.");
+      return;
+    }
+    // The database refuses contact details too; this explains it before anything is sent.
+    if (findContactInfo(body)) {
+      setError(CONTACT_BLOCKED_MESSAGE);
       return;
     }
     setSending(true);
