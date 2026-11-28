@@ -18,6 +18,8 @@ import { supabase } from "../../../src/lib/supabase";
 import { useSession } from "../../../src/session";
 import { Body, Button, Notice, usePalette } from "../../../src/ui";
 import { loadMyProfile } from "../../../src/lib/me";
+import { previewFor, useIsSubscriber } from "../../../src/lib/plan";
+import { UnlockMore } from "../../../src/components/UnlockMore";
 
 const TONES: Record<VibeTone, { bg: string; card: string; title: string }> = {
   sky: { bg: "#E4EEF7", card: "#B6D6F2", title: "#3D6A92" },
@@ -31,6 +33,7 @@ const TONES: Record<VibeTone, { bg: string; card: string; title: string }> = {
 /** Vibes: themed groups of people built from real shared interests, your city and distance. */
 export default function Vibes() {
   const c = usePalette();
+  const subscriber = useIsSubscriber();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const { session } = useSession();
@@ -79,6 +82,7 @@ export default function Vibes() {
 
   if (open) {
     const tone = TONES[open.tone];
+    const preview = previewFor(open.people, subscriber);
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }} edges={["top", "left", "right"]}>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
@@ -86,7 +90,8 @@ export default function Vibes() {
           <View style={{ backgroundColor: tone.card, borderRadius: 20, padding: 14 }}>
             <Text style={{ color: "#141210", fontWeight: "700" }}>♡ {open.why}</Text>
           </View>
-          <PeopleGrid people={open.people} />
+          <PeopleGrid people={preview.visible} />
+          <UnlockMore locked={preview.locked} />
         </ScrollView>
       </SafeAreaView>
     );
