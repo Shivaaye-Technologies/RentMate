@@ -17,6 +17,12 @@ begin
   insert into private.user_roles (user_id, role) values (adm, 'admin');
   update public.profiles set is_tester = true where id in (cm, mb);
   perform private.set_integration_secret('booking_jobs', sec);
+  -- This suite covers the original rules (tokens settle after the dispute window). The OTP-release rules added in
+  -- 20261128100000 are admin switches; they are turned off here and tested in booking_otp_release.sql.
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'booking_token_settings' and column_name = 'release_on_checkin') then
+    execute 'update public.booking_token_settings set release_on_checkin = false, no_show_refund = false where id = 1';
+  end if;
   base := (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '5 days 9 hours') at time zone 'Asia/Kolkata';
 
   set local role authenticated;

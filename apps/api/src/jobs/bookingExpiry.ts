@@ -10,10 +10,13 @@ export interface SettleResult {
  * - expire: unanswered requests whose start time has passed expire; the database refunds their token holds.
  * - settle: accepted token bookings past the dispute window complete (checked in or member-confirmed) or are
  *   frozen for a moderator. Tokens never move without that evidence.
+ * - noShow: accepted token bookings with no check-in code entered by the end of the grace window after the start are
+ *   cancelled and every held token returns to the member. Disputed bookings are frozen, so they are never refunded.
  */
 export interface BookingJobs {
   expire(limit: number): Promise<number>;
   settle(limit: number): Promise<SettleResult>;
+  noShow(limit: number): Promise<number>;
 }
 
 export class SupabaseBookingJobs implements BookingJobs {
@@ -36,6 +39,15 @@ export class SupabaseBookingJobs implements BookingJobs {
     return Number(data ?? 0);
   }
 
+  async noShow(limit: number) {
+    const { data, error } = await this.db.rpc("booking_jobs_no_show", {
+      p_secret: this.secret,
+      p_limit: limit,
+    });
+    if (error) throw new Error(error.message);
+    return Number(data ?? 0);
+  }
+
   async settle(limit: number): Promise<SettleResult> {
     const { data, error } = await this.db.rpc("booking_jobs_settle", {
       p_secret: this.secret,
@@ -50,7 +62,7 @@ export class SupabaseBookingJobs implements BookingJobs {
 
 /**
  * Runs the booking jobs on a timer. Never overlaps itself. Each job's errors are logged (without the secret) and do
- * not stop the other job; both are retried next tick.
+ * not stop the other jobs; all are retried next tick.
  * Safe to run in several server processes: the database skips rows another run has locked.
  */
 export function startBookingExpiry(
@@ -68,6 +80,12 @@ export function startBookingExpiry(
         if (n > 0) log(`[api] expired ${n} unanswered booking request(s)`);
       } catch (err) {
         log(`[api] booking expiry failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      try {
+        const n = await jobs.noShow(200);
+        if (n > 0) log(`[api] refunded ${n} booking(s) with no check-in code (no-show)`);
+      } catch (err) {
+        log(`[api] booking no-show refund failed: ${err instanceof Error ? err.message : String(err)}`);
       }
       try {
         const s = await jobs.settle(200);

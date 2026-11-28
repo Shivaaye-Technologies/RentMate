@@ -11,6 +11,7 @@ describe("booking expiry job", () => {
           calls++;
           release = () => resolve(3);
         }),
+      noShow: async () => 0,
       settle: async () => ({ completed: 0, heldForReview: 0 }),
     };
     const logs: string[] = [];
@@ -33,6 +34,7 @@ describe("booking expiry job", () => {
           if (fail) throw new Error("db down");
           return 0;
         },
+        noShow: async () => 0,
         settle: async () => ({ completed: 0, heldForReview: 0 }),
       },
       3_600_000,
@@ -52,6 +54,7 @@ describe("booking expiry job", () => {
         expire: async () => {
           throw new Error("db down");
         },
+        noShow: async () => 0,
         settle: async () => ({ completed: 2, heldForReview: 1 }),
       },
       3_600_000,
@@ -71,6 +74,7 @@ describe("booking expiry job", () => {
     const job = startBookingExpiry(
       {
         expire: async () => 1,
+        noShow: async () => 0,
         settle: async () => {
           throw new Error("timeout");
         },
@@ -83,6 +87,51 @@ describe("booking expiry job", () => {
     expect(logs).toEqual([
       "[api] expired 1 unanswered booking request(s)",
       "[api] booking settlement failed: timeout",
+    ]);
+  });
+
+  it("refunds no-shows even when expiry and settlement fail", async () => {
+    const logs: string[] = [];
+    const job = startBookingExpiry(
+      {
+        expire: async () => {
+          throw new Error("db down");
+        },
+        noShow: async () => 2,
+        settle: async () => {
+          throw new Error("db down");
+        },
+      },
+      3_600_000,
+      (m) => logs.push(m),
+    );
+    await job.tick();
+    job.stop();
+    expect(logs).toEqual([
+      "[api] booking expiry failed: db down",
+      "[api] refunded 2 booking(s) with no check-in code (no-show)",
+      "[api] booking settlement failed: db down",
+    ]);
+  });
+
+  it("logs no-show failures without stopping settlement", async () => {
+    const logs: string[] = [];
+    const job = startBookingExpiry(
+      {
+        expire: async () => 0,
+        noShow: async () => {
+          throw new Error("timeout");
+        },
+        settle: async () => ({ completed: 1, heldForReview: 0 }),
+      },
+      3_600_000,
+      (m) => logs.push(m),
+    );
+    await job.tick();
+    job.stop();
+    expect(logs).toEqual([
+      "[api] booking no-show refund failed: timeout",
+      "[api] completed 1 finished booking(s) after the dispute window",
     ]);
   });
 });
