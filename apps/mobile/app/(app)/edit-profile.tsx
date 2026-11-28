@@ -304,7 +304,7 @@ export default function EditProfile() {
           <Pressable
             accessibilityRole="link"
             onPress={() =>
-              router.push({ pathname: "/(app)/user/[id]", params: { id: row.id, self: "1" } } as never)
+              router.push({ pathname: "/user/[id]", params: { id: row.id, self: "1" } } as never)
             }
           >
             <Text style={{ color: c.text, fontWeight: "800", fontSize: 16 }}>View my profile</Text>

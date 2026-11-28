@@ -100,7 +100,7 @@ export default function UserProfile() {
     try {
       await react(person, kind);
       setDone(kind === "pass" ? "Passed." : kind === "super" ? "Special like sent." : "Like sent.");
-      setTimeout(() => (router.canGoBack() ? router.back() : router.replace("/(app)/discover")), 600);
+      setTimeout(() => (router.canGoBack() ? router.back() : router.replace("/discover")), 600);
     } catch (e) {
       setError(e instanceof Error ? e.message : "That action could not be saved.");
     } finally {
@@ -240,7 +240,7 @@ export default function UserProfile() {
                   label="See activities"
                   onPress={() =>
                     router.push({
-                      pathname: "/(app)/booking/new/[companion]",
+                      pathname: "/booking/new/[companion]",
                       params: { companion: person.id },
                     } as never)
                   }
@@ -253,7 +253,7 @@ export default function UserProfile() {
                 <Text style={{ color: c.text, fontWeight: "800", fontSize: 17 }}>Safety</Text>
                 <SafetyActions
                   userId={person.id}
-                  onBlocked={() => (router.canGoBack() ? router.back() : router.replace("/(app)/discover"))}
+                  onBlocked={() => (router.canGoBack() ? router.back() : router.replace("/discover"))}
                 />
               </Panel>
             ) : null}

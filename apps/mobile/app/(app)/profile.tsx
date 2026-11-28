@@ -70,7 +70,7 @@ export default function ProfileHub() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Edit profile"
-          onPress={() => go("/(app)/edit-profile")}
+          onPress={() => go("/edit-profile")}
           style={{ backgroundColor: c.surface, borderRadius: 18, paddingHorizontal: 18, paddingVertical: 12 }}
         >
           <Text style={{ color: c.text, fontWeight: "800", fontSize: 16 }}>✎ Edit</Text>
@@ -90,24 +90,24 @@ export default function ProfileHub() {
           </View>
           <Progress value={strength.percent} />
           <Body muted>A fuller profile helps the right people find you.</Body>
-          <Button label="Improve your profile" onPress={() => go("/(app)/profile-tasks")} />
+          <Button label="Improve your profile" onPress={() => go("/profile-tasks")} />
         </Panel>
       ) : null}
 
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Wallet and tokens"
-        onPress={() => go("/(app)/wallet")}
-        style={{ backgroundColor: c.tabBar, borderRadius: 30, padding: 24, gap: 6 }}
+        onPress={() => go("/wallet")}
+        style={{ backgroundColor: c.chipActive, borderRadius: 30, padding: 24, gap: 6 }}
       >
-        <Text style={{ color: "#FFFFFF", fontSize: 30, fontWeight: "700" }}>Wallet</Text>
-        <Text style={{ color: "#D9D3CC", fontSize: 16 }}>
+        <Text style={{ color: c.text, fontSize: 30, fontWeight: "700" }}>Wallet</Text>
+        <Text style={{ color: c.text, fontSize: 16 }}>
           {balance === null ? "Tokens for activities and extras" : `${formatIndianNumber(balance)} tokens`}
         </Text>
         <View
           style={{
             alignSelf: "flex-start",
-            backgroundColor: c.chipActive,
+            backgroundColor: c.card,
             borderRadius: 12,
             paddingHorizontal: 12,
             paddingVertical: 7,
@@ -123,23 +123,22 @@ export default function ProfileHub() {
         <Body muted>Activities with approved companions, always in public places.</Body>
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ flex: 1 }}>
-            <Button label="Bookings" onPress={() => go("/(app)/booking")} />
+            <Button label="Bookings" onPress={() => go("/booking")} />
           </View>
           <View style={{ flex: 1 }}>
-            <Button label="Find activities" kind="plain" onPress={() => go("/(app)/companions")} />
+            <Button label="Find activities" kind="plain" onPress={() => go("/companions")} />
           </View>
         </View>
       </Panel>
 
       <View style={{ gap: 14 }}>
-        <MenuRow glyph="☰" label="Dating preferences" onPress={() => go("/(app)/preferences")} />
-        <MenuRow glyph="🔔" label="Notifications" onPress={() => go("/(app)/notifications")} />
+        <MenuRow glyph="☰" label="Dating preferences" onPress={() => go("/preferences")} />
+        <MenuRow glyph="🔔" label="Notifications" onPress={() => go("/notifications")} />
         {isCompanion ? (
-          <MenuRow glyph="🗓️" label="My availability" onPress={() => go("/(app)/availability")} />
+          <MenuRow glyph="🗓️" label="My availability" onPress={() => go("/availability")} />
         ) : null}
-        <MenuRow glyph="🎙️" label="Live rooms" onPress={() => go("/(app)/live")} />
-        <MenuRow glyph="⚙️" label="Settings, privacy & safety" onPress={() => go("/(app)/settings")} />
-        <MenuRow glyph="🩺" label="Diagnostics (testing)" onPress={() => go("/(app)/diagnostics")} />
+        <MenuRow glyph="⚙️" label="Settings, privacy & safety" onPress={() => go("/settings")} />
+        <MenuRow glyph="🩺" label="Diagnostics (testing)" onPress={() => go("/diagnostics")} />
       </View>
       <Body muted>18+ only. Report or block anyone, any time, free.</Body>
     </Screen>

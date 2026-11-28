@@ -13,8 +13,8 @@ export default function Home() {
     void declarationStatus(profileDb).then(setGate);
   }, []);
   useFocusEffect(check);
-  if (gate === "missing") return <Redirect href="/(app)/declare-age" />;
-  if (gate === "declared") return <Redirect href="/(app)/discover" />;
+  if (gate === "missing") return <Redirect href="/declare-age" />;
+  if (gate === "declared") return <Redirect href="/discover" />;
   return (
     <Screen>
       <Title>RentMate</Title>

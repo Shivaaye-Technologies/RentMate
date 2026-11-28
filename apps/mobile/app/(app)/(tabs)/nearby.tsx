@@ -1,11 +1,11 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import { Chip, ChipRow, TopBar } from "../../src/components/kit";
-import { PeopleGrid } from "../../src/components/PeopleGrid";
-import { loadFeed } from "../../src/lib/feed";
-import { distanceText, type Person } from "../../src/lib/people";
-import { Body, Notice, Screen, usePalette } from "../../src/ui";
+import { Chip, ChipRow, TopBar } from "../../../src/components/kit";
+import { PeopleGrid } from "../../../src/components/PeopleGrid";
+import { loadFeed } from "../../../src/lib/feed";
+import { distanceText, type Person } from "../../../src/lib/people";
+import { Body, Notice, Screen, usePalette } from "../../../src/ui";
 
 const RINGS = [
   { key: "2", label: "Within 2 km", max: 2 },
@@ -54,9 +54,9 @@ export default function Nearby() {
       {people && withDistance === 0 ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.push("/(app)/settings" as Href)}
+          onPress={() => router.push("/settings" as Href)}
           style={{
-            backgroundColor: c.tabBar,
+            backgroundColor: c.chipActive,
             borderRadius: 24,
             padding: 18,
             flexDirection: "row",
@@ -65,7 +65,7 @@ export default function Nearby() {
           }}
         >
           <Text style={{ fontSize: 26 }}>🧭</Text>
-          <Text style={{ color: "#FFFFFF", flex: 1, fontWeight: "600" }}>
+          <Text style={{ color: c.text, flex: 1, fontWeight: "600" }}>
             Distances appear once members share an approximate location. Exact locations are never shown.
           </Text>
         </Pressable>

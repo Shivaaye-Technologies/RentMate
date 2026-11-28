@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import {
   ActivityIndicator,
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,12 +12,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Avatar, Panel, SquareButton, TopBar } from "../../src/components/kit";
-import { supabase } from "../../src/lib/supabase";
-import { signedPhotoUrl } from "../../src/lib/photos";
-import { SafetyActions } from "../../src/components/SafetyActions";
-import { Body, Button, Notice, Screen, usePalette } from "../../src/ui";
-import { dbFailure, record } from "../../src/lib/diagnostics";
+import { Avatar, Panel, SquareButton, TopBar } from "../../../src/components/kit";
+import { supabase } from "../../../src/lib/supabase";
+import { signedPhotoUrl } from "../../../src/lib/photos";
+import { SafetyActions } from "../../../src/components/SafetyActions";
+import { Body, Button, Notice, Screen, usePalette } from "../../../src/ui";
+import { dbFailure, record } from "../../../src/lib/diagnostics";
 
 type MatchRow = { id: string; user_a: string; user_b: string; created_at: string };
 type PersonRow = {
@@ -53,6 +54,17 @@ export default function Chat() {
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null);
   const [answeringCall, setAnsweringCall] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Android back inside a conversation returns to the conversation list instead of leaving Chat.
+  useEffect(() => {
+    if (!active) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setActive(null);
+      setMessages([]);
+      setMenuOpen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [active]);
   const [companionOf, setCompanionOf] = useState<string | null>(null);
   // Offer "Book an activity" only when the other person is an approved companion (visible under RLS).
   useEffect(() => {
@@ -276,7 +288,7 @@ export default function Chat() {
     }
   }
   const openProfile = (personId: string) =>
-    router.push({ pathname: "/(app)/user/[id]", params: { id: personId, actions: "0" } } as never);
+    router.push({ pathname: "/user/[id]", params: { id: personId, actions: "0" } } as never);
   const callButtons = active ? (
     <View style={{ flexDirection: "row", gap: 10 }}>
       <View style={{ flex: 1 }}>
@@ -402,12 +414,12 @@ export default function Chat() {
                 accessibilityRole="button"
                 onPress={() =>
                   router.push({
-                    pathname: "/(app)/booking/new/[companion]",
+                    pathname: "/booking/new/[companion]",
                     params: { companion: active.personId },
                   } as never)
                 }
                 style={{
-                  backgroundColor: c.tabBar,
+                  backgroundColor: c.chipActive,
                   borderRadius: 22,
                   padding: 16,
                   flexDirection: "row",
@@ -417,14 +429,14 @@ export default function Chat() {
               >
                 <Text style={{ fontSize: 24 }}>🗓️</Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>
+                  <Text style={{ color: c.text, fontWeight: "800" }}>
                     Book an activity with {active.name}
                   </Text>
-                  <Text style={{ color: "#D9D3CC", fontSize: 13 }}>
+                  <Text style={{ color: c.text, fontSize: 13 }}>
                     Public places only · tokens held until you both confirm
                   </Text>
                 </View>
-                <Text style={{ color: "#FFFFFF", fontSize: 24 }}>›</Text>
+                <Text style={{ color: c.text, fontSize: 24 }}>›</Text>
               </Pressable>
             ) : null}
             {!messages.length ? (
@@ -524,7 +536,7 @@ export default function Chat() {
       {incoming}
       <Pressable
         accessibilityRole="button"
-        onPress={() => router.push("/(app)/booking" as never)}
+        onPress={() => router.push("/booking" as never)}
         style={{
           backgroundColor: c.card,
           borderRadius: 24,
@@ -539,7 +551,7 @@ export default function Chat() {
             width: 56,
             height: 56,
             borderRadius: 18,
-            backgroundColor: c.tabBar,
+            backgroundColor: c.chipActive,
             alignItems: "center",
             justifyContent: "center",
           }}

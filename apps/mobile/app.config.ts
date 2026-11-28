@@ -25,7 +25,7 @@ const config: ExpoConfig = {
   scheme: URL_SCHEME,
   version: "0.1.0",
   orientation: "portrait",
-  userInterfaceStyle: "automatic",
+  userInterfaceStyle: "light",
   platforms: ["android"],
   android: {
     package: ANDROID_PACKAGE,

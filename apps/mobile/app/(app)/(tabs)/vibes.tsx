@@ -1,23 +1,31 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  BackHandler,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { BackBar, TopBar } from "../../src/components/kit";
-import { PeopleGrid } from "../../src/components/PeopleGrid";
-import { loadFeed } from "../../src/lib/feed";
-import { buildVibes, vibesEmptyReason, type Vibe, type VibeTone } from "../../src/lib/people";
-import { supabase } from "../../src/lib/supabase";
-import { useSession } from "../../src/session";
-import { Body, Button, Notice, usePalette } from "../../src/ui";
-import { loadMyProfile } from "../../src/lib/me";
+import { BackBar, TopBar } from "../../../src/components/kit";
+import { PeopleGrid } from "../../../src/components/PeopleGrid";
+import { loadFeed } from "../../../src/lib/feed";
+import { buildVibes, vibesEmptyReason, type Vibe, type VibeTone } from "../../../src/lib/people";
+import { supabase } from "../../../src/lib/supabase";
+import { useSession } from "../../../src/session";
+import { Body, Button, Notice, usePalette } from "../../../src/ui";
+import { loadMyProfile } from "../../../src/lib/me";
 
 const TONES: Record<VibeTone, { bg: string; card: string; title: string }> = {
-  sky: { bg: "#4E6274", card: "#B6D6F2", title: "#B6D6F2" },
-  lilac: { bg: "#6E5A78", card: "#DDBDE6", title: "#DDBDE6" },
-  coral: { bg: "#6F4636", card: "#F4A68C", title: "#F4A68C" },
-  periwinkle: { bg: "#525573", card: "#B4B8EE", title: "#B4B8EE" },
-  sand: { bg: "#6B6150", card: "#EAD7AE", title: "#EAD7AE" },
-  mint: { bg: "#3F5E52", card: "#B7E2C9", title: "#B7E2C9" },
+  sky: { bg: "#E4EEF7", card: "#B6D6F2", title: "#3D6A92" },
+  lilac: { bg: "#EFE6F3", card: "#DDBDE6", title: "#7A4E8C" },
+  coral: { bg: "#F7E7E0", card: "#F4A68C", title: "#A8492C" },
+  periwinkle: { bg: "#E8E9F8", card: "#B4B8EE", title: "#4F55A8" },
+  sand: { bg: "#F4EEDF", card: "#EAD7AE", title: "#8A6A24" },
+  mint: { bg: "#E3F2EA", card: "#B7E2C9", title: "#2F7A55" },
 };
 
 /** Vibes: themed groups of people built from real shared interests, your city and distance. */
@@ -60,6 +68,15 @@ export default function Vibes() {
     }, [load, vibes]),
   );
 
+  useEffect(() => {
+    if (!open) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setOpen(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [open]);
+
   if (open) {
     const tone = TONES[open.tone];
     return (
@@ -98,16 +115,16 @@ export default function Vibes() {
         </Text>
         {error ? <Notice kind="error">{error}</Notice> : null}
         {vibes === null ? (
-          <ActivityIndicator accessibilityLabel="Loading Vibes" color="#FFFFFF" size="large" />
+          <ActivityIndicator accessibilityLabel="Loading Vibes" color={c.text} size="large" />
         ) : null}
         {vibes && !error && vibes.length === 0 ? (
           <View style={{ backgroundColor: c.card, borderRadius: 28, padding: 24, gap: 12 }}>
             <Text style={{ color: c.text, fontSize: 22, fontWeight: "800" }}>No Vibes yet</Text>
             <Body muted>{emptyReason?.text ?? "Nobody to show yet."}</Body>
             {emptyReason?.kind === "no-feed" ? (
-              <Button label="Preferences" onPress={() => router.push("/(app)/preferences" as Href)} />
+              <Button label="Preferences" onPress={() => router.push("/preferences" as Href)} />
             ) : emptyReason?.kind === "no-details" ? (
-              <Button label="Edit profile" onPress={() => router.push("/(app)/edit-profile" as Href)} />
+              <Button label="Edit profile" onPress={() => router.push("/edit-profile" as Href)} />
             ) : null}
           </View>
         ) : null}
@@ -116,13 +133,13 @@ export default function Vibes() {
             <View
               style={{
                 alignSelf: "center",
-                backgroundColor: "rgba(255,255,255,0.18)",
+                backgroundColor: "rgba(255,255,255,0.7)",
                 borderRadius: 18,
                 paddingHorizontal: 18,
                 paddingVertical: 12,
               }}
             >
-              <Text style={{ color: "#FFFFFF", fontWeight: "600", fontSize: 16 }}>♡ {current.why}</Text>
+              <Text style={{ color: c.text, fontWeight: "600", fontSize: 16 }}>♡ {current.why}</Text>
             </View>
             <ScrollView
               horizontal
@@ -188,20 +205,13 @@ export default function Vibes() {
                     width: i === page ? 12 : 8,
                     height: i === page ? 12 : 8,
                     borderRadius: 6,
-                    backgroundColor: i === page ? "#FFFFFF" : "rgba(255,255,255,0.4)",
+                    backgroundColor: i === page ? c.text : "rgba(31,27,24,0.25)",
                   }}
                 />
               ))}
             </View>
           </>
         ) : null}
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push("/(app)/live" as Href)}
-          style={{ alignSelf: "center", padding: 12 }}
-        >
-          <Text style={{ color: current ? "#FFFFFF" : c.text, fontWeight: "700" }}>Live rooms ›</Text>
-        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );

@@ -151,19 +151,19 @@ export function TopBar({ title, filters = false }: { title?: string; filters?: b
           <SquareButton
             label="Discovery preferences"
             glyph="☰"
-            onPress={() => router.push("/(app)/preferences" as Href)}
+            onPress={() => router.push("/preferences" as Href)}
           />
         ) : null}
         <SquareButton
           label={unread ? "Notifications, unread" : "Notifications"}
           glyph="🔔"
           dot={unread}
-          onPress={() => router.push("/(app)/notifications" as Href)}
+          onPress={() => router.push("/notifications" as Href)}
         />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Your profile"
-          onPress={() => router.push("/(app)/profile" as Href)}
+          onPress={() => router.push("/profile" as Href)}
         >
           <Avatar path={photo} name={name} size={48} />
         </Pressable>
@@ -490,12 +490,14 @@ export function ActionBar(props: {
         width: 86,
         height: 86,
         borderRadius: 28,
-        backgroundColor: "#2A2725",
+        backgroundColor: c.card,
+        borderWidth: 1,
+        borderColor: c.border,
         alignItems: "center",
         justifyContent: "center",
         opacity: props.busy ? 0.5 : pressed ? 0.8 : 1,
         shadowColor: "#000",
-        shadowOpacity: 0.25,
+        shadowOpacity: 0.12,
         shadowRadius: 8,
         shadowOffset: { width: 0, height: 4 },
         elevation: 6,
@@ -506,7 +508,7 @@ export function ActionBar(props: {
   );
   return (
     <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 22 }}>
-      {big("✕", "Pass", props.onPass, "#FFFFFF")}
+      {big("✕", "Pass", props.onPass, c.text)}
       {big("♥", "Like", props.onLike, c.like)}
       {props.onSuperLike ? (
         <Pressable

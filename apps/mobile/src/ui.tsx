@@ -13,7 +13,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  useColorScheme,
   View,
   type TextInputProps,
 } from "react-native";
@@ -24,7 +23,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
  * here, so the look stays consistent and dark mode keeps working.
  */
 export function usePalette() {
-  const dark = useColorScheme() === "dark";
+  // RentMate stays light even when the phone is in dark mode (founder decision: no heavy dark theme).
+  const dark = false;
   return dark
     ? {
         bg: "#121110",
@@ -50,7 +50,7 @@ export function usePalette() {
         muted: "#6E6860",
         card: "#FAF8F5",
         border: "#E3DDD5",
-        accent: "#141210",
+        accent: "#1F1B18",
         onAccent: "#FFFFFF",
         danger: "#B42318",
         chip: "#E5DFD8",
@@ -59,7 +59,7 @@ export function usePalette() {
         brand: "#B0237A",
         like: "#E8364C",
         star: "#8EC5F0",
-        tabBar: "#0E0D0C",
+        tabBar: "#FBF9F6",
         surface: "#E9E3DC",
       };
 }

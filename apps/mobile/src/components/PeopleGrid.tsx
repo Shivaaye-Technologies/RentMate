@@ -20,7 +20,7 @@ function Tile({ person, caption }: { person: Person; caption?: string }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${person.displayName}, ${person.age}`}
-      onPress={() => router.push({ pathname: "/(app)/user/[id]", params: { id: person.id } } as never)}
+      onPress={() => router.push({ pathname: "/user/[id]", params: { id: person.id } } as never)}
       style={{
         width: "48%",
         height: 230,

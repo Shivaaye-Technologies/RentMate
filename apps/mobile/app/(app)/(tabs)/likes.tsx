@@ -1,11 +1,11 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
 import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
-import { Chip, ChipRow, TopBar } from "../../src/components/kit";
-import { supabase } from "../../src/lib/supabase";
-import { signedPhotoUrl } from "../../src/lib/photos";
-import { Body, Notice, Screen, usePalette } from "../../src/ui";
-import { dbFailure } from "../../src/lib/diagnostics";
+import { Chip, ChipRow, TopBar } from "../../../src/components/kit";
+import { supabase } from "../../../src/lib/supabase";
+import { signedPhotoUrl } from "../../../src/lib/photos";
+import { Body, Notice, Screen, usePalette } from "../../../src/ui";
+import { dbFailure } from "../../../src/lib/diagnostics";
 
 type PersonRow = {
   id: string;
@@ -217,7 +217,7 @@ export default function Likes() {
                 router.push({ pathname: "/chat", params: { matchId: person.matchId } });
               } else {
                 router.push({
-                  pathname: "/(app)/user/[id]",
+                  pathname: "/user/[id]",
                   params: { id: person.id, actions: tab === "received" ? "1" : "0" },
                 } as never);
               }

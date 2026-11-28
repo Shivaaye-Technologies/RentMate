@@ -70,7 +70,7 @@ export default function ProfileTasks() {
             <Pressable
               accessibilityRole="link"
               onPress={() =>
-                router.push({ pathname: "/(app)/user/[id]", params: { id: row.id, self: "1" } } as never)
+                router.push({ pathname: "/user/[id]", params: { id: row.id, self: "1" } } as never)
               }
             >
               <Text style={{ color: c.text, fontWeight: "800", fontSize: 16 }}>View my profile</Text>
@@ -124,9 +124,7 @@ export default function ProfileTasks() {
           accessibilityRole="button"
           accessibilityLabel={TASK_TEXT[i.key] ?? i.label}
           disabled={i.done}
-          onPress={() =>
-            router.push((i.key === "location" ? "/(app)/settings" : "/(app)/edit-profile") as Href)
-          }
+          onPress={() => router.push((i.key === "location" ? "/settings" : "/edit-profile") as Href)}
           style={{
             backgroundColor: c.card,
             borderRadius: 28,

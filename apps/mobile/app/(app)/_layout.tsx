@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Redirect, Stack, Tabs, useRouter, useSegments } from "expo-router";
-import { ActivityIndicator, Text, View } from "react-native";
+import { Redirect, Stack, useRouter, useSegments } from "expo-router";
+import { ActivityIndicator, View } from "react-native";
 import { useSession } from "../../src/session";
 import { profileDb } from "../../src/lib/data";
 import { declarationStatus, type DeclarationStatus } from "../../src/lib/shared";
 import { Body, Button, Notice, Screen, Title, usePalette } from "../../src/ui";
-
-function TabIcon({ symbol, color }: { symbol: string; color: unknown }) {
-  return <Text style={{ color: String(color), fontSize: 22, fontWeight: "800" }}>{symbol}</Text>;
-}
 
 export default function AppLayout() {
   const c = usePalette();
@@ -67,75 +63,19 @@ export default function AppLayout() {
     );
   }
 
+  // Every screen outside the five tabs is a stack screen, so the Android back button and the on-screen back arrow
+  // always return to the screen you came from (tabs alone send "back" to the first tab).
   return (
-    <Tabs
+    <Stack
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: "#FFFFFF",
-        tabBarInactiveTintColor: "#8D877F",
-        tabBarStyle: {
-          backgroundColor: c.tabBar,
-          borderTopWidth: 0,
-          height: 76,
-          paddingTop: 8,
-          paddingBottom: 10,
-        },
-        tabBarLabelStyle: { fontSize: 13, fontWeight: "700" },
+        contentStyle: { backgroundColor: c.bg },
+        animation: "slide_from_right",
       }}
     >
-      <Tabs.Screen
-        name="discover"
-        options={{
-          title: "Home",
-          tabBarIcon: ({ color }) => <TabIcon symbol="◠" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="vibes"
-        options={{
-          title: "Vibes",
-          tabBarIcon: ({ color }) => <TabIcon symbol="❏" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="nearby"
-        options={{
-          title: "Map",
-          tabBarIcon: ({ color }) => <TabIcon symbol="⌖" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="likes"
-        options={{
-          title: "Likes",
-          tabBarIcon: ({ color }) => <TabIcon symbol="♥" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="chat"
-        options={{
-          title: "Chat",
-          tabBarIcon: ({ color }) => <TabIcon symbol="💬" color={color} />,
-        }}
-      />
-      <Tabs.Screen name="profile" options={{ href: null, title: "Profile" }} />
-      <Tabs.Screen name="edit-profile" options={{ href: null, title: "Edit profile" }} />
-      <Tabs.Screen name="profile-tasks" options={{ href: null, title: "Complete your profile" }} />
-      <Tabs.Screen name="preferences" options={{ href: null, title: "Preferences" }} />
-      <Tabs.Screen name="diagnostics" options={{ href: null, title: "Diagnostics" }} />
-      <Tabs.Screen
-        name="user/[id]"
-        options={{ href: null, title: "Profile", tabBarStyle: { display: "none" } }}
-      />
-      <Tabs.Screen name="wallet" options={{ href: null, title: "Wallet" }} />
-      <Tabs.Screen name="home" options={{ href: null }} />
-      <Tabs.Screen name="live" options={{ href: null, title: "Live social" }} />
-      <Tabs.Screen name="companions" options={{ href: null, title: "Companionship" }} />
-      <Tabs.Screen name="booking" options={{ href: null, title: "Bookings" }} />
-      <Tabs.Screen name="settings" options={{ href: null, title: "Settings" }} />
-      <Tabs.Screen name="notifications" options={{ href: null, title: "Notifications" }} />
-      <Tabs.Screen name="availability" options={{ href: null, title: "Availability" }} />
-      <Tabs.Screen name="declare-age" options={{ href: null, title: "Your date of birth" }} />
-    </Tabs>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="booking" />
+      <Stack.Screen name="user/[id]" options={{ animation: "slide_from_bottom" }} />
+    </Stack>
   );
 }

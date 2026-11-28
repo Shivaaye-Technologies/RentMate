@@ -1,11 +1,11 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Text, View, useWindowDimensions } from "react-native";
-import { ActionBar, ActivePill, FactRow, Panel, PhotoCard, TopBar } from "../../src/components/kit";
-import { loadFeed, react, takeFeedStale } from "../../src/lib/feed";
-import { activityText, distanceText, type Person } from "../../src/lib/people";
-import { signedPhotoUrl } from "../../src/lib/photos";
-import { Body, Button, Notice, Screen, usePalette } from "../../src/ui";
+import { ActionBar, ActivePill, FactRow, Panel, PhotoCard, TopBar } from "../../../src/components/kit";
+import { loadFeed, react, takeFeedStale } from "../../../src/lib/feed";
+import { activityText, distanceText, type Person } from "../../../src/lib/people";
+import { signedPhotoUrl } from "../../../src/lib/photos";
+import { Body, Button, Notice, Screen, usePalette } from "../../../src/ui";
 
 /** Home: one person at a time, photo first, with pass / like / special like. */
 export default function Discover() {
@@ -88,11 +88,7 @@ export default function Discover() {
           </Text>
           <Body muted>New people join every day. Widen your preferences or check back later.</Body>
           <Button label="Refresh" onPress={() => void load()} />
-          <Button
-            label="Preferences"
-            kind="plain"
-            onPress={() => router.push("/(app)/preferences" as Href)}
-          />
+          <Button label="Preferences" kind="plain" onPress={() => router.push("/preferences" as Href)} />
         </Panel>
       ) : null}
       {person ? (
@@ -102,7 +98,7 @@ export default function Discover() {
             height={photoHeight}
             initials={person.displayName.slice(0, 1).toUpperCase()}
             accessibilityLabel={`Open ${person.displayName}'s profile`}
-            onPress={() => router.push({ pathname: "/(app)/user/[id]", params: { id: person.id } } as never)}
+            onPress={() => router.push({ pathname: "/user/[id]", params: { id: person.id } } as never)}
           >
             {activityText(person) ? <ActivePill label={activityText(person)!} /> : null}
             <Text style={{ color: "#FFFFFF", fontSize: 38, fontWeight: "700", letterSpacing: -0.8 }}>
