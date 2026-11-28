@@ -1,5 +1,16 @@
 # RentMate — Changelog
 
+## 2026-11-28 — Founder video round (not deployed)
+
+- Navigation: tabs sit inside a stack, so Back returns to the previous screen; Android Back closes open chats and
+  vibe details. Light theme only. Live streaming removed; voice and video calls stay inside chat, with token rates shown.
+- Contact-detail guard in the database (phones, emails, UPI, links, handles, "WhatsApp me" phrases) with the same
+  check in the app before sending.
+- Booking tokens release when the companion enters the member's check-in code; no code within 60 minutes of the
+  start returns the tokens automatically. Companion disputes freeze the hold. Admin switches for both rules.
+- The blue star books a verified companion. Map tab: pick your area in Delhi or Bengaluru, or hide your location.
+  Free preview of 6 people on Nearby and each Vibe.
+
 ## 2026-11-18 — Phase 0 and Phase 1 (branch `rentmate-migration`, not deployed)
 
 ### Phase 0 — audit

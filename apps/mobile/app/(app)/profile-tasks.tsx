@@ -34,7 +34,7 @@ const TASK_TEXT: Partial<Record<StrengthItem["key"], string>> = {
   interests: "Share hobbies to find common interests",
   city: "Enter your city (the basics)",
   bio: "Write a short bio",
-  location: "Show your approximate distance",
+  location: "Pick your area in Delhi or Bengaluru",
 };
 
 /** "Your profile is X% complete": open and done tasks, each leading to the right editor. */
@@ -124,7 +124,7 @@ export default function ProfileTasks() {
           accessibilityRole="button"
           accessibilityLabel={TASK_TEXT[i.key] ?? i.label}
           disabled={i.done}
-          onPress={() => router.push((i.key === "location" ? "/settings" : "/edit-profile") as Href)}
+          onPress={() => router.push((i.key === "location" ? "/nearby" : "/edit-profile") as Href)}
           style={{
             backgroundColor: c.card,
             borderRadius: 28,
