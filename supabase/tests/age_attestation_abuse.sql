@@ -10,12 +10,10 @@ declare
   n uuid := gen_random_uuid();    -- new member, never attested, no profile
   v uuid := gen_random_uuid();    -- another new member (victim id, no profile)
   w uuid := gen_random_uuid();    -- another member who already has a profile (victim id)
-  q uuid := gen_random_uuid();    -- member who signed up with a reserved-looking demo email
   r text := ''; cnt int;
 begin
   insert into auth.users (id, email, aud, role)
   select u, u::text || '@abuse.test', 'authenticated', 'authenticated' from unnest(array[e, n, v, w]) u;
-  insert into auth.users (id, email, aud, role) values (q, 'demo-977@demo.soulmate.invalid', 'authenticated', 'authenticated');
   insert into public.profiles (id, display_name, age, looking_for, age_min, age_max)
     values (e, 'Existing', 33, 'friendship', 18, 60), (w, 'Wendy', 41, 'friendship', 18, 60);
   update public.platform_settings set require_age_attestation = true;
@@ -95,40 +93,26 @@ begin
   select count(*) into cnt from public.profiles where id = w and display_name = 'Wendy';
   r := r || case when cnt = 1 then 'ok the other member''s profile is unchanged; ' else 'FAIL victim profile changed; ' end;
 
-  -- ===== (2) The demo exemption =====
-  set local role authenticated;
-  perform set_config('request.jwt.claims', json_build_object('sub', q, 'role', 'authenticated')::text, true);
-  begin
-    insert into public.profiles (id, display_name, age, looking_for, age_min, age_max) values (q, 'Quinn', 30, 'friendship', 18, 60);
-    r := r || 'FAIL a reserved-looking email alone exempted a member; ';
-  exception when raise_exception then r := r || 'ok a member with a reserved-looking demo email still needs an attestation; ';
-  end;
-  begin
-    insert into public.profiles (id, display_name, age, looking_for, age_min, age_max, is_demo) values (q, 'Quinn', 30, 'friendship', 18, 60, true);
-    r := r || 'FAIL a member set is_demo on insert; ';
-  exception when insufficient_privilege then r := r || 'ok a member cannot set is_demo on insert; ';
-  end;
+  -- ===== Demo-account bypass is retired =====
   reset role;
-  -- Setup only: restore the existing member's profile (the owner gets no exemption, so the switch is briefly off).
-  update public.platform_settings set require_age_attestation = false;
-  insert into public.profiles (id, display_name, age, looking_for, age_min, age_max) values (e, 'Existing', 33, 'friendship', 18, 60);
-  update public.platform_settings set require_age_attestation = true;
+  r := r || case
+    when to_regprocedure('private.is_reserved_demo_account(uuid)') is null
+    then 'ok reserved demo-account age-attestation helper is removed; '
+    else 'FAIL reserved demo-account helper remains; '
+  end;
   set local role authenticated;
   perform set_config('request.jwt.claims', json_build_object('sub', e, 'role', 'authenticated')::text, true);
   begin
     update public.profiles set is_demo = true where id = e;
     r := r || 'FAIL a member set is_demo on update; ';
-  exception when insufficient_privilege then r := r || 'ok a member cannot set is_demo on update; ';
+  exception when insufficient_privilege then
+    r := r || 'ok a member cannot set is_demo on update; ';
   end;
   begin
     update auth.users set email = 'demo-978@demo.soulmate.invalid' where id = e;
     r := r || 'FAIL a member changed their auth email directly; ';
-  exception when insufficient_privilege then r := r || 'ok a member cannot write auth.users directly; ';
-  end;
-  begin
-    perform private.is_reserved_demo_account(e);
-    r := r || 'FAIL members can call the demo-account helper; ';
-  exception when insufficient_privilege then r := r || 'ok members cannot call the enforcement helpers; ';
+  exception when insufficient_privilege then
+    r := r || 'ok a member cannot write auth.users directly; ';
   end;
   reset role;
   select count(*) into cnt from pg_proc p join pg_namespace s on s.oid = p.pronamespace
