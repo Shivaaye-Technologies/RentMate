@@ -8,3 +8,4 @@ drop trigger if exists reject_contact_info on public.companion_services;
 drop trigger if exists reject_contact_info on public.bookings;
 drop function if exists private.reject_contact_info();
 drop function if exists private.contact_info(text, boolean);
+drop function if exists private.contact_message(text);
