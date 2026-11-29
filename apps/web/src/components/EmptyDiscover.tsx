@@ -50,9 +50,6 @@ export function EmptyDiscover({
       {extras && (
         <div className="empty-extras">
           <InviteButton />
-          <a className="btn link demo-link" href="#demo">
-            Explore Demo Mode <small>(fictional profiles)</small>
-          </a>
         </div>
       )}
     </>
