@@ -234,6 +234,8 @@ try {
     );
     await page.goto(`${base}/#demo`, { waitUntil: "load" });
     await page.getByText("Demo Mode", { exact: true }).first().waitFor({ state: "visible", timeout: 10000 });
+    // The banner renders before the asynchronous demo RPC resolves; wait for its fixture.
+    await page.getByText("Demo Asha", { exact: true }).waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
     check(
       "Demo Mode loads fictional profiles from the dedicated demo RPC",
       (await page.getByText("Demo Asha").count()) > 0,
