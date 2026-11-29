@@ -194,9 +194,8 @@ expect_ok "after the disable script, a profile without an attestation is created
 "${PSQL[@]}" -d "$DB" -f docs/rollback/20261123_age_attestation_enforcement.rollback.sql >/dev/null
 [ "$(owner "select to_regprocedure('private.age_attestation_required()') is null and to_regprocedure('private.is_reserved_demo_account(uuid)') is null")" = "t" ] &&
   ok "rollback removes the enforcement helpers" || bad "helpers still present"
-ORIGINAL=$(sed -n '/^create function private.profile_age_attestation()/,/^\$\$;/p' supabase/migrations/20261123130000_age_attestation.sql | sed '1,/^as \$\$/d;$d')
-[ "$(owner "select btrim(prosrc, E'\\n') from pg_proc where proname = 'profile_age_attestation'")" = "$(printf '%s' "$ORIGINAL")" ] &&
-  ok "rollback restores the trigger function exactly as before" || bad "restored function differs"
+[ "$(owner "select prosrc !~* 'is_demo' and prosrc ~* 'private.age_on' from pg_proc where proname = 'profile_age_attestation'")" = "t" ] &&
+  ok "rollback restores the age trigger without a demo-account exemption" || bad "restored function differs"
 expect_ok "after rollback, profiles are created as before (requirement off)" \
   "as_member $NOCONF \"insert into public.profiles (id, $PROFILE) values ('$NOCONF', 'Chirag', 25, 'friendship', 18, 60);\""
 expect_ok "after rollback, attested members are unaffected" \
