@@ -5,7 +5,6 @@ import type { PersonRow } from "../profile";
 import { supabase } from "../supabase";
 import { Icon, VerifiedBadge } from "./Icon";
 import { Photo } from "./Photo";
-import { DemoBadge } from "./DemoBadge";
 
 export interface ReceivedLike {
   person: Person;
@@ -112,7 +111,6 @@ function Tile({
       )}
       <span className="tile-name">
         {person.displayName}, {person.age} {person.verified && <VerifiedBadge size={15} />}{" "}
-        <DemoBadge id={person.id} />
       </span>
       {msg && <span className="tile-msg">“{msg}”</span>}
     </button>
