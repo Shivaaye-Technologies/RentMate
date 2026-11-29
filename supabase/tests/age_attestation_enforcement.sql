@@ -11,17 +11,13 @@ declare
   n uuid := gen_random_uuid();    -- never attests
   e uuid := gen_random_uuid();    -- existing member, profile created before the switch, never attested
   w uuid := gen_random_uuid();    -- invalid attestation written directly by the owner
-  d uuid := gen_random_uuid();    -- reserved demo account
   f uuid := gen_random_uuid();    -- real-looking account marked is_demo by a privileged client
-  r text := ''; cnt int; demo0 int; yrs int; ok boolean; born date := (current_date - interval '25 years')::date;
+  r text := ''; cnt int; yrs int; ok boolean; born date := (current_date - interval '25 years')::date;
 begin
   insert into auth.users (id, email, aud, role)
   select u, u::text || '@enforce.test', 'authenticated', 'authenticated' from unnest(array[a, y, c, m, n, e, w, f]) u;
-  insert into auth.users (id, email, aud, role) values (d, 'demo-901@demo.soulmate.invalid', 'authenticated', 'authenticated');
   insert into public.profiles (id, display_name, age, looking_for, age_min, age_max)
     values (e, 'Existing', 33, 'friendship', 18, 60);
-
-  select count(*) into demo0 from public.profiles where is_demo;
 
   -- ===== Default and switch =====
   select private.age_attestation_required() into ok;
@@ -139,23 +135,13 @@ begin
   exception when raise_exception then r := r || 'ok an invalid attestation is refused; ';
   end;
 
-  -- ===== Demo profiles: reserved demo accounts only =====
-  insert into public.profiles (id, display_name, age, looking_for, age_min, age_max, is_demo) values (d, 'Demo', 26, 'friendship', 18, 60, true);
-  select count(*) into cnt from public.profiles where id = d and is_demo;
-  r := r || case when cnt = 1 then 'ok a reserved demo account can have a demo profile without an attestation; ' else 'FAIL demo; ' end;
+  -- ===== No demo exemption for privileged profile creation =====
   begin
-    insert into public.profiles (id, display_name, age, looking_for, age_min, age_max, is_demo) values (f, 'Farah', 30, 'friendship', 18, 60, true);
-    r := r || 'FAIL is_demo exempted a non-demo account; ';
-  exception when raise_exception then r := r || 'ok is_demo alone does not exempt a real account; ';
+    insert into public.profiles (id, display_name, age, looking_for, age_min, age_max, is_demo)
+      values (f, 'Farah', 30, 'friendship', 18, 60, true);
+    r := r || 'FAIL is_demo bypassed age attestation; ';
+  exception when raise_exception then r := r || 'ok is_demo does not bypass age attestation; ';
   end;
-  delete from public.profiles where id = d;
-  begin
-    insert into public.profiles (id, display_name, age, looking_for, age_min, age_max) values (d, 'Demo', 26, 'friendship', 18, 60);
-    r := r || 'FAIL a reserved account without is_demo was exempted; ';
-  exception when raise_exception then r := r || 'ok a reserved demo account still needs is_demo; ';
-  end;
-  select count(*) into cnt from public.profiles where is_demo;
-  r := r || case when cnt = demo0 then 'ok the existing demo profiles are untouched; ' else 'FAIL demo profiles ' || cnt || ' vs ' || demo0 || '; ' end;
 
   -- ===== Fail closed if the settings row is missing =====
   delete from public.platform_settings;
