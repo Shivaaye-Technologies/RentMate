@@ -1,9 +1,7 @@
 -- Attempts to get around database-level age attestation (20261123140000_age_attestation_enforcement.sql) with the
 -- requirement ON. Always rolls back. Every result must start with "ok".
 --
--- Covers the two exemptions: (1) an upsert of an existing profile is an update, which must never let anyone create
--- a NEW unattested profile; (2) demo profiles need is_demo AND a reserved demo email, which ordinary members must not
--- be able to obtain.
+-- Covers upsert edge cases and verifies that no demo-account exemption can bypass age attestation.
 do $$
 declare
   e uuid := gen_random_uuid();    -- existing member with a profile, never attested
