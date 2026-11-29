@@ -162,10 +162,13 @@ describe("attestThenCreateProfile", () => {
     spies.rpc.mockImplementation(async (fn: string) => {
       if (fn === "my_age_attestation") return { data: [], error: null };
       if (fn === "attest_adult") {
-        return spies.rpc.mock.calls.filter((call: unknown[]) => call[0] === "attest_adult").length ===
-          1
-          ? { data: null, error: { code: "PGRST202", message: "missing" } }
-          : { data: 30, error: null };
+        const attempts = spies.rpc.mock.calls.filter(
+          (call: unknown[]) => call[0] === "attest_adult",
+        ).length;
+        if (attempts === 1) {
+          return { data: null, error: { code: "PGRST202", message: "missing" } };
+        }
+        return { data: 30, error: null };
       }
       return { data: null, error: null };
     });
