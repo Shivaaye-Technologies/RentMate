@@ -120,6 +120,40 @@ describe("attestThenCreateProfile", () => {
     );
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
+  it("reuses an existing server declaration without resubmitting the DOB", async () => {
+    const db = fakeDb({
+      myAgeAttestation: vi.fn(async () => ({
+        data: [{ birth_date: "1990-01-01", method: "self_declared" }],
+        error: null,
+      })),
+    });
+    const onCreated = vi.fn();
+    const r = await attestThenCreateProfile(
+      db,
+      { ...input, birthDate: "1995-06-15" },
+      onCreated,
+    );
+    expect(r).toMatchObject({ ok: true, partial: false });
+    expect(db.attestAdult).not.toHaveBeenCalled();
+    expect(db.upsertProfile).toHaveBeenCalledTimes(1);
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+  it("fails closed when the existing declaration cannot be checked", async () => {
+    const db = fakeDb({
+      myAgeAttestation: vi.fn(async () => ({
+        data: null,
+        error: { code: "XX000", message: "database unavailable" },
+      })),
+    });
+    const onCreated = vi.fn();
+    expect(await attestThenCreateProfile(db, input, onCreated)).toMatchObject({
+      ok: false,
+      stage: "attestation",
+    });
+    expect(db.attestAdult).not.toHaveBeenCalled();
+    expect(db.upsertProfile).not.toHaveBeenCalled();
+    expect(onCreated).not.toHaveBeenCalled();
+  });
   it("no profile and no completion after a failed declaration", async () => {
     const db = fakeDb({ attestAdult: vi.fn(async () => ({ data: null, error: { code: "PGRST202" } })) });
     const onCreated = vi.fn();
