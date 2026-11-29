@@ -4,7 +4,6 @@ import { loadMatches, shortTime, type MatchSummary } from "../inbox";
 import { supabase } from "../supabase";
 import { Icon } from "./Icon";
 import { Photo } from "./Photo";
-import { DemoBadge } from "./DemoBadge";
 
 export type { MatchSummary };
 
@@ -114,7 +113,6 @@ export function ChatsList({
               <button key={m.matchId} className="new-match" onClick={() => onOpen(m)}>
                 <Photo id={m.person.id} name={m.person.displayName} path={m.person.photoPath} textSize={26} />
                 <span>
-                  {m.person.displayName} <DemoBadge id={m.person.id} />
                 </span>
               </button>
             ))}
@@ -146,7 +144,6 @@ export function ChatsList({
                     </span>
                     <span className="convo-text">
                       <strong>
-                        {m.person.displayName} <DemoBadge id={m.person.id} />
                       </strong>
                       <small className="muted">
                         {m.lastFromMe ? "You: " : ""}
