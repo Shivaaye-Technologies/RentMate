@@ -309,12 +309,10 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
                   />
                 </label>
                 <small className="muted">
-                  Use a busy café, restaurant or public venue. Never suggest a home, hotel room or private address.
+                  Use a busy café, restaurant or public venue. Never suggest a home, hotel room or private
+                  address.
                 </small>
-                <button
-                  className="btn dark small"
-                  disabled={sending || placeDraft.trim().length < 3}
-                >
+                <button className="btn dark small" disabled={sending || placeDraft.trim().length < 3}>
                   Send place suggestion
                 </button>
               </form>
