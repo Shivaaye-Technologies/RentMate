@@ -20,7 +20,7 @@ type Result<T = unknown> = { data: T; error: DbError };
 export interface ProfileDb {
   attestAdult(args: { p_birth_date: string; p_confirm: boolean }): PromiseLike<Result>;
   myAgeAttestation(): PromiseLike<Result>;
-  upsertProfile(row: Record<string, unknown>): PromiseLike<{ error: DbError }>;
+  createProfile(row: Record<string, unknown>): PromiseLike<{ error: DbError }>;
   updateProfile(userId: string, patch: Record<string, unknown>): PromiseLike<{ error: DbError }>;
 }
 
@@ -40,7 +40,9 @@ export function supabaseProfileDb(client: SupabaseLike): ProfileDb {
   return {
     attestAdult: (args) => client.rpc("attest_adult", args),
     myAgeAttestation: () => client.rpc("my_age_attestation"),
-    upsertProfile: (row) => client.from("profiles").upsert(row),
+    // Profile creation runs through a narrow SECURITY DEFINER RPC. Direct table SELECT is
+    // intentionally column-restricted, and PostgREST upsert requires table-level SELECT.
+    createProfile: (row) => client.rpc("create_my_profile", { p_profile: row }),
     updateProfile: (userId, patch) => client.from("profiles").update(patch).eq("id", userId),
   };
 }
@@ -138,11 +140,11 @@ export async function attestThenCreateProfile(
   }
 
   const row: Record<string, unknown> = { id: input.userId, ...input.coreRow, ...input.detailsRow };
-  let { error } = await db.upsertProfile(row);
+  let { error } = await db.createProfile(row);
   let partial = false;
   if (error && isMissingColumn(error)) {
     // The details columns aren't in the database yet: save the essentials so the member can start.
-    ({ error } = await db.upsertProfile({ id: input.userId, ...input.coreRow }));
+    ({ error } = await db.createProfile({ id: input.userId, ...input.coreRow }));
     partial = true;
   }
   if (error) return { ok: false, stage: "profile", message: saveErrorMessage(error) };
