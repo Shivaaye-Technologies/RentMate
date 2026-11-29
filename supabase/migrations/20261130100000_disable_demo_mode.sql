@@ -30,7 +30,19 @@ returns table (
   verified boolean,
   created_at timestamptz,
   distance_km int,
-  online boolean
+  online boolean,
+  gender text,
+  height_cm smallint,
+  job text,
+  education text,
+  exercise text,
+  smoking text,
+  children text,
+  city text,
+  neighbourhoods text[],
+  favourite_places text[],
+  prompts jsonb,
+  photos text[]
 )
 language sql
 stable
@@ -46,7 +58,9 @@ as $function$
     p.id, p.display_name, p.age, p.bio, p.interests, p.looking_for, p.age_min, p.age_max,
     p.photo_path, p.verified, p.created_at,
     private.distance_bucket(me.lat, me.lng, p.lat::float8, p.lng::float8),
-    p.last_seen_at > now() - interval '10 minutes'
+    p.last_seen_at > now() - interval '10 minutes',
+    p.gender, p.height_cm, p.job, p.education, p.exercise, p.smoking, p.children, p.city,
+    p.neighbourhoods, p.favourite_places, p.prompts, p.photos
   from public.profiles p
   cross join me
   where me.uid is not null
@@ -56,6 +70,7 @@ as $function$
     and (
       (
         p_ids is null
+        and not p.hidden
         and not exists (select 1 from public.likes l where l.liker_id = me.uid and l.liked_id = p.id)
         and not exists (select 1 from public.passes s where s.passer_id = me.uid and s.passed_id = p.id)
       )
