@@ -177,12 +177,6 @@ export function AuthScreen({ initialProblem = null }: { initialProblem?: AuthPro
         Dating, friendship and social connection for verified adults, matched on what you love, not just a
         photo.
       </p>
-      <a className="btn demo-cta" href="#demo">
-        Try Demo Mode, no sign-up
-      </a>
-      <p className="demo-cta-note">
-        Explore fictional profiles with simulated likes, matches and chat. No real people are involved.
-      </p>
       <ul className="pillars" aria-label="RentMate experiences">
         <li>
           <strong>Online</strong>
