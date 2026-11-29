@@ -113,6 +113,7 @@ export function ChatsList({
               <button key={m.matchId} className="new-match" onClick={() => onOpen(m)}>
                 <Photo id={m.person.id} name={m.person.displayName} path={m.person.photoPath} textSize={26} />
                 <span>
+                  <strong>{m.person.displayName}</strong>
                 </span>
               </button>
             ))}
@@ -143,8 +144,7 @@ export function ChatsList({
                       {m.person.online && <i className="dot-online" />}
                     </span>
                     <span className="convo-text">
-                      <strong>
-                      </strong>
+                      <strong>{m.person.displayName}</strong>
                       <small className="muted">
                         {m.lastFromMe ? "You: " : ""}
                         {m.lastMessage}
