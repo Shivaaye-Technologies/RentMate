@@ -247,13 +247,6 @@ export function ProfileDashboard({
           <small>Apply to broadcast, verify, schedule streams and manage consent.</small>
         </span>
       </a>
-      <a className="demo-entry" href="#demo">
-        <Icon name="sparkle" size={18} />
-        <span>
-          <strong>Explore Demo Mode</strong>
-          <small>Try likes, matches and chat with fictional profiles. Nothing is shared.</small>
-        </span>
-      </a>
       <div className="panel invite-panel">
         <h2 className="display-sm">Bring your friends</h2>
         <p className="muted">
