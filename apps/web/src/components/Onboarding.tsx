@@ -255,6 +255,16 @@ export function Onboarding({
     setStep(STEPS[Math.min(index + 1, STEPS.length - 1)]);
   }
 
+  async function skip() {
+    setErrors({ core: {}, details: {} });
+    setSaveError(null);
+    if (busy) return;
+    // The places step is optional, but it is also the point where the required
+    // core profile is first saved. Keep the existing validation and save flow.
+    if (step === SAVE_AFTER && !saved && !(await save())) return;
+    setStep(STEPS[Math.min(index + 1, STEPS.length - 1)]);
+  }
+
   const back = () => {
     setErrors({ core: {}, details: {} });
     setSaveError(null);
@@ -295,6 +305,13 @@ export function Onboarding({
           void next();
         }}
       >
+        {skippable && (
+          <div className="row" style={{ justifyContent: "flex-end" }}>
+            <button type="button" className="btn link" onClick={() => void skip()} disabled={busy}>
+              Skip
+            </button>
+          </div>
+        )}
         <h2 className="display-sm">{title}</h2>
         <p className="muted">{subtitle}</p>
 
