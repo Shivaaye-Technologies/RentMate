@@ -188,10 +188,20 @@ try {
     const { context, page, errors } = await open(browser, base, { width: 390, height: 844 });
     await page.goto(`${base}/#demo`, { waitUntil: "load" });
     await page.locator('input[type="email"]').first().waitFor({ state: "visible", timeout: 10000 });
-    check("retired #demo link falls back to real account sign-up", await page.locator('input[type="email"]').count() > 0);
-    check("retired #demo link does not render a demo banner", await page.locator(".demo-banner").count() === 0);
-    check("retired #demo link has no fictional demo profiles", !(await page.getByText(/Demo Asha|Fictional demo profile/i).count()));
-    check("retired #demo link has no uncaught JavaScript or CSP errors", errors.length === 0, errors.join(" | "));
+    check(
+      "retired #demo link falls back to real account sign-up",
+      (await page.locator('input[type="email"]').count()) > 0,
+    );
+    check("retired #demo link does not render a demo banner", (await page.locator(".demo-banner").count()) === 0);
+    check(
+      "retired #demo link has no fictional demo profiles",
+      (await page.getByText(/Demo Asha|Fictional demo profile/i).count()) === 0,
+    );
+    check(
+      "retired #demo link has no uncaught JavaScript or CSP errors",
+      errors.length === 0,
+      errors.join(" | "),
+    );
     await context.close();
   }
 
