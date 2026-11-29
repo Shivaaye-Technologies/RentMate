@@ -168,10 +168,7 @@ try {
     page.on("request", (r) => {
       if (r.url().includes("/auth/v1/signup")) signups.push(r.url());
     });
-    await page
-      .locator('input[type="email"]')
-      .first()
-      .waitFor({ state: "visible", timeout: 10000 });
+    await page.locator('input[type="email"]').first().waitFor({ state: "visible", timeout: 10000 });
     await page.locator('input[type="email"]').first().fill("new.member@example.com");
     await page.locator('input[autocomplete="new-password"]').first().fill("walks2026cafe");
     await page.locator("form button.btn.block").first().click();
