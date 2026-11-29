@@ -6,7 +6,6 @@ import { supabase } from "../supabase";
 import { Icon, VerifiedBadge } from "./Icon";
 import { contactErrorMessage, contactProblem } from "../contactGuard";
 import { Photo } from "./Photo";
-import { DemoBadge } from "./DemoBadge";
 import { POLICY_TEXT_BLOCKED } from "../safety";
 import { CallButtons } from "../rtc/CallButtons";
 
@@ -194,7 +193,6 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
           <span>
             <strong>
               {person.displayName}, {person.age} {person.verified && <VerifiedBadge size={15} />}{" "}
-              <DemoBadge id={person.id} />
             </strong>
             <small>{person.online ? "Online · View profile" : "View profile"}</small>
           </span>
