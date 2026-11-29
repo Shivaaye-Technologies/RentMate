@@ -152,7 +152,7 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
               ? POLICY_TEXT_BLOCKED
               : "Message not sent. Tap Retry to try again."),
       );
-      return;
+      return false;
     }
     setMessages((list) =>
       addUnique(
@@ -160,6 +160,7 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
         data as Message,
       ),
     );
+    return true;
   }
 
   async function send(e: FormEvent) {
@@ -270,27 +271,52 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
             </div>
             <p className="display-sm">You are both ready to meet IRL</p>
             <p>Choose a public venue and send it to your match. Meet only after you both agree.</p>
-            <button className="btn dark small" type="button" onClick={() => setPlacePickerOpen((open) => !open)}>
+            <button
+              className="btn dark small"
+              type="button"
+              onClick={() => setPlacePickerOpen((open) => !open)}
+            >
               {placePickerOpen ? "Close place picker" : "Suggest a public place"}
             </button>
             {placePickerOpen && (
-              <form className="form" onSubmit={(e) => {
-                e.preventDefault();
-                const place = placeDraft.trim();
-                if (place.length < 3 || place.length > 120 || sending) return;
-                void deliver(
-                  "Public meetup place suggestion: " + place + ". Please confirm here if this public venue works for you. Meet only in a busy public place; do not share a home or hotel address.",
-                  "local-" + crypto.randomUUID(),
-                );
-                setPlaceDraft("");
-                setPlacePickerOpen(false);
-              }}>
+              <form
+                className="form"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const place = placeDraft.trim();
+                  if (place.length < 3 || place.length > 120 || sending) return;
+                  const sent = await deliver(
+                    "Public meetup place suggestion: " +
+                      place +
+                      ". Please confirm here if this public venue works for you. Meet only in a busy public place; do not share a home or hotel address.",
+                    "local-" + crypto.randomUUID(),
+                  );
+                  if (sent) {
+                    setPlaceDraft("");
+                    setPlacePickerOpen(false);
+                  }
+                }}
+              >
                 <label className="field">
                   <span>Public venue name and area</span>
-                  <input value={placeDraft} maxLength={120} minLength={3} placeholder="e.g. a busy café in Connaught Place" onChange={(e) => setPlaceDraft(e.target.value)} required />
+                  <input
+                    value={placeDraft}
+                    maxLength={120}
+                    minLength={3}
+                    placeholder="e.g. a busy café in Connaught Place"
+                    onChange={(e) => setPlaceDraft(e.target.value)}
+                    required
+                  />
                 </label>
-                <small className="muted">Use a busy café, restaurant or public venue. Never suggest a home, hotel room or private address.</small>
-                <button className="btn dark small" disabled={sending || placeDraft.trim().length < 3}>Send place suggestion</button>
+                <small className="muted">
+                  Use a busy café, restaurant or public venue. Never suggest a home, hotel room or private address.
+                </small>
+                <button
+                  className="btn dark small"
+                  disabled={sending || placeDraft.trim().length < 3}
+                >
+                  Send place suggestion
+                </button>
               </form>
             )}
           </div>
