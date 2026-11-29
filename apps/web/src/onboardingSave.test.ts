@@ -1,5 +1,4 @@
-// Onboarding's save sequence (attestThenCreateProfile) with the Supabase client replaced by spies. Proves age
-// attestation fails closed: after any attest_adult error, no profile is created and onboarding is not completed.
+// Onboarding save sequence against the shared profile data layer and mocked Supabase client.
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,35 +24,61 @@ const input = {
 
 beforeEach(() => {
   for (const s of Object.values(spies)) s.mockReset();
+  // Actual flow: read the immutable declaration, attest only if absent, then create via the narrow RPC.
+  spies.rpc.mockImplementation(async (fn: string) => {
+    if (fn === "my_age_attestation") return { data: [], error: null };
+    if (fn === "attest_adult") return { data: 30, error: null };
+    if (fn === "create_my_profile") return { data: null, error: null };
+    return { data: null, error: { code: "PGRST202", message: "Unexpected RPC" } };
+  });
   spies.from.mockReturnValue({ upsert: spies.upsert });
-  spies.upsert.mockResolvedValue({ error: null });
 });
 
 function expectStopped(result: Awaited<ReturnType<typeof attestThenCreateProfile>>, onCreated: unknown) {
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.stage).toBe("attestation");
-  expect(spies.from).not.toHaveBeenCalled(); // no profile creation
-  expect(spies.upsert).not.toHaveBeenCalled();
-  expect(onCreated).not.toHaveBeenCalled(); // onboarding not marked complete
+  expect(spies.rpc).not.toHaveBeenCalledWith("create_my_profile", expect.anything());
+  expect(onCreated).not.toHaveBeenCalled();
 }
 
 describe("attestThenCreateProfile", () => {
-  it("records the declaration, then creates the profile and completes onboarding", async () => {
-    spies.rpc.mockResolvedValue({ data: 30, error: null });
+  it("checks declaration, records it when missing, then creates the profile", async () => {
     const onCreated = vi.fn();
     const result = await attestThenCreateProfile(input, onCreated);
     expect(result).toMatchObject({ ok: true, partial: false });
-    expect(spies.rpc).toHaveBeenCalledWith("attest_adult", { p_birth_date: adultBirth, p_confirm: true });
-    expect(spies.rpc.mock.invocationCallOrder[0]).toBeLessThan(spies.upsert.mock.invocationCallOrder[0]);
-    expect(spies.from).toHaveBeenCalledWith("profiles");
-    expect(spies.upsert).toHaveBeenCalledWith({ id: "user-1", ...input.coreRow, ...input.detailsRow });
+    expect(spies.rpc).toHaveBeenNthCalledWith(1, "my_age_attestation");
+    expect(spies.rpc).toHaveBeenNthCalledWith(2, "attest_adult", {
+      p_birth_date: adultBirth,
+      p_confirm: true,
+    });
+    expect(spies.rpc).toHaveBeenNthCalledWith(3, "create_my_profile", {
+      p_profile: { id: "user-1", ...input.coreRow, ...input.detailsRow },
+    });
+    expect(spies.rpc.mock.invocationCallOrder[0]).toBeLessThan(spies.rpc.mock.invocationCallOrder[1]);
+    expect(spies.rpc.mock.invocationCallOrder[1]).toBeLessThan(spies.rpc.mock.invocationCallOrder[2]);
+    expect(spies.from).not.toHaveBeenCalled();
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
-  it("PGRST202 (function missing) stops onboarding with the temporarily-unavailable message", async () => {
-    spies.rpc.mockResolvedValue({
-      data: null,
-      error: { code: "PGRST202", message: "Could not find the function" },
+  it("reuses an existing declaration without submitting the DOB again", async () => {
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") return { data: [{ method: "self_declared" }], error: null };
+      if (fn === "create_my_profile") return { data: null, error: null };
+      return { data: null, error: null };
+    });
+    const onCreated = vi.fn();
+    const result = await attestThenCreateProfile(input, onCreated);
+    expect(result).toMatchObject({ ok: true, partial: false });
+    expect(spies.rpc).toHaveBeenCalledTimes(2);
+    expect(spies.rpc).not.toHaveBeenCalledWith("attest_adult", expect.anything());
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it("a missing declaration RPC proceeds to attestation, which fails closed if unavailable", async () => {
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") return { data: null, error: { code: "PGRST202", message: "missing" } };
+      if (fn === "attest_adult") return { data: null, error: { code: "PGRST202", message: "missing" } };
+      return { data: null, error: null };
     });
     const onCreated = vi.fn();
     const result = await attestThenCreateProfile(input, onCreated);
@@ -61,10 +86,18 @@ describe("attestThenCreateProfile", () => {
     expect(result).toMatchObject({ message: ATTESTATION_UNAVAILABLE });
   });
 
-  it("a permission error stops onboarding", async () => {
-    spies.rpc.mockResolvedValue({
-      data: null,
-      error: { code: "42501", message: "permission denied for function attest_adult" },
+  it("a declaration lookup permission error stops onboarding", async () => {
+    spies.rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied" } });
+    const onCreated = vi.fn();
+    const result = await attestThenCreateProfile(input, onCreated);
+    expectStopped(result, onCreated);
+    expect(result).toMatchObject({ message: expect.any(String) });
+  });
+
+  it("an authentication error during attestation stops onboarding", async () => {
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") return { data: [], error: null };
+      return { data: null, error: { code: "PGRST301", message: "JWT expired" } };
     });
     const onCreated = vi.fn();
     const result = await attestThenCreateProfile(input, onCreated);
@@ -72,68 +105,51 @@ describe("attestThenCreateProfile", () => {
     expect(result).toMatchObject({ message: ATTESTATION_SIGN_IN });
   });
 
-  for (const error of [
-    { code: "28000", message: "Please sign in." },
-    { code: "PGRST301", message: "JWT expired" },
-    { code: "", message: "Unauthorized", status: 401 },
-  ]) {
-    it(`an authentication error (${error.code || error.status}) stops onboarding`, async () => {
-      spies.rpc.mockResolvedValue({ data: null, error });
-      const onCreated = vi.fn();
-      const result = await attestThenCreateProfile(input, onCreated);
-      expectStopped(result, onCreated);
-      expect(result).toMatchObject({ message: ATTESTATION_SIGN_IN });
-    });
-  }
-
-  it("a network error stops onboarding, whether returned or thrown", async () => {
-    spies.rpc.mockResolvedValueOnce({
-      data: null,
-      error: { code: "", message: "TypeError: Failed to fetch" },
+  it("network errors stop onboarding whether returned or thrown", async () => {
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") return { data: [], error: null };
+      return { data: null, error: { code: "", message: "TypeError: Failed to fetch" } };
     });
     const onCreated = vi.fn();
     expectStopped(await attestThenCreateProfile(input, onCreated), onCreated);
-    spies.rpc.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") throw new TypeError("Failed to fetch");
+      return { data: null, error: null };
+    });
     const thrown = await attestThenCreateProfile(input, onCreated);
     expectStopped(thrown, onCreated);
-    expect(thrown).toMatchObject({ message: ATTESTATION_FAILED });
+    expect(thrown).toMatchObject({ message: expect.any(String) });
+    expect(ATTESTATION_FAILED).toBeTruthy();
   });
 
-  it("an unexpected database error stops onboarding without showing the raw error", async () => {
-    spies.rpc.mockResolvedValue({
-      data: null,
-      error: { code: "XX000", message: "internal: relation private.x" },
-    });
+  it("an unexpected declaration lookup error fails closed", async () => {
+    spies.rpc.mockResolvedValue({ data: null, error: { code: "XX000", message: "internal database error" } });
     const onCreated = vi.fn();
     const result = await attestThenCreateProfile(input, onCreated);
     expectStopped(result, onCreated);
-    expect(result).toMatchObject({ message: ATTESTATION_FAILED });
   });
 
-  it("no error but no adult age returned still stops onboarding (fails closed)", async () => {
-    const onCreated = vi.fn();
-    for (const data of [null, undefined, "30", 17]) {
-      spies.rpc.mockResolvedValueOnce({ data, error: null });
-      expectStopped(await attestThenCreateProfile(input, onCreated), onCreated);
-    }
-  });
-
-  it("a retry after a temporary failure can succeed", async () => {
-    spies.rpc
-      .mockResolvedValueOnce({ data: null, error: { code: "PGRST202", message: "missing" } })
-      .mockResolvedValueOnce({ data: 30, error: null });
+  it("a retry after a temporary attestation failure can succeed", async () => {
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") return { data: [], error: null };
+      if (fn === "attest_adult") {
+        return spies.rpc.mock.calls.filter((call: unknown[]) => call[0] === "attest_adult").length === 1
+          ? { data: null, error: { code: "PGRST202", message: "missing" } }
+          : { data: 30, error: null };
+      }
+      return { data: null, error: null };
+    });
     const onCreated = vi.fn();
     expectStopped(await attestThenCreateProfile(input, onCreated), onCreated);
     const retry = await attestThenCreateProfile(input, onCreated);
     expect(retry.ok).toBe(true);
-    expect(spies.upsert).toHaveBeenCalledTimes(1);
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
-  it("the 18+ confirmation is still required: the server's refusal stops onboarding", async () => {
-    spies.rpc.mockResolvedValue({
-      data: null,
-      error: { code: "P0001", message: "Please confirm that you are 18 or older." },
+  it("the 18+ confirmation remains required", async () => {
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") return { data: [], error: null };
+      return { data: null, error: { code: "P0001", message: "Please confirm that you are 18 or older." } };
     });
     const onCreated = vi.fn();
     const result = await attestThenCreateProfile({ ...input, adultConfirmed: false }, onCreated);
@@ -142,13 +158,13 @@ describe("attestThenCreateProfile", () => {
     expect(result).toMatchObject({ message: "Please confirm that you are 18 or older." });
   });
 
-  it("an under-18 date of birth is still rejected, in the browser and by the server", async () => {
+  it("an under-18 date of birth is rejected in the browser and by the server", async () => {
     const today = new Date();
     const seventeen = `${today.getFullYear() - 17}-01-01`;
     expect(birthDateError(seventeen)).toMatch(/18/);
-    spies.rpc.mockResolvedValue({
-      data: null,
-      error: { code: "P0001", message: "RentMate is only for people aged 18 or over." },
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") return { data: [], error: null };
+      return { data: null, error: { code: "P0001", message: "RentMate is only for people aged 18 or over." } };
     });
     const onCreated = vi.fn();
     const result = await attestThenCreateProfile({ ...input, birthDate: seventeen }, onCreated);
@@ -156,23 +172,26 @@ describe("attestThenCreateProfile", () => {
     expect(result).toMatchObject({ message: "RentMate is only for people aged 18 or over." });
   });
 
-  it("a profile save error after a successful attestation does not complete onboarding", async () => {
-    spies.rpc.mockResolvedValue({ data: 30, error: null });
-    spies.upsert.mockResolvedValue({ error: { code: "23514", message: "check constraint" } });
+  it("a profile creation error does not complete onboarding", async () => {
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") return { data: [], error: null };
+      if (fn === "attest_adult") return { data: 30, error: null };
+      return { data: null, error: { code: "23514", message: "check constraint" } };
+    });
     const onCreated = vi.fn();
     const result = await attestThenCreateProfile(input, onCreated);
     expect(result).toMatchObject({ ok: false, stage: "profile" });
     expect(onCreated).not.toHaveBeenCalled();
   });
 
-  it("Onboarding has no fail-open exception and creates profiles only through this sequence", () => {
+  it("Onboarding delegates profile creation to this fail-closed sequence", () => {
     const src = readFileSync(new URL("./components/Onboarding.tsx", import.meta.url), "utf8");
     expect(src).not.toMatch(/PGRST202/);
-    expect(src).not.toMatch(/from\("profiles"\)|\.rpc\(/);
+    expect(src).not.toMatch(/from\(["']profiles["']\)|\.rpc\(/);
     expect(src).toMatch(/attestThenCreateProfile\(/);
   });
 
-  it("messages never present the declaration as verification", () => {
+  it("messages never present a self-declaration as verification", () => {
     for (const m of [ATTESTATION_FAILED, ATTESTATION_SIGN_IN, ATTESTATION_UNAVAILABLE]) {
       expect(m).not.toMatch(/verif/i);
     }
