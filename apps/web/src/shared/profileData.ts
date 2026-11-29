@@ -2,8 +2,8 @@
  * Profile data layer shared by the web and the Android app. The database is passed in (a small "port"), so this file
  * has no Supabase singleton, browser, Vite or React imports and both apps run exactly the same rules:
  *
- *   - the age declaration (attest_adult) fails closed on every error and on any answer that is not an adult age;
- *   - a profile is created only after a successful declaration;
+ *   - an existing server-recorded age declaration is reused; otherwise attest_adult must succeed;
+ *   - declaration lookup and new attestations fail closed; a profile is never created when status is unknown;
  *   - save errors are turned into messages members can act on.
  *
  * The declaration is a self-declaration ("self_declared"), not age or identity verification.
@@ -124,8 +124,18 @@ export async function attestThenCreateProfile(
   input: { userId: string; birthDate: string; adultConfirmed: boolean; coreRow: object; detailsRow: object },
   onCreated: (row: Record<string, unknown>, partial: boolean) => void,
 ): Promise<CreateProfileResult> {
-  const attested = await attestAdult(db, input.birthDate, input.adultConfirmed);
-  if (!attested.ok) return { ok: false, stage: "attestation", message: attested.message };
+  // The declaration is immutable. A member may return to onboarding with a DOB value that differs
+  // from the one already recorded (for example, after correcting a typo). Reuse the server's
+  // existing declaration rather than trying to overwrite it and incorrectly sending them back
+  // to step 1. The database trigger remains authoritative for the profile age.
+  const status = await declarationStatus(db);
+  if (typeof status === "object") {
+    return { ok: false, stage: "attestation", message: status.error };
+  }
+  if (status === "missing") {
+    const attested = await attestAdult(db, input.birthDate, input.adultConfirmed);
+    if (!attested.ok) return { ok: false, stage: "attestation", message: attested.message };
+  }
 
   const row: Record<string, unknown> = { id: input.userId, ...input.coreRow, ...input.detailsRow };
   let { error } = await db.upsertProfile(row);
