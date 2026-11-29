@@ -44,10 +44,7 @@ beforeEach(() => {
   spies.from.mockReturnValue({ upsert: spies.upsert });
 });
 
-function expectStopped(
-  result: Awaited<ReturnType<typeof attestThenCreateProfile>>,
-  onCreated: unknown,
-) {
+function expectStopped(result: Awaited<ReturnType<typeof attestThenCreateProfile>>, onCreated: unknown) {
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.stage).toBe("attestation");
   expect(spies.rpc).not.toHaveBeenCalledWith("create_my_profile", expect.anything());
@@ -67,12 +64,8 @@ describe("attestThenCreateProfile", () => {
     expect(spies.rpc).toHaveBeenNthCalledWith(3, "create_my_profile", {
       p_profile: { id: "user-1", ...input.coreRow, ...input.detailsRow },
     });
-    expect(spies.rpc.mock.invocationCallOrder[0]).toBeLessThan(
-      spies.rpc.mock.invocationCallOrder[1],
-    );
-    expect(spies.rpc.mock.invocationCallOrder[1]).toBeLessThan(
-      spies.rpc.mock.invocationCallOrder[2],
-    );
+    expect(spies.rpc.mock.invocationCallOrder[0]).toBeLessThan(spies.rpc.mock.invocationCallOrder[1]);
+    expect(spies.rpc.mock.invocationCallOrder[1]).toBeLessThan(spies.rpc.mock.invocationCallOrder[2]);
     expect(spies.from).not.toHaveBeenCalled();
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
@@ -93,24 +86,21 @@ describe("attestThenCreateProfile", () => {
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
-  it(
-    "a missing declaration RPC proceeds to attestation, which fails closed if unavailable",
-    async () => {
-      spies.rpc.mockImplementation(async (fn: string) => {
-        if (fn === "my_age_attestation") {
-          return { data: null, error: { code: "PGRST202", message: "missing" } };
-        }
-        if (fn === "attest_adult") {
-          return { data: null, error: { code: "PGRST202", message: "missing" } };
-        }
-        return { data: null, error: null };
-      });
-      const onCreated = vi.fn();
-      const result = await attestThenCreateProfile(input, onCreated);
-      expectStopped(result, onCreated);
-      expect(result).toMatchObject({ message: ATTESTATION_UNAVAILABLE });
-    },
-  );
+  it("a missing declaration RPC proceeds to attestation, which fails closed if unavailable", async () => {
+    spies.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "my_age_attestation") {
+        return { data: null, error: { code: "PGRST202", message: "missing" } };
+      }
+      if (fn === "attest_adult") {
+        return { data: null, error: { code: "PGRST202", message: "missing" } };
+      }
+      return { data: null, error: null };
+    });
+    const onCreated = vi.fn();
+    const result = await attestThenCreateProfile(input, onCreated);
+    expectStopped(result, onCreated);
+    expect(result).toMatchObject({ message: ATTESTATION_UNAVAILABLE });
+  });
 
   it("a declaration lookup permission error stops onboarding", async () => {
     spies.rpc.mockResolvedValue({
@@ -165,9 +155,7 @@ describe("attestThenCreateProfile", () => {
     spies.rpc.mockImplementation(async (fn: string) => {
       if (fn === "my_age_attestation") return { data: [], error: null };
       if (fn === "attest_adult") {
-        const attempts = spies.rpc.mock.calls.filter(
-          (call: unknown[]) => call[0] === "attest_adult",
-        ).length;
+        const attempts = spies.rpc.mock.calls.filter((call: unknown[]) => call[0] === "attest_adult").length;
         if (attempts === 1) {
           return { data: null, error: { code: "PGRST202", message: "missing" } };
         }
