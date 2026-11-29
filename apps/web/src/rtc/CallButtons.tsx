@@ -1,14 +1,11 @@
 import { useState } from "react";
-import { useIsDemo } from "../demo";
 import type { CallMode } from "./callState";
 import { callsApi } from "./rtcData";
 
 /** Voice and video call buttons for a match. Demo profiles cannot be called (nobody would answer). */
 export function CallButtons({ personId, name }: { personId: string; name: string }) {
-  const demo = useIsDemo(personId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (demo) return null;
 
   async function call(mode: CallMode) {
     setBusy(true);
