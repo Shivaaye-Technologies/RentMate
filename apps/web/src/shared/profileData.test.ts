@@ -16,7 +16,7 @@ function fakeDb(over: Partial<{ [K in keyof ProfileDb]: ReturnType<typeof vi.fn>
   const db = {
     attestAdult: vi.fn(async () => ({ data: 30, error: null })),
     myAgeAttestation: vi.fn(async () => ({ data: [], error: null })),
-    upsertProfile: vi.fn(async () => ({ error: null })),
+    createProfile: vi.fn(async () => ({ error: null })),
     updateProfile: vi.fn(async () => ({ error: null })),
     ...over,
   };
@@ -33,24 +33,24 @@ const input = {
 describe("supabaseProfileDb (adapter)", () => {
   it("maps each operation to the existing RPC or table call", async () => {
     const eq = vi.fn(async () => ({ error: null }));
-    const upsert = vi.fn(async () => ({ error: null }));
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
     const update = vi.fn(() => ({ eq }));
     const client: SupabaseLike = {
-      rpc: vi.fn(async () => ({ data: null, error: null })),
-      from: vi.fn(() => ({ upsert, update })),
+      rpc,
+      from: vi.fn(() => ({ upsert: vi.fn(), update })),
     };
     const db = supabaseProfileDb(client);
     await db.attestAdult({ p_birth_date: "1995-06-15", p_confirm: true });
     await db.myAgeAttestation();
-    await db.upsertProfile({ id: "u1" });
+    await db.createProfile({ id: "u1" });
     await db.updateProfile("u1", { bio: "hi" });
     expect(client.rpc).toHaveBeenNthCalledWith(1, "attest_adult", {
       p_birth_date: "1995-06-15",
       p_confirm: true,
     });
     expect(client.rpc).toHaveBeenNthCalledWith(2, "my_age_attestation");
+    expect(client.rpc).toHaveBeenNthCalledWith(3, "create_my_profile", { p_profile: { id: "u1" } });
     expect(client.from).toHaveBeenCalledWith("profiles");
-    expect(upsert).toHaveBeenCalledWith({ id: "u1" });
     expect(update).toHaveBeenCalledWith({ bio: "hi" });
     expect(eq).toHaveBeenCalledWith("id", "u1");
   });
@@ -116,7 +116,7 @@ describe("attestThenCreateProfile", () => {
     const r = await attestThenCreateProfile(db, input, onCreated);
     expect(r).toEqual({ ok: true, partial: false, row: { id: "u1", display_name: "Asha", city: "Pune" } });
     expect(db.attestAdult.mock.invocationCallOrder[0]).toBeLessThan(
-      db.upsertProfile.mock.invocationCallOrder[0],
+      db.createProfile.mock.invocationCallOrder[0],
     );
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
@@ -135,7 +135,7 @@ describe("attestThenCreateProfile", () => {
     );
     expect(r).toMatchObject({ ok: true, partial: false });
     expect(db.attestAdult).not.toHaveBeenCalled();
-    expect(db.upsertProfile).toHaveBeenCalledTimes(1);
+    expect(db.createProfile).toHaveBeenCalledTimes(1);
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
   it("fails closed when the existing declaration cannot be checked", async () => {
@@ -151,7 +151,7 @@ describe("attestThenCreateProfile", () => {
       stage: "attestation",
     });
     expect(db.attestAdult).not.toHaveBeenCalled();
-    expect(db.upsertProfile).not.toHaveBeenCalled();
+    expect(db.createProfile).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
   });
   it("no profile and no completion after a failed declaration", async () => {
@@ -161,19 +161,19 @@ describe("attestThenCreateProfile", () => {
       ok: false,
       stage: "attestation",
     });
-    expect(db.upsertProfile).not.toHaveBeenCalled();
+    expect(db.createProfile).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
   });
   it("saves the essentials when detail columns are missing", async () => {
-    const upsertProfile = vi
+    const createProfile = vi
       .fn()
       .mockResolvedValueOnce({ error: { code: "PGRST204", message: "Could not find the 'city' column" } })
       .mockResolvedValueOnce({ error: null });
-    const r = await attestThenCreateProfile(fakeDb({ upsertProfile }), input, vi.fn());
+    const r = await attestThenCreateProfile(fakeDb({ createProfile }), input, vi.fn());
     expect(r).toEqual({ ok: true, partial: true, row: { id: "u1", display_name: "Asha" } });
   });
   it("a profile error after the declaration does not complete onboarding", async () => {
-    const db = fakeDb({ upsertProfile: vi.fn(async () => ({ error: { code: "23514", message: "check" } })) });
+    const db = fakeDb({ createProfile: vi.fn(async () => ({ error: { code: "23514", message: "check" } })) });
     const onCreated = vi.fn();
     expect(await attestThenCreateProfile(db, input, onCreated)).toMatchObject({
       ok: false,
