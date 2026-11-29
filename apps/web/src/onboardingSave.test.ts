@@ -96,20 +96,21 @@ describe("attestThenCreateProfile", () => {
   it(
     "a missing declaration RPC proceeds to attestation, which fails closed if unavailable",
     async () => {
-    spies.rpc.mockImplementation(async (fn: string) => {
-      if (fn === "my_age_attestation") {
-        return { data: null, error: { code: "PGRST202", message: "missing" } };
-      }
-      if (fn === "attest_adult") {
-        return { data: null, error: { code: "PGRST202", message: "missing" } };
-      }
-      return { data: null, error: null };
-    });
-    const onCreated = vi.fn();
-    const result = await attestThenCreateProfile(input, onCreated);
-    expectStopped(result, onCreated);
-    expect(result).toMatchObject({ message: ATTESTATION_UNAVAILABLE });
-  });
+      spies.rpc.mockImplementation(async (fn: string) => {
+        if (fn === "my_age_attestation") {
+          return { data: null, error: { code: "PGRST202", message: "missing" } };
+        }
+        if (fn === "attest_adult") {
+          return { data: null, error: { code: "PGRST202", message: "missing" } };
+        }
+        return { data: null, error: null };
+      });
+      const onCreated = vi.fn();
+      const result = await attestThenCreateProfile(input, onCreated);
+      expectStopped(result, onCreated);
+      expect(result).toMatchObject({ message: ATTESTATION_UNAVAILABLE });
+    },
+  );
 
   it("a declaration lookup permission error stops onboarding", async () => {
     spies.rpc.mockResolvedValue({
