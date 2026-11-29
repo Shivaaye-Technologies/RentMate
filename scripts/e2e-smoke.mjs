@@ -168,7 +168,10 @@ try {
     page.on("request", (r) => {
       if (r.url().includes("/auth/v1/signup")) signups.push(r.url());
     });
-    await page.locator('input[type="email"]').first().waitFor({ state: "visible", timeout: 10000 });
+    await page
+      .locator('input[type="email"]')
+      .first()
+      .waitFor({ state: "visible", timeout: 10000 });
     await page.locator('input[type="email"]').first().fill("new.member@example.com");
     await page.locator('input[autocomplete="new-password"]').first().fill("walks2026cafe");
     await page.locator("form button.btn.block").first().click();
@@ -192,7 +195,10 @@ try {
       "retired #demo link falls back to real account sign-up",
       (await page.locator('input[type="email"]').count()) > 0,
     );
-    check("retired #demo link does not render a demo banner", (await page.locator(".demo-banner").count()) === 0);
+    check(
+      "retired #demo link does not render a demo banner",
+      (await page.locator(".demo-banner").count()) === 0,
+    );
     check(
       "retired #demo link has no fictional demo profiles",
       (await page.getByText(/Demo Asha|Fictional demo profile/i).count()) === 0,
