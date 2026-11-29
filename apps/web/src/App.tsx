@@ -17,7 +17,6 @@ import { MatchOverlay, ProfileSheet, SuperLikeSheet } from "./components/Sheets"
 import { orderedPair, type ProfileRow } from "./profile";
 import { friendlyError, type ReportReason } from "./safety";
 import { clearPhotoCache, supabase, supabaseConfigured } from "./supabase";
-import { loadDemoIds, setDemoIds } from "./demo";
 import { touchLastSeen } from "./presence";
 import { clearMyPasses, loadActivity, type Activity } from "./activity";
 import { Onboarding } from "./components/Onboarding";
@@ -29,7 +28,6 @@ import { SafetyIntro } from "./components/SafetyIntro";
 import { alertsFor, buildNotices, loadMatches, type Counts, type Notice } from "./inbox";
 import { showAlert } from "./notify";
 import { saveProfileFields, type ProfilePatch } from "./profileApi";
-import { DemoMode } from "./demoMode/DemoMode";
 const CreatorStudio = lazy(() => import("./live/CreatorStudio").then((m) => ({ default: m.CreatorStudio })));
 const AdminConsole = lazy(() => import("./live/AdminConsole").then((m) => ({ default: m.AdminConsole })));
 const Marketplace = lazy(() => import("./market/Marketplace").then((m) => ({ default: m.Marketplace })));
@@ -48,8 +46,6 @@ const BroadcastStudio = lazy(() =>
   import("./rtc/BroadcastStudio").then((m) => ({ default: m.BroadcastStudio })),
 );
 
-/** Demo Mode lives at #demo so it can be linked from the landing page. */
-const isDemoHash = () => typeof window !== "undefined" && window.location.hash === "#demo";
 /** RentMate Live creator studio (signed-in members only). */
 const isCreatorHash = () => typeof window !== "undefined" && window.location.hash === "#creator";
 /** RentMate Live admin console (the database checks the admin/moderator role). */
@@ -98,7 +94,6 @@ const startRedirect =
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
-  const [demo, setDemo] = useState(isDemoHash);
   const [recovery, setRecovery] = useState(startRedirect.type === "recovery");
   const [linkProblem] = useState<AuthProblem | null>(startRedirect.problem);
   const [creator, setCreator] = useState(isCreatorHash);
@@ -108,7 +103,6 @@ export function App() {
 
   useEffect(() => {
     const onHash = () => {
-      setDemo(isDemoHash());
       setCreator(isCreatorHash());
       setAdmin(isAdminHash());
       setMarket(marketHash());
@@ -148,17 +142,6 @@ export function App() {
       <main className="empty full">
         <div className="spinner" aria-hidden="true" />
       </main>
-    );
-  }
-  if (demo) {
-    return (
-      <DemoMode
-        signedIn={session !== null}
-        onExit={() => {
-          window.history.replaceState(null, "", window.location.pathname + window.location.search);
-          setDemo(false);
-        }}
-      />
     );
   }
   if (recovery && session) return <NewPasswordScreen onDone={() => setRecovery(false)} />;
@@ -384,11 +367,6 @@ function Home({ session }: { session: Session }) {
   }
   const emptyExtras = { activity, onReviewPasses: () => void reviewPasses(), reviewing };
 
-  // Testers see a "Demo" label on fictional demo profiles.
-  useEffect(() => {
-    if (hasProfile) void loadDemoIds();
-  }, [hasProfile, me]);
-
   // Notifications: real likes, matches and unread messages, refreshed every minute.
   const [notices, setNotices] = useState<Notice[] | null>(null);
   const [noticesLoading, setNoticesLoading] = useState(false);
@@ -595,7 +573,6 @@ function Home({ session }: { session: Session }) {
 
   const signOut = () => {
     clearPhotoCache();
-    setDemoIds([]);
     void supabase.auth.signOut();
   };
 
