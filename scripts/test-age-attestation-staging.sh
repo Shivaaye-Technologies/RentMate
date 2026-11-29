@@ -32,6 +32,9 @@ trap cleanup EXIT
 } | "${PSQL[@]}" -d "$DB" >/dev/null
 echo "Migrations applied to a fresh PostgreSQL $("${PSQL[@]}" -d "$DB" -c 'show server_version')."
 
+# Seed the platform settings singleton for this disposable rehearsal database.
+"${PSQL[@]}" -d "$DB" -c "insert into public.platform_settings default values on conflict do nothing" >/dev/null
+
 owner() { "${PSQL[@]}" -d "$DB" -c "$1" 2>&1; }
 # One request as a signed-in member (role authenticated + JWT claims), in its own session and transaction.
 as_member() {

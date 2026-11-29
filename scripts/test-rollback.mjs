@@ -21,7 +21,7 @@ const STEPS = [
     suites: ["booking_checkin_and_settlement.sql", "booking_otp_release.sql", "schema_security_audit.sql"],
   },
   {
-    migrations: ["20261128090000_contact_info_guard.sql"],
+    migrations: ["20261128090000_contact_info_guard.sql", "20261129180000_contact_guard_v2.sql"],
     rollback: "docs/rollback/20261128_contact_info_guard.rollback.sql",
     suites: ["rls_flow.sql", "marketplace.sql", "contact_info_guard.sql"],
   },

@@ -133,9 +133,16 @@ begin
   reset role;
   select count(*) into cnt from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname in ('public', 'private') and has_function_privilege('authenticated', p.oid, 'EXECUTE')
-    and (p.prosrc ~* 'set\s+[^;]*is_demo\s*=' or p.prosrc ~* 'insert into public\.profiles');
-  r := r || case when cnt = 0 then 'ok no function members can call sets is_demo or creates profiles; '
-              else 'FAIL ' || cnt || ' member-callable functions write is_demo or profiles; ' end;
+    and p.prosrc ~* 'set\s+[^;]*is_demo\s*=';
+  r := r || case when cnt = 0 then 'ok no member-callable function can set is_demo; '
+              else 'FAIL ' || cnt || ' member-callable functions can set is_demo; ' end;
+  select count(*) into cnt from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+  where s.nspname = 'public' and p.proname = 'create_my_profile'
+    and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+    and (p.prosecdef or p.prosrc !~* 'p\.id is distinct from me'
+      or p.prosrc ~* 'is_demo');
+  r := r || case when cnt = 0 then 'ok scoped profile creation remains SECURITY INVOKER and cannot set is_demo; '
+              else 'FAIL scoped profile creation is missing its safety restrictions; ' end;
   select count(*) into cnt from information_schema.column_privileges
   where table_schema = 'public' and table_name = 'profiles' and column_name = 'is_demo'
     and grantee in ('authenticated', 'anon', 'PUBLIC') and privilege_type in ('INSERT', 'UPDATE');

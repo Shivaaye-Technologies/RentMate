@@ -72,7 +72,7 @@ describe("contact guard database test", () => {
       expect(sql).toContain(`'${text.replace(/'/g, "''")}'`);
     for (const msg of Object.values(CONTACT_MESSAGES)) expect(sql).toContain(`'${msg.replace(/'/g, "''")}'`);
     const migration = readFileSync(
-      new URL("../../../supabase/migrations/20261128120000_contact_guard_v2.sql", import.meta.url),
+      new URL("../../../supabase/migrations/20261129180000_contact_guard_v2.sql", import.meta.url),
       "utf8",
     );
     for (const msg of Object.values(CONTACT_MESSAGES)) expect(migration).toContain(msg.replace(/'/g, "''"));

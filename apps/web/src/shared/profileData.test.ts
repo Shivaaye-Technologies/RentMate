@@ -128,11 +128,7 @@ describe("attestThenCreateProfile", () => {
       })),
     });
     const onCreated = vi.fn();
-    const r = await attestThenCreateProfile(
-      db,
-      { ...input, birthDate: "1995-06-15" },
-      onCreated,
-    );
+    const r = await attestThenCreateProfile(db, { ...input, birthDate: "1995-06-15" }, onCreated);
     expect(r).toMatchObject({ ok: true, partial: false });
     expect(db.attestAdult).not.toHaveBeenCalled();
     expect(db.createProfile).toHaveBeenCalledTimes(1);
