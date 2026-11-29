@@ -1,12 +1,13 @@
--- Create the signed-in member's own onboarding profile without granting table-wide SELECT.
--- PostgREST's INSERT ... ON CONFLICT path requires SELECT on public.profiles. That table-level
--- grant would bypass the deliberate column-level privacy boundary for coordinates and presence.
--- This SECURITY DEFINER RPC writes only an explicit onboarding allowlist and binds the row to auth.uid().
+-- Create the signed-in member's onboarding profile using only the caller's existing
+-- column-level INSERT privileges and the existing profiles INSERT RLS policy.
+-- SECURITY INVOKER is intentional: the function must not bypass RLS.
+-- INSERT-only avoids PostgREST upsert's table-wide SELECT requirement and cannot
+-- update a pre-existing profile or expose private profile columns.
 
 create or replace function public.create_my_profile(p_profile jsonb)
 returns void
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
@@ -51,27 +52,7 @@ begin
     p.education, p.exercise, p.smoking, p.children, p.city,
     coalesce(p.neighbourhoods, '{}'::text[]), coalesce(p.favourite_places, '{}'::text[]),
     coalesce(p.prompts, '[]'::jsonb)
-  )
-  on conflict (id) do update set
-    display_name = excluded.display_name,
-    age = excluded.age,
-    bio = excluded.bio,
-    interests = excluded.interests,
-    looking_for = excluded.looking_for,
-    age_min = excluded.age_min,
-    age_max = excluded.age_max,
-    gender = excluded.gender,
-    show_me = excluded.show_me,
-    height_cm = excluded.height_cm,
-    job = excluded.job,
-    education = excluded.education,
-    exercise = excluded.exercise,
-    smoking = excluded.smoking,
-    children = excluded.children,
-    city = excluded.city,
-    neighbourhoods = excluded.neighbourhoods,
-    favourite_places = excluded.favourite_places,
-    prompts = excluded.prompts;
+  );
 end;
 $$;
 
