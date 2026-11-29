@@ -78,6 +78,8 @@ begin
     raise exception 'Sandbox tester can like a retired demo profile';
   end if;
 
+  reset role;
+
   raise exception 'ROLLED BACK. RESULTS: ok sandbox tester flag remains isolated; ok demo profile RPCs removed; ok simulated social triggers removed; ok sandbox tester cannot read, discover or fetch demo rows by id; ok sandbox tester cannot like demo rows';
 end;
 $$;
