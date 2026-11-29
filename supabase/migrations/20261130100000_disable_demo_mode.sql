@@ -10,9 +10,9 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
+as $function$
   select exists (select 1 from public.profiles p where p.id = other and p.is_demo);
-$;
+$function$;
 
 -- private.people is SECURITY DEFINER, so it must explicitly exclude demo rows;
 -- relying on the profiles RLS policy would not protect this function.
@@ -36,7 +36,7 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
+as $function$
   with me as (
     select (select auth.uid()) as uid, p.lat::float8 as lat, p.lng::float8 as lng
     from (select 1) one
@@ -72,7 +72,7 @@ as $
     )
   order by p.last_seen_at desc
   limit least(greatest(coalesce(p_limit, 500), 1), 500);
-$;
+$function$;
 
 -- Stop simulated social activity in the real likes/messages tables.
 drop trigger if exists likes_demo_like_back on public.likes;
