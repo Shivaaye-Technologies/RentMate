@@ -95,7 +95,11 @@ const sb = createServer((req, res) => {
       }
       return send(200, 30);
     }
-    if (url.pathname === "/rest/v1/rpc/create_my_profile") {\n      state.profileWrites++;\n      return send(200, null);\n    }\n    if (url.pathname === "/rest/v1/profiles") {
+    if (url.pathname === "/rest/v1/rpc/create_my_profile") {
+      state.profileWrites++;
+      return send(200, null);
+    }
+    if (url.pathname === "/rest/v1/profiles") {
       if (req.method === "GET")
         return send(200, req.headers.accept?.includes("vnd.pgrst.object") ? null : []);
       state.profileWrites++;
