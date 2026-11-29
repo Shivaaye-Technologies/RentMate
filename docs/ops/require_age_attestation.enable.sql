@@ -1,11 +1,11 @@
--- Turn ON database-level age attestation for NEW non-demo profiles (P2-03).
+-- Turn ON database-level age attestation for NEW profiles (P2-03).
 --
 -- NOT YET APPROVED FOR PRODUCTION. Run only with the founder's explicit approval for that environment, as the
 -- database owner (Supabase SQL Editor or psql), after migration 20261123140000_age_attestation_enforcement.sql is
 -- applied and the web app with the fail-closed onboarding (commit 769a5e3 or later) is deployed.
 --
--- Effect: a new profile row is refused unless the account has a valid self-declared attestation (attest_adult) or is a
--- reserved demo account. Existing profiles are not checked, changed or hidden. It records a self-declaration, not age
+-- Effect: every new profile row is refused unless the account has a valid self-declared attestation (attest_adult).
+-- Existing profiles are not checked, changed or hidden. It records a self-declaration, not age
 -- or identity verification. Undo: docs/ops/require_age_attestation.disable.sql.
 --
 -- Safety: the whole change is one transaction. It stops with an error, and changes nothing, if the enforcement
@@ -18,8 +18,7 @@ do $$
 declare
   changed int;
 begin
-  if to_regprocedure('private.age_attestation_required()') is null
-     or to_regprocedure('private.is_reserved_demo_account(uuid)') is null then
+  if to_regprocedure('private.age_attestation_required()') is null then
     raise exception 'Apply migration 20261123140000_age_attestation_enforcement.sql before enabling. Nothing was changed.';
   end if;
 
