@@ -98,20 +98,30 @@ security definer
 set search_path = ''
 as $function$
 declare
-  att private.age_attestations;
+  born date;
+  att_confirmed_at timestamptz;
+  att_method text;
   years int;
+  required boolean := false;
 begin
-  select * into att from private.age_attestations a where a.user_id = new.id;
-  if att.user_id is not null then
-    years := private.age_on(att.birth_date, current_date);
-    if att.method <> 'self_declared' or att.confirmed_at is null or years < 18 then
+  -- Dynamic lookup keeps this function safe if an older age-attestation migration is rolled back.
+  if to_regclass('private.age_attestations') is not null then
+    execute 'select birth_date, confirmed_at, method from private.age_attestations where user_id = $1'
+      into born, att_confirmed_at, att_method using new.id;
+  end if;
+  if born is not null then
+    years := private.age_on(born, current_date);
+    if att_method <> 'self_declared' or att_confirmed_at is null or years < 18 then
       raise exception 'Your recorded date of birth cannot be used. Please contact support.' using errcode = 'P0001';
     end if;
     new.age := years;
     return new;
   end if;
+  if to_regprocedure('private.age_attestation_required()') is not null then
+    execute 'select private.age_attestation_required()' into required;
+  end if;
   if tg_op = 'INSERT'
-     and private.age_attestation_required()
+     and coalesce(required, false)
      and not exists (select 1 from public.profiles p where p.id = new.id) then
     raise exception 'Please confirm your date of birth before creating a profile.' using errcode = 'P0001';
   end if;
