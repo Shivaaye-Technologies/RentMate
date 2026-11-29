@@ -157,17 +157,34 @@ export const EMPTY_FILTERS: SearchFilters = {
   onDate: "",
 };
 
-/** Names for a set of user ids (RLS hides blocked people). */
-export async function namesFor(ids: (string | null)[]): Promise<Record<string, string>> {
+type NameRow = { id: string; display_name: string };
+/** The part of the Supabase client that name lookups use (a fake one in tests). There is no table access. */
+export type NameClient = {
+  rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<Result<NameRow[]>>;
+};
+/** public.profile_names accepts at most this many ids per call. */
+export const NAME_BATCH = 200;
+
+/**
+ * Display names for a set of user ids, from public.profile_names: only id and name, and only for people you have a
+ * reason to see (yourself, booking and chat counterparts, matches, listed companions, visible reviewers). Blocked,
+ * paused and unrelated people are simply missing, so callers show their usual placeholder.
+ * Never reads the profiles table: a database without profile_names (PGRST202, e.g. after a rollback) gives no names
+ * and callers show placeholders. Any other error is reported.
+ */
+export async function namesWith(client: NameClient, ids: (string | null)[]): Promise<Record<string, string>> {
   const unique = [...new Set(ids.filter((x): x is string => !!x))];
-  if (unique.length === 0) return {};
-  const rows = list(
-    (await supabase.from("profiles").select("id, display_name").in("id", unique)) as Result<
-      { id: string; display_name: string }[]
-    >,
-  );
-  return Object.fromEntries(rows.map((r) => [r.id, r.display_name]));
+  const out: Record<string, string> = {};
+  for (let i = 0; i < unique.length; i += NAME_BATCH) {
+    const r = await client.rpc("profile_names", { p_ids: unique.slice(i, i + NAME_BATCH) });
+    if (r.error?.code === "PGRST202") return {};
+    for (const row of list(r)) out[row.id] = row.display_name;
+  }
+  return out;
 }
+
+/** Names for a set of user ids (see namesWith). */
+export const namesFor = (ids: (string | null)[]) => namesWith(supabase as unknown as NameClient, ids);
 
 export const marketApi = {
   settings: async () =>
@@ -283,6 +300,8 @@ export const marketApi = {
   cancel: (id: string, reason: string) =>
     rpc<void>("booking_cancel", { p_booking: id, p_reason: reason || null }),
   complete: (id: string) => rpc<void>("booking_complete", { p_booking: id }),
+  /** Member only, token bookings: "we met", from the start time. Stops the no-show refund (20261128110000). */
+  confirmMeetup: (id: string) => rpc<void>("booking_confirm_meetup", { p_booking: id }),
   checkInCode: (id: string) => rpc<string>("booking_checkin_code", { p_booking: id }),
   checkIn: async (id: string, code: string) => {
     const ok = await rpc<boolean>("booking_check_in", { p_booking: id, p_code: code });

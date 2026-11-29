@@ -5,6 +5,7 @@ import { DiscoverError, fetchDiscover, personFromOwnRow, type DiscoverSummary, t
 import { AuthScreen, NewPasswordScreen } from "./components/AuthScreen";
 import { hasAuthParams, parseAuthRedirect, type AuthProblem } from "./auth";
 import { Chat } from "./components/Chat";
+import { contactErrorMessage, contactProblem } from "./contactGuard";
 import { ChatsList } from "./components/ChatsList";
 import { CrushStack } from "./components/CrushStack";
 import { DiscoverHub } from "./components/DiscoverHub";
@@ -475,6 +476,12 @@ function Home({ session }: { session: Session }) {
 
   async function decide(person: Person, kind: "like" | "pass" | "super", message: string | null = null) {
     if (busy) return;
+    // A note with a Super Like is member text too: explain a contact detail before anything is sent.
+    const noteProblem = kind === "super" ? contactProblem(message) : null;
+    if (noteProblem) {
+      flash(`Your note: ${noteProblem}`);
+      return;
+    }
     setBusy(true);
     const { error } =
       kind === "pass"
@@ -489,7 +496,7 @@ function Home({ session }: { session: Session }) {
     // 23505 = already recorded (double tap); anything else is a real problem.
     if (error && error.code !== "23505") {
       setBusy(false);
-      flash(error.message);
+      flash(contactErrorMessage(error) ?? error.message);
       return;
     }
 

@@ -6,39 +6,131 @@
  */
 export type ContactKind = "phone" | "email" | "handle" | "link" | "app" | "phrase";
 
+// Version 2 (supabase/migrations/20261128120000_contact_guard_v2.sql). Same steps, same order as the SQL.
 const DIGIT_WORDS =
   "zero|one|two|three|four|five|six|seven|eight|nine|oh|shunya|ek|teen|char|paanch|panch|chhe|saat|aath|nau";
+/** Devanagari, full-width, Arabic-Indic and Bengali digits, full-width @ and dot. */
+const DIGIT_FROM = "०१२३४५६७८९０１２３４５６７８９٠١٢٣٤٥٦٧٨٩০১২৩৪৫৬৭৮৯＠．";
+const DIGIT_TO = "0123456789012345678901234567890123456789@.";
+const TLD = "com|in|net|org|co|me|io|app|link|ly|gg|xyz|info|site|online|bio";
+/** Ordinary words that end a sentence before an unspaced full stop ("call me.In the evening"), never a domain. */
+const NOT_DOMAINS =
+  "me|you|i|it|is|am|at|on|in|so|ok|us|we|he|she|go|do|no|to|up|and|the|time|here|there|now|then|bye|yes|hi|" +
+  "see|call|text|later|soon|morning|evening|night|today|tomorrow";
+const PROVIDERS = "gmail|yahoo|ymail|outlook|hotmail|rediffmail|icloud|protonmail";
+const END = "(?![a-z0-9])";
+
+const MOBILE = /(^|[^0-9])(\+?91|0)?[6-9][0-9]{9}([^0-9]|$)/;
+const INTERNATIONAL = /(\+|(^|[^0-9])00)[0-9]{9,14}/;
+const LANDLINE = /(^|[^0-9])0[1-9][0-9]{9}([^0-9]|$)/;
+const SPOKEN_DIGITS = new RegExp(`((^|[^a-z0-9])(${DIGIT_WORDS})${END}[\\s,.-]*){7,}`);
+const EMAIL = /[a-z0-9._%+-]{2,}@[a-z0-9-]{2,}/;
+const EMAIL_SPELLED = new RegExp(
+  "[a-z0-9._%+-]{2,}\\s*(\\(at\\)|\\[at\\]|\\{at\\}|\\sat\\s|\\sat the rate\\s)\\s*[a-z0-9-]{2,}\\s*" +
+    `(\\(dot\\)|\\[dot\\]|\\{dot\\}|\\sdot\\s|\\.)\\s*(com|in|net|org|co|me|io)${END}`,
+);
+const EMAIL_PROVIDER = new RegExp(`(^|[^a-z0-9])(at|@)\\s*(${PROVIDERS})${END}`);
+const HANDLE = /(^|[^a-z0-9])@[a-z0-9_.]{3,}/;
+const LINK = new RegExp(
+  `(https?://|www\\.|(^|[^a-z0-9])(?!(${NOT_DOMAINS})\\.)[a-z0-9-]+\\.(${TLD})${END}` +
+    `|(^|[^a-z0-9])[a-z0-9-]{2,}\\s*(\\sdot\\s|\\(dot\\)|\\[dot\\])\\s*(com|in|net|org|co|me|io|app)${END})`,
+);
 const APPS = new RegExp(
   "(^|[^a-z0-9])(whats ?app|whatsap|watsapp|watsap|wtsp|telegram|t\\.me|wa\\.me|insta(gram)?|insta id|ig id|" +
     "snap ?chat|snap id|facebook (id|pe|par|profile)|fb id|signal app|skype|discord|imo app|line id|wechat|kik|" +
-    "paytm|phone ?pe|gpay|google ?pay|upi( id)?|bhim)(?![a-z0-9])",
+    `paytm|phone ?pe|gpay|google ?pay|upi( id)?|bhim)${END}`,
 );
+const ASK = "do|dedo|de do|de|bhejo|bhej do|batao|bata do|send|share|please|pls|plz|milega|chahiye|dena";
 const PHRASES = new RegExp(
-  "(^|[^a-z0-9])((my|mera|meri|mere|apna|apni|your|tera|tumhara|aapka|mobile|phone|contact|cell|whatsapp) ?" +
-    "(no|num|number|nmbr|nambar|numbr)(?![a-z0-9])|number ?(do|dedo|de do|bhejo|send|share|please|pls|plz)(?![a-z0-9])" +
-    "|call me (on|at)(?![a-z0-9])|text me (on|at)(?![a-z0-9]))" +
-    "|नंबर|नम्बर|व्हाट्सएप|व्हाट्सऐप|इंस्टा|टेलीग्राम",
+  `(^|[^a-z0-9])((mobile|phone|contact|cell|whatsapp|watsapp) ?(no(?![a-z0-9-])|num|number|nmbr|nambar|numbr)${END}` +
+    `|(my|mera|meri|mere|apna|apni|your|tera|tumhara|aapka|apka) ?(num|number|nmbr|nambar|numbr)${END}` +
+    `|(my|mera|meri|mere|apna|apni|your|tera|tumhara|aapka|apka) no\\.? ?(${ASK}|kya hai|hai kya|kya|\\?)` +
+    `|number ?(${ASK})${END}|contact (karo|karna|kar lo|details|info)${END}` +
+    `|(call|text|msg|message|ping) me (on|at)${END})` +
+    "|नंबर|नम्बर|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|इंस्टा|टेलीग्राम|ईमेल|ई-मेल",
 );
+
+function normalise(text: string): string {
+  let t = text.toLowerCase();
+  t = [...t]
+    .map((ch) => {
+      const i = DIGIT_FROM.indexOf(ch);
+      return i >= 0 ? DIGIT_TO[i] : ch;
+    })
+    .join("");
+  // Dates and clock times are not phone numbers: "6/12/2026 7.30 pm" must not join into ten digits.
+  t = t.replace(/(^|[^0-9])[0-9]{1,2}[./-][0-9]{1,2}[./-](19|20)[0-9]{2}(?![0-9])/g, "$1 date ");
+  t = t.replace(/(^|[^0-9])(19|20)[0-9]{2}-[0-9]{1,2}-[0-9]{1,2}(?![0-9])/g, "$1 date ");
+  t = t.replace(/(^|[^0-9])[0-9]{1,2}[.:][0-9]{2} ?(am|pm)(?![a-z])/g, "$1 time ");
+  return t;
+}
 
 /** The kind of contact detail found, or null. `strict: false` (job titles) skips app names and phrases. */
 export function findContactInfo(text: string | null | undefined, strict = true): ContactKind | null {
-  const t = (text ?? "").toLowerCase();
-  if (!t) return null;
-  const joined = t.replace(/([0-9])[\s().+/_-]+(?=[0-9])/g, "$1");
-  if (/(^|[^0-9])(\+?91|0)?[6-9][0-9]{9}([^0-9]|$)/.test(joined) || /[0-9]{11,}/.test(joined)) return "phone";
-  if (new RegExp(`((^|[^a-z0-9])(${DIGIT_WORDS})(?![a-z0-9])[\\s,.-]*){7,}`).test(t)) return "phone";
-  if (/[a-z0-9._%+-]{2,}@[a-z0-9-]{2,}/.test(t)) return "email";
-  if (/(^|[^a-z0-9])@[a-z0-9_.]{3,}/.test(t)) return "handle";
+  if (!text) return null;
+  const t = normalise(text);
+  // Digits split by separators are joined: "98 76-54.3210" and "98765,43210" count as one number.
+  const joined = t.replace(/([0-9])[\s().+/_,-]+(?=[0-9])/g, "$1");
+  // Digit groups split by one or two short words: "98765 then 43210".
+  const worded = joined.replace(/([0-9]{2,})[\s,.-]+(?:[a-z]{1,8}[\s,.-]+){1,2}(?=[0-9]{2,})/g, "$1");
   if (
-    /(https?:\/\/|www\.|(^|[^a-z0-9])[a-z0-9-]+\.(com|in|net|org|co|me|io|app|link|ly|gg|xyz|info|site|online|bio)(?![a-z0-9]))/.test(
-      t,
-    )
+    MOBILE.test(joined) ||
+    MOBILE.test(worded) ||
+    INTERNATIONAL.test(joined) ||
+    LANDLINE.test(joined) ||
+    /[0-9]{11,}/.test(t) ||
+    SPOKEN_DIGITS.test(t)
   )
-    return "link";
+    return "phone";
+  if (EMAIL.test(t) || EMAIL_SPELLED.test(t) || EMAIL_PROVIDER.test(t)) return "email";
+  if (HANDLE.test(t)) return "handle";
+  if (LINK.test(t)) return "link";
   if (!strict) return null;
   if (APPS.test(t)) return "app";
   if (PHRASES.test(t)) return "phrase";
   return null;
+}
+
+/** What members see, per kind. The database raises exactly these (private.contact_message). */
+export const CONTACT_MESSAGES: Record<ContactKind, string> = {
+  phone:
+    "Phone numbers can't be shared on RentMate. Keep talking here: in-app calls keep your number private.",
+  email:
+    "Email addresses and UPI IDs can't be shared on RentMate. Talk and pay inside the app so you stay protected.",
+  handle: "Social media usernames can't be shared on RentMate. Keep talking here so you stay protected.",
+  link: "Links and website addresses can't be shared on RentMate. Keep talking here so you stay protected.",
+  app: "Moving to WhatsApp, Instagram, Telegram or payment apps isn't allowed on RentMate. Use in-app chat, calls and bookings.",
+  phrase:
+    "Asking for or sharing contact details isn't allowed on RentMate. Keep talking here: in-app calls and bookings keep you protected.",
+};
+
+/** The message for this text, or null when it is fine. */
+export function contactProblem(text: string | null | undefined, strict = true): string | null {
+  const kind = findContactInfo(text, strict);
+  return kind ? CONTACT_MESSAGES[kind] : null;
+}
+
+/** The first problem across several fields, named so the member knows where to look. */
+export function contactProblemIn(
+  fields: { label: string; text: string | null | undefined; strict?: boolean }[],
+): string | null {
+  for (const f of fields) {
+    const p = contactProblem(f.text, f.strict ?? true);
+    if (p) return `${f.label}: ${p}`;
+  }
+  return null;
+}
+
+/** A database refusal from the contact guard (SQLSTATE 23514, detail "contact:<kind>"), as the member should see it. */
+export function contactErrorMessage(
+  e: { code?: string; details?: string | null; message?: string } | null,
+): string | null {
+  if (!e || e.code !== "23514") return null;
+  const m = /^contact:([a-z]+)$/.exec(e.details ?? "");
+  if (m && m[1] in CONTACT_MESSAGES) return CONTACT_MESSAGES[m[1] as ContactKind];
+  return /can't be shared on RentMate|isn't allowed on RentMate/.test(e.message ?? "")
+    ? (e.message ?? null)
+    : null;
 }
 
 export const CONTACT_BLOCKED_MESSAGE =
@@ -73,4 +165,50 @@ export const CONTACT_EXAMPLES: [string, ContactKind | null][] = [
   ["One day I want to visit two cities", null],
   ["Price is 120 tokens per hour", null],
   ["", null],
+];
+
+/** Round 5.1 examples: evasions found in review and the false positives they must not cause. */
+export const CONTACT_EXAMPLES_V2: [string, ContactKind | null][] = [
+  ["मेरा ९८७६५४३२१० है", "phone"],
+  ["call ９８７６５４３２１０", "phone"],
+  ["9,8,7,6,5,4,3,2,1,0", "phone"],
+  ["98765,43210", "phone"],
+  ["98765 then 43210", "phone"],
+  ["first 98765 and then 43210", "phone"],
+  ["011 2345 6789", "phone"],
+  ["+44 20 7946 0958", "phone"],
+  ["9876543210@paytm", "phone"],
+  ["abc at gmail dot com", "email"],
+  ["abc (at) gmail (dot) com", "email"],
+  ["asha[at]yahoo[dot]in", "email"],
+  ["mail me at gmail", "email"],
+  ["pay to asha@okicici", "email"],
+  ["send it to asha@ybl", "email"],
+  ["insta: @asha.k", "handle"],
+  ["DM ＠asha_k", "handle"],
+  ["visit example dot com", "link"],
+  ["bit.ly/abc", "link"],
+  ["http://example.com", "link"],
+  ["UPI kar do", "app"],
+  ["gpay pe bhejo", "app"],
+  ["apna contact number do", "phrase"],
+  ["number de do yaar", "phrase"],
+  ["aapka no. kya hai", "phrase"],
+  ["call me on this", "phrase"],
+  ["mobile no?", "phrase"],
+  ["contact karo", "phrase"],
+  ["अपना नम्बर भेजो", "phrase"],
+  ["व्हाट्सएप पर बात करो", "phrase"],
+  ["Sorry about your no-show yesterday", null],
+  ["Rates 1500 2000 2500 3000", null],
+  ["Prices: 1,500 / 2,000 / 2,500", null],
+  ["Call me. In the evening", null],
+  ["Call me.In the evening is fine", null],
+  ["my no is no", null],
+  ["See you on 6/12/2026 7.30 pm", null],
+  ["Booked for 2026-12-06 at 7:30", null],
+  ["We met at 7 and talked for 2 hours", null],
+  ["I work at Google", null],
+  ["Room 204, floor 3, Sector 18", null],
+  ["Batch of 2019, 2021 and 2023", null],
 ];

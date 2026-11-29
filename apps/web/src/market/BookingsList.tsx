@@ -169,6 +169,20 @@ export function BookingCard({
               Cancel booking
             </button>
           )}
+          {can.confirmMeetup && (
+            <button
+              className="btn dark small"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => marketApi.confirmMeetup(b.id),
+                  "Thanks. The tokens stay held and go to your companion after the review window.",
+                )
+              }
+            >
+              We met
+            </button>
+          )}
           {can.complete && (
             <button
               className="btn dark small"

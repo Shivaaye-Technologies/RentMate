@@ -22,6 +22,39 @@ import {
 const noop = async () => undefined;
 const HOUR = 3600_000;
 
+// Regression (Round 5.1): companion text is checked for contact details before saving, per field.
+describe("companion forms refuse contact details", () => {
+  it("names the field and what was found", () => {
+    const e = validateCompanion({
+      headline: "City walks and coffee",
+      about: "Ping me on 98765, 43210",
+      city: "Pune",
+      area: "Baner",
+      languages: "English",
+      interests: "",
+    });
+    expect(e.about).toMatch(/Phone numbers can't be shared/);
+    expect(e.headline).toBeUndefined();
+  });
+
+  it("checks service title and description, but allows price lists", () => {
+    const base = {
+      category: "coffee",
+      title: "Coffee chat",
+      pricing: "hourly",
+      priceInr: "900",
+      minMinutes: "60",
+      maxMinutes: "120",
+    };
+    expect(validateService({ ...base, description: "asha[at]yahoo[dot]in" } as never).description).toMatch(
+      /Email addresses/,
+    );
+    expect(
+      validateService({ ...base, description: "Rates 1500 2000 2500 3000" } as never).description,
+    ).toBeUndefined();
+  });
+});
+
 describe("pricing (mirrors the server)", () => {
   it("hourly price × duration, rounded up; session is fixed", () => {
     expect(priceEstimate("hourly", 800, 120)).toBe(1600);
@@ -133,6 +166,18 @@ describe("who can do what with a booking", () => {
   it("only the companion answers requests", () => {
     expect(bookingActions({ ...future, ...ids, status: "requested" }, "c", now).respond).toBe(true);
     expect(bookingActions({ ...future, ...ids, status: "requested" }, "m", now).respond).toBe(false);
+  });
+  // Regression (Round 5.1): the member can confirm a running meetup so the no-show refund never overrides it.
+  it("the member can confirm a meetup while it runs, until check-in or the end", () => {
+    const during = Date.parse(future.starts_at) + 30 * 60_000;
+    const a = { ...future, ...ids, status: "accepted" };
+    expect(bookingActions(a, "m", during).confirmMeetup).toBe(true);
+    expect(bookingActions(a, "c", during).confirmMeetup).toBe(false);
+    expect(bookingActions(a, "m", now).confirmMeetup).toBe(false);
+    expect(
+      bookingActions({ ...a, checked_in_at: new Date(during).toISOString() }, "m", during).confirmMeetup,
+    ).toBe(false);
+    expect(bookingActions(a, "m", Date.parse(future.ends_at) + 1).confirmMeetup).toBe(false);
   });
   it("cancel before start; complete after end; dispute after start", () => {
     expect(bookingActions({ ...future, ...ids, status: "accepted" }, "m", now)).toMatchObject({

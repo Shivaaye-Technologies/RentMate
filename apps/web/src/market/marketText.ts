@@ -1,4 +1,5 @@
 // Pure helpers and wording for the RentMate companionship marketplace (unit-tested).
+import { contactProblem } from "../contactGuard";
 
 export const BOOKING_STATUS: Record<string, string> = {
   requested: "Requested",
@@ -115,6 +116,11 @@ export function validateCompanion(d: CompanionDraft): Partial<Record<keyof Compa
   else if (looksLikeAddress(d.area)) e.area = "Name a neighbourhood only — never a home address or PIN code.";
   if (splitList(d.languages, 99).length > 8) e.languages = "Up to 8 languages.";
   if (splitList(d.interests, 99).length > 12) e.interests = "Up to 12 interests.";
+  // Contact details are refused by the database (private.contact_info); explain them per field first.
+  for (const k of ["headline", "about", "area"] as const) {
+    const p = e[k] ? null : contactProblem(d[k]);
+    if (p) e[k] = p;
+  }
   return e;
 }
 
@@ -142,6 +148,10 @@ export function validateService(d: ServiceDraft): Partial<Record<keyof ServiceDr
   if (!Number.isInteger(min) || min < 30 || min > 480) e.minMinutes = "30 to 480 minutes.";
   if (!Number.isInteger(max) || max < min || max > 720)
     e.maxMinutes = "At least the minimum, up to 720 minutes.";
+  for (const k of ["title", "description"] as const) {
+    const p = e[k] ? null : contactProblem(d[k]);
+    if (p) e[k] = p;
+  }
   return e;
 }
 
@@ -175,16 +185,19 @@ export function bookingActions(
     ends_at: string;
     member_id: string | null;
     companion_id: string | null;
+    checked_in_at?: string | null;
   },
   me: string,
   now = Date.now(),
-): { respond: boolean; cancel: boolean; complete: boolean; dispute: boolean } {
+): { respond: boolean; cancel: boolean; confirmMeetup: boolean; complete: boolean; dispute: boolean } {
   const isCompanion = b.companion_id === me;
   const started = Date.parse(b.starts_at) <= now;
   const ended = Date.parse(b.ends_at) <= now;
   return {
     respond: isCompanion && (b.status === "requested" || b.status === "pending") && !started,
     cancel: ["requested", "pending", "accepted"].includes(b.status) && !started,
+    // The member can say "we met" while the meetup runs (the server accepts it for token bookings only).
+    confirmMeetup: b.member_id === me && b.status === "accepted" && started && !ended && !b.checked_in_at,
     complete: b.status === "accepted" && ended,
     dispute: b.status === "accepted" && started,
   };

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { CONTACT_EXAMPLES, findContactInfo } from "./contactGuard";
+import {
+  CONTACT_EXAMPLES,
+  CONTACT_EXAMPLES_V2,
+  CONTACT_MESSAGES,
+  contactErrorMessage,
+  contactProblem,
+  contactProblemIn,
+  findContactInfo,
+} from "./contactGuard";
 
 describe("contact guard", () => {
   it.each(CONTACT_EXAMPLES)("%s -> %s", (text, kind) => {
@@ -14,6 +22,36 @@ describe("contact guard", () => {
   });
 });
 
+// Regression (Round 5.1): evasions found in review are caught; ordinary text that v1 refused now passes.
+describe("contact guard version 2", () => {
+  it.each(CONTACT_EXAMPLES_V2)("%s -> %s", (text, kind) => {
+    expect(findContactInfo(text)).toBe(kind);
+  });
+
+  it("explains what was found, per kind, and names the field", () => {
+    expect(contactProblem("abc at gmail dot com")).toBe(CONTACT_MESSAGES.email);
+    expect(contactProblem("Coffee at 5?")).toBeNull();
+    expect(
+      contactProblemIn([
+        { label: "Name", text: "Asha" },
+        { label: "Job", text: "Designer at Paytm", strict: false },
+        { label: "Bio", text: "ping me on ९८७६५४३२१०" },
+      ]),
+    ).toBe(`Bio: ${CONTACT_MESSAGES.phone}`);
+  });
+
+  it("turns a database refusal into the same message", () => {
+    expect(contactErrorMessage({ code: "23514", details: "contact:link", message: "x" })).toBe(
+      CONTACT_MESSAGES.link,
+    );
+    expect(
+      contactErrorMessage({ code: "23514", details: null, message: "new row violates check constraint" }),
+    ).toBeNull();
+    expect(contactErrorMessage({ code: "42501", details: "contact:phone" })).toBeNull();
+    expect(contactErrorMessage(null)).toBeNull();
+  });
+});
+
 describe("contact guard database test", () => {
   it("uses exactly these examples (regenerate with node scripts/gen-contact-guard-test.mjs)", async () => {
     const { readFileSync } = await import("node:fs");
@@ -22,5 +60,21 @@ describe("contact guard database test", () => {
       "utf8",
     );
     for (const [text] of CONTACT_EXAMPLES) expect(sql).toContain(`'${text.replace(/'/g, "''")}'`);
+  });
+
+  it("version 2 uses every example and message (regenerate with node scripts/gen-contact-guard-test.mjs)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync(
+      new URL("../../../supabase/tests/contact_guard_v2.sql", import.meta.url),
+      "utf8",
+    );
+    for (const [text] of [...CONTACT_EXAMPLES, ...CONTACT_EXAMPLES_V2])
+      expect(sql).toContain(`'${text.replace(/'/g, "''")}'`);
+    for (const msg of Object.values(CONTACT_MESSAGES)) expect(sql).toContain(`'${msg.replace(/'/g, "''")}'`);
+    const migration = readFileSync(
+      new URL("../../../supabase/migrations/20261128120000_contact_guard_v2.sql", import.meta.url),
+      "utf8",
+    );
+    for (const msg of Object.values(CONTACT_MESSAGES)) expect(migration).toContain(msg.replace(/'/g, "''"));
   });
 });

@@ -4,6 +4,7 @@ import { dayLabel, markRead, startsNewDay } from "../inbox";
 import { storyDate } from "../profile";
 import { supabase } from "../supabase";
 import { Icon, VerifiedBadge } from "./Icon";
+import { contactErrorMessage, contactProblem } from "../contactGuard";
 import { Photo } from "./Photo";
 import { DemoBadge } from "./DemoBadge";
 import { POLICY_TEXT_BLOCKED } from "../safety";
@@ -142,11 +143,12 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
             ],
       );
       setError(
-        /too fast/i.test(error.message)
-          ? error.message
-          : /RentMate does not allow/i.test(error.message)
-            ? POLICY_TEXT_BLOCKED
-            : "Message not sent. Tap Retry to try again.",
+        contactErrorMessage(error) ??
+          (/too fast/i.test(error.message)
+            ? error.message
+            : /RentMate does not allow/i.test(error.message)
+              ? POLICY_TEXT_BLOCKED
+              : "Message not sent. Tap Retry to try again."),
       );
       return;
     }
@@ -162,6 +164,12 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
     e.preventDefault();
     const body = draft.trim();
     if (!body || sending) return;
+    // The database refuses contact details too; this explains it and keeps the draft so it can be edited.
+    const problem = contactProblem(body);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     setDraft("");
     await deliver(body, `local-${crypto.randomUUID()}`);
   }
