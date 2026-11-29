@@ -89,6 +89,38 @@ as $function$
   limit least(greatest(coalesce(p_limit, 500), 1), 500);
 $function$;
 
+-- Retire the reserved demo-account bypass from age attestation as well.
+-- Every newly created profile now requires the same attestation when the setting is enabled.
+create or replace function private.profile_age_attestation()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  att private.age_attestations;
+  years int;
+begin
+  select * into att from private.age_attestations a where a.user_id = new.id;
+  if att.user_id is not null then
+    years := private.age_on(att.birth_date, current_date);
+    if att.method <> 'self_declared' or att.confirmed_at is null or years < 18 then
+      raise exception 'Your recorded date of birth cannot be used. Please contact support.' using errcode = 'P0001';
+    end if;
+    new.age := years;
+    return new;
+  end if;
+  if tg_op = 'INSERT'
+     and private.age_attestation_required()
+     and not exists (select 1 from public.profiles p where p.id = new.id) then
+    raise exception 'Please confirm your date of birth before creating a profile.' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$function$;
+revoke execute on function private.profile_age_attestation() from public;
+drop function if exists private.is_reserved_demo_account(uuid);
+
 -- Stop simulated social activity in the real likes/messages tables.
 drop trigger if exists likes_demo_like_back on public.likes;
 drop trigger if exists messages_demo_auto_reply on public.messages;
