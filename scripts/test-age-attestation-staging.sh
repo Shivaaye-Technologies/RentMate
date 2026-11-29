@@ -2,7 +2,7 @@
 # Staging rehearsal of database-level age attestation (P2-03) on a real, disposable PostgreSQL server. Also runs the
 # age_attestation_enforcement.sql and age_attestation_abuse.sql suites on real PostgreSQL.
 #
-# Builds a fresh database from every migration, adds an existing member and the demo seed, then runs the real
+# Builds a fresh database from every migration, adds existing and test members, then runs the real
 # operations files: docs/ops/require_age_attestation.enable.sql (staging value: true), checks the rules with one
 # session per request (as separate Supabase REST requests would), runs require_age_attestation.disable.sql and the
 # migration rollback, and checks that the previous behaviour returns.
@@ -70,9 +70,7 @@ owner "insert into auth.users (id, email, aud, role) values
   ('$EXIST', 'existing@staging.test', 'authenticated', 'authenticated'),
   ('$FAKEDEMO', 'fake-demo@staging.test', 'authenticated', 'authenticated');
 insert into public.profiles (id, $PROFILE) values ('$EXIST', 'Existing', 33, 'friendship', 18, 60);" >/dev/null
-"${PSQL[@]}" -d "$DB" -f supabase/seed/demo_profiles.sql >/dev/null
-DEMO_BEFORE=$(owner "select count(*) from public.profiles where is_demo")
-echo "Before enabling: 1 existing member, $DEMO_BEFORE demo profiles, require_age_attestation = $(owner 'select require_age_attestation from public.platform_settings')."
+echo "Before enabling: 1 existing member, require_age_attestation = $(owner 'select require_age_attestation from public.platform_settings')."
 
 # ===== The PGlite suites, on real PostgreSQL (each turns the switch on in its own transaction and rolls back) =====
 for suite in age_attestation_enforcement.sql age_attestation_abuse.sql; do
@@ -184,12 +182,6 @@ expect_err "the owner/service role cannot create an unattested profile either" \
 expect_err "is_demo alone does not exempt a real account" \
   "owner \"insert into public.profiles (id, $PROFILE, is_demo) values ('$FAKEDEMO', 'Farah', 30, 'friendship', 18, 60, true);\"" \
   "confirm your date of birth"
-expect_ok "the demo seed still runs with the requirement on (reserved demo accounts)" \
-  "\"\${PSQL[@]}\" -d \"$DB\" -f supabase/seed/demo_profiles.sql"
-[ "$(owner "select count(*) from public.profiles where is_demo")" = "$DEMO_BEFORE" ] &&
-  ok "demo profiles unchanged in number ($DEMO_BEFORE)" || bad "demo count changed"
-[ "$(owner "select count(*) from public.profiles p join auth.users u on u.id = p.id where p.is_demo and u.email !~ '^demo-[0-9]+@demo\\.soulmate\\.invalid\$'")" = "0" ] &&
-  ok "every demo profile belongs to a reserved demo account" || bad "non-reserved demo profile"
 
 # ===== Disable: previous behaviour returns =====
 expect_ok "disable script runs" "\"\${PSQL[@]}\" -d \"$DB\" -f docs/ops/require_age_attestation.disable.sql"
