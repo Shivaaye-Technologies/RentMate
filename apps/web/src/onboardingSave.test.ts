@@ -93,7 +93,9 @@ describe("attestThenCreateProfile", () => {
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
-  it("a missing declaration RPC proceeds to attestation, which fails closed if unavailable", async () => {
+  it(
+    "a missing declaration RPC proceeds to attestation, which fails closed if unavailable",
+    async () => {
     spies.rpc.mockImplementation(async (fn: string) => {
       if (fn === "my_age_attestation") {
         return { data: null, error: { code: "PGRST202", message: "missing" } };
