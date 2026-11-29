@@ -200,13 +200,10 @@ export function Onboarding({
   }
 
   async function save(): Promise<boolean> {
-    const problem = adultProblem();
-    if (problem) {
-      setDobError(problem);
-      setSaveError("Please add your date of birth and confirm that you are 18 or older.");
-      setStep("basics");
-      return false;
-    }
+    // Do not require the DOB to be re-entered on a resumed onboarding draft.
+    // attestThenCreateProfile checks the server's private age declaration first
+    // and only asks for a new declaration when none exists. The DB trigger
+    // remains authoritative for the saved profile age.
     const core = validateProfile(coreWithAge());
     const det = validateDetails(state.details);
     if (!core.ok) {
