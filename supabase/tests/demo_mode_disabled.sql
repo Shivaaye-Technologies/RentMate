@@ -1,28 +1,26 @@
-begin;
-
-insert into auth.users (id, email, aud, role, instance_id) values
-  ('00000000-0000-4000-8000-000000000021', 'ordinary@demo-retired.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'),
-  ('00000000-0000-4000-8000-000000000022', 'tester@demo-retired.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'),
-  ('00000000-0000-4000-8000-000000000023', 'fictional@demo-retired.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000');
-
-insert into public.profiles (id, display_name, age, interests, looking_for, age_min, age_max, lat, lng, is_demo, is_tester)
-values
-  ('00000000-0000-4000-8000-000000000021', 'Ordinary member', 28, '{music}', 'relationship', 18, 45, 28.61, 77.21, false, false),
-  ('00000000-0000-4000-8000-000000000022', 'Sandbox tester', 28, '{music}', 'relationship', 18, 45, 28.61, 77.21, false, true),
-  ('00000000-0000-4000-8000-000000000023', 'Retired fictional profile', 28, '{music}', 'relationship', 18, 45, 28.61, 77.21, true, false);
-
-set local role authenticated;
-select set_config(
-  'request.jwt.claims',
-  '{"sub":"00000000-0000-4000-8000-000000000022","role":"authenticated"}',
-  true
-);
-
 do $$
 declare
   visible_count integer;
   liked boolean := false;
 begin
+  insert into auth.users (id, email, aud, role, instance_id) values
+    ('00000000-0000-4000-8000-000000000021', 'ordinary@demo-retired.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'),
+    ('00000000-0000-4000-8000-000000000022', 'tester@demo-retired.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'),
+    ('00000000-0000-4000-8000-000000000023', 'fictional@demo-retired.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000');
+
+  insert into public.profiles (id, display_name, age, interests, looking_for, age_min, age_max, lat, lng, is_demo, is_tester)
+  values
+    ('00000000-0000-4000-8000-000000000021', 'Ordinary member', 28, '{music}', 'relationship', 18, 45, 28.61, 77.21, false, false),
+    ('00000000-0000-4000-8000-000000000022', 'Sandbox tester', 28, '{music}', 'relationship', 18, 45, 28.61, 77.21, false, true),
+    ('00000000-0000-4000-8000-000000000023', 'Retired fictional profile', 28, '{music}', 'relationship', 18, 45, 28.61, 77.21, true, false);
+
+  set local role authenticated;
+  perform set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000022","role":"authenticated"}',
+    true
+  );
+
   if not private.is_tester() then
     raise exception 'Sandbox tester flag stopped working';
   end if;
@@ -83,5 +81,3 @@ begin
   raise exception 'ROLLED BACK. RESULTS: ok sandbox tester flag remains isolated; ok demo profile RPCs removed; ok simulated social triggers removed; ok sandbox tester cannot read, discover or fetch demo rows by id; ok sandbox tester cannot like demo rows';
 end;
 $$;
-
-rollback;
