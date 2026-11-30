@@ -37,11 +37,17 @@ describe("booking actions", () => {
     expect(allowedActions(base, "m", now)).toEqual(["cancel"]);
   });
 
-  it("accepted bookings can be cancelled before the start, disputed after it and completed after the end", () => {
+  it(
+    "accepted bookings can be cancelled before the start, disputed after it and completed after the end",
+    () => {
     const accepted = { ...base, status: "accepted" as const };
     expect(allowedActions(accepted, "m", now)).toEqual(["cancel"]);
-    expect(allowedActions(accepted, "m", new Date("2026-12-02T10:30:00Z"))).toEqual(["dispute"]);
-    expect(allowedActions(accepted, "c", new Date("2026-12-02T12:00:00Z"))).toEqual(["complete", "dispute"]);
+    expect(
+      allowedActions(accepted, "m", new Date("2026-12-02T10:30:00Z")),
+    ).toEqual(["dispute"]);
+    expect(
+      allowedActions(accepted, "c", new Date("2026-12-02T12:00:00Z")),
+    ).toEqual(["complete", "dispute"]);
   });
 
   it("finished bookings offer nothing", () => {
@@ -60,7 +66,9 @@ describe("booking request keys", () => {
     expect(a).not.toBe(b);
   });
 
-  it("are deterministic for the same inputs (a retry reuses the stored key, never a new one)", () => {
+  it(
+    "are deterministic for the same inputs (a retry reuses the stored key, never a new one)",
+    () => {
     expect(
       newRequestKey(
         () => 0.5,
@@ -115,12 +123,16 @@ describe("booking form choices", () => {
 
 describe("wording", () => {
   it("never describes tokens as money", () => {
-    for (const label of Object.values(LEDGER_LABEL)) expect(label).not.toMatch(/₹|INR|cash|rupee|payout/i);
+    for (const label of Object.values(LEDGER_LABEL)) {
+      expect(label).not.toMatch(/₹|INR|cash|rupee|payout/i);
+    }
   });
 
   it("shows server messages but hides internal errors", () => {
     expect(bookingErrorMessage({ message: "Not enough tokens." })).toBe("Not enough tokens.");
-    expect(bookingErrorMessage({ message: 'relation "x" does not exist' })).toMatch(/Something went wrong/);
+    expect(bookingErrorMessage({ message: 'relation "x" does not exist' })).toMatch(
+      /Something went wrong/,
+    );
     expect(bookingErrorMessage({ message: "Failed to fetch" })).toMatch(/not confirmed/);
   });
 });
@@ -145,10 +157,12 @@ describe("meetup check-in", () => {
 
   it("shows checked in once recorded, and nothing for bookings that were never accepted", () => {
     const t = at("2026-12-02T10:00:00Z");
-    expect(checkInStep({ ...accepted, checked_in_at: "2026-12-02T10:01:00Z" }, "c", t)).toBe("checked_in");
-    expect(checkInStep({ ...base, status: "completed", checked_in_at: "2026-12-02T10:01:00Z" }, "m", t)).toBe(
-      "checked_in",
-    );
+    expect(
+      checkInStep({ ...accepted, checked_in_at: "2026-12-02T10:01:00Z" }, "c", t),
+    ).toBe("checked_in");
+    expect(
+      checkInStep({ ...base, status: "completed", checked_in_at: "2026-12-02T10:01:00Z" }, "m", t),
+    ).toBe("checked_in");
     expect(checkInStep({ ...base, status: "requested" }, "m", t)).toBeNull();
     expect(checkInStep({ ...base, status: "cancelled" }, "c", t)).toBeNull();
   });
