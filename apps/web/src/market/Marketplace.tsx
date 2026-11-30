@@ -698,7 +698,25 @@ export function BookingForm({
   const [agree, setAgree] = useState(false);
   const [key] = useState(newIdempotencyKey);
   const [problem, setProblem] = useState<string | null>(null);
+  const [quote, setQuote] = useState<Awaited<ReturnType<typeof marketApi.tokenQuote>> | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
   const { busy, run, messages } = useAction(async () => undefined);
+
+  useEffect(() => {
+    let active = true;
+    setQuote(null);
+    setQuoteError(null);
+    if (service.price_tokens == null) return;
+    setQuoteLoading(true);
+    void marketApi.tokenQuote(service.id, minutes).then(
+      (value) => { if (active) setQuote(value); },
+      (error: unknown) => {
+        if (active) setQuoteError(error instanceof Error ? error.message : "Token quote unavailable.");
+      },
+    ).finally(() => { if (active) setQuoteLoading(false); });
+    return () => { active = false; };
+  }, [service.id, service.price_tokens, minutes]);
   const durations: number[] = [];
   for (let m = service.min_minutes; m <= service.max_minutes; m += 30) durations.push(m);
   if (!durations.includes(service.max_minutes)) durations.push(service.max_minutes);
@@ -713,17 +731,24 @@ export function BookingForm({
     });
     setProblem(p);
     if (p) return;
+    const pricedInTokens = service.price_tokens != null;
+    if (pricedInTokens && (!quote || quoteLoading || quoteError || !quote.token_booking_available || !quote.enough_tokens)) {
+      setProblem(quoteError ?? (quoteLoading ? "Checking your token quote…" : !quote ? "Token quote unavailable. No booking was created." : !quote.token_booking_available ? "Token booking is not enabled for both test accounts." : "You do not have enough tokens for this booking."));
+      return;
+    }
     const ok = await run(
-      () =>
-        marketApi.requestBooking({
+      () => {
+        const args = {
           service: service.id,
           startsAt: new Date(start).toISOString(),
           minutes,
           meetingPoint: meeting,
           note,
           key,
-        }),
-      "Request sent. The companion will accept or decline.",
+        };
+        return pricedInTokens ? marketApi.requestTokenBooking(args) : marketApi.requestBooking(args);
+      },
+      pricedInTokens ? "Booking requested and tokens held securely." : "Request sent. The companion will accept or decline.",
     );
     if (ok) onBooked();
   }
@@ -761,14 +786,16 @@ export function BookingForm({
         <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       <div className="price-summary">
-        <span>Estimated price</span>
-        <strong>{formatINR(estimate)}</strong>
+        <span>{service.price_tokens == null ? "Estimated price" : "Token booking quote"}</span>
+        <strong>{service.price_tokens == null ? formatINR(estimate) : quote ? `${quote.gross_tokens.toLocaleString("en-IN")} TKN` : quoteLoading ? "Checking quote…" : "Quote unavailable"}</strong>
         <small className="muted">
-          {service.pricing === "hourly"
-            ? `${formatINR(service.price_inr)} per hour × ${minutesLabel(minutes)}`
-            : "Fixed price per session"}
-          . The final price is calculated by RentMate when you send the request. Payment is not taken in the
-          app.
+          {service.price_tokens == null
+            ? "This service is unpriced in tokens; the legacy non-token booking request will be used."
+            : quoteError
+              ? quoteError
+              : quote
+                ? `${quote.available_balance.toLocaleString("en-IN")} TKN available · ${quote.enough_tokens ? "sufficient balance" : "insufficient balance"} · server policy ${quote.policy_version}`
+                : "A server quote is required before you can request this booking."}
         </small>
       </div>
       <p className="small muted">
@@ -788,8 +815,8 @@ export function BookingForm({
       )}
       {messages}
       <div className="row-wrap">
-        <button className="btn dark" disabled={busy || !agree}>
-          {busy ? "Sending…" : "Send booking request"}
+        <button className="btn dark" disabled={busy || !agree || quoteLoading || (service.price_tokens != null && (!quote || !!quoteError || !quote.token_booking_available || !quote.enough_tokens))}>
+          {busy ? "Sending…" : service.price_tokens == null ? "Send booking request" : "Request booking with TKN"}
         </button>
         <button type="button" className="btn" onClick={onCancel}>
           Cancel
