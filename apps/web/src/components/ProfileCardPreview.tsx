@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import type { Person } from "../api";
-import { DemoBadge } from "./DemoBadge";
 import { Icon, VerifiedBadge } from "./Icon";
 import { Photo } from "./Photo";
 
@@ -61,7 +60,6 @@ export function ProfileCardPreview({ person, children }: { person: Person; child
           {person.displayName}, {person.age}
         </h2>
         {person.verified && <VerifiedBadge size={22} />}
-        <DemoBadge id={person.id} />
         {person.online && <span className="dot-online" title="Online now" />}
       </div>
       <div className="crush-photo">

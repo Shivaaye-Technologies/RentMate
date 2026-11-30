@@ -17,10 +17,10 @@ describe("public landing page (signed out)", () => {
     expect(html).toMatch(/type="password"/);
   });
 
-  it("offers Demo Mode without signing up", () => {
-    expect(html).toContain('href="#demo"');
-    expect(html).toContain("Try Demo Mode");
-    expect(html).toMatch(/fictional profiles with simulated likes, matches and chat/);
+  it("does not expose a demo mode entry point", () => {
+    expect(html).not.toContain('href="#demo"');
+    expect(html).not.toContain("Try Demo Mode");
+    expect(html).not.toContain("fictional profiles with simulated likes");
   });
 
   it("states the 18+ rule and links the legal pages", () => {

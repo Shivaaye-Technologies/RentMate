@@ -3,7 +3,6 @@ import { EmptyDiscover, type EmptyExtras } from "./EmptyDiscover";
 import { Icon, VerifiedBadge } from "./Icon";
 import { PersonDetails } from "./PersonDetails";
 import { PhotoCarousel } from "./ProfileCardPreview";
-import { DemoBadge } from "./DemoBadge";
 
 interface Props {
   people: Person[];
@@ -61,7 +60,6 @@ export function CrushStack({
             {p.displayName}, {p.age}
           </h2>
           {p.verified && <VerifiedBadge size={22} />}
-          <DemoBadge id={p.id} />
           {p.online && <span className="dot-online" title="Online now" />}
         </div>
 

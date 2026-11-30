@@ -4,14 +4,13 @@ import { EmptyDiscover, type EmptyExtras } from "./EmptyDiscover";
 import { isNew, type LookingFor } from "../profile";
 import { Icon, VerifiedBadge } from "./Icon";
 import { Photo } from "./Photo";
-import { DemoBadge } from "./DemoBadge";
 import { buildVibes, type Vibe } from "../vibes";
 import { Vibes } from "./Vibes";
 
 interface Props {
   people: Person[];
   summary: DiscoverSummary | null;
-  /** Real-app empty-state extras (activity, review passes, invite, Demo Mode). */
+  /** Real-app empty-state extras (activity, review passes and invite). */
   emptyExtras?: EmptyExtras;
   onEditProfile: () => void;
   likesCount: number;
@@ -162,7 +161,7 @@ export function DiscoverHub({
                   </span>
                 )}
                 <span className="tile-name">
-                  {p.displayName}, {p.age} {p.verified && <VerifiedBadge size={15} />} <DemoBadge id={p.id} />
+                  {p.displayName}, {p.age}
                   {p.online && <i className="dot-online small" />}
                 </span>
                 {p.distanceKm != null && <span className="tile-dist">{p.distanceKm} km</span>}
