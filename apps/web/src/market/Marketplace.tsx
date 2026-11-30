@@ -63,6 +63,7 @@ export function Marketplace({ me, onExit }: { me: string; onExit: () => void }) 
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load the marketplace.");
+    }
   }, [me]);
 
   useEffect(() => {
