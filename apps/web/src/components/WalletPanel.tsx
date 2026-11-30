@@ -128,21 +128,21 @@ export function WalletBalanceBadge({ me }: { me: string }) {
     };
   }, [me]);
 
+  const label = unavailable
+    ? "Token balance unavailable"
+    : balance === null
+      ? "Loading token balance"
+      : `${balance} tokens available`;
+  const displayBalance = unavailable
+    ? "—"
+    : balance === null
+      ? "…"
+      : balance.toLocaleString("en-IN");
+
   return (
-    <span
-      className="token-balance"
-      aria-label={
-        unavailable
-          ? "Token balance unavailable"
-          : balance === null
-            ? "Loading token balance"
-            : `${balance} tokens available`
-      }
-    >
+    <span className="token-balance" aria-label={label}>
       <span>TKN</span>
-      <strong>
-        {unavailable ? "—" : balance === null ? "…" : balance.toLocaleString("en-IN")}
-      </strong>
+      <strong>{displayBalance}</strong>
     </span>
   );
 }
