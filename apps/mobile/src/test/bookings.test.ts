@@ -84,7 +84,9 @@ describe("token booking submission gate", () => {
     expect(
       bookingSubmissionKind(100, "ready", { ...available, token_booking_available: false }),
     ).toBe("blocked");
-    expect(bookingSubmissionKind(100, "ready", { ...available, enough_tokens: false })).toBe("blocked");
+    expect(
+      bookingSubmissionKind(100, "ready", { ...available, enough_tokens: false }),
+    ).toBe("blocked");
   });
 
   it("allows only a permitted, sufficiently funded priced service through the token path", () => {
