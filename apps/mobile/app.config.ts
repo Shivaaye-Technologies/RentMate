@@ -44,6 +44,7 @@ const config: ExpoConfig = {
   },
   plugins: [
     "expo-router",
+    "expo-notifications",
     ["@livekit/react-native-expo-plugin", { android: { audioType: "communication" } }],
     "@config-plugins/react-native-webrtc",
     [

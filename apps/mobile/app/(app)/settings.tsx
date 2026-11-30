@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiBaseUrl, supabase } from "../../src/lib/supabase";
 import {
   AccountDeletionError,
@@ -8,6 +8,12 @@ import {
   isDeleteConfirmed,
 } from "../../src/lib/shared";
 import { Body, Button, Field, Notice, Screen, Title } from "../../src/ui";
+import { useSession } from "../../src/session";
+import {
+  disablePushNotifications,
+  enablePushNotifications,
+  isPushNotificationsEnabled,
+} from "../../src/lib/pushRegistration";
 
 /**
  * Sign out and permanent account deletion. Deletion goes only through the RentMate API (DELETE /api/v1/account),
@@ -15,6 +21,47 @@ import { Body, Button, Field, Notice, Screen, Title } from "../../src/ui";
  * deleted and the member can try again (same flow as the web, shared code).
  */
 export default function Settings() {
+  const { session } = useSession();
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!session) {
+      setPushEnabled(false);
+      return () => { active = false; };
+    }
+    void isPushNotificationsEnabled(session).then((enabled) => {
+      if (active) setPushEnabled(enabled);
+    });
+    return () => { active = false; };
+  }, [session?.user.id]);
+
+  async function togglePushNotifications() {
+    if (!session || pushBusy) return;
+    setPushBusy(true);
+    setPushError(null);
+    try {
+      if (pushEnabled) {
+        await disablePushNotifications(session);
+        setPushEnabled(false);
+      } else {
+        const enabled = await enablePushNotifications(session);
+        setPushEnabled(enabled);
+        if (!enabled) {
+          setPushError(
+            "Notifications were not enabled. Please allow notifications in your Android device settings and try again."
+          );
+        }
+      }
+    } catch {
+      setPushError("Could not save your notification preference. Please try again.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +93,20 @@ export default function Settings() {
     <Screen>
       <Title>Settings</Title>
       <Button label="Sign out" kind="plain" onPress={() => void signOut()} />
+      <Title>Push notifications</Title>
+      <Body>
+        Choose whether RentMate can send notifications to this Android device.
+        Android notification permission remains under your control.
+      </Body>
+      <Button
+        label={pushEnabled ? "Turn off notifications" : "Enable notifications"}
+        kind={pushEnabled ? "plain" : "primary"}
+        onPress={() => void togglePushNotifications()}
+        busy={pushBusy}
+        disabled={!session}
+      />
+      {pushError ? <Notice kind="error">{pushError}</Notice> : null}
+
       <Title>Delete your account</Title>
       <Body>
         This permanently deletes your sign-in, profile, photos, likes, matches and messages. Safety reports
