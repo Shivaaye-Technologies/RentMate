@@ -131,11 +131,28 @@ export function BookingCard({
       {tokenState ? (
         <div className="price-summary">
           <strong>{tokenState.gross_tokens.toLocaleString("en-IN")} TKN held</strong>
-          <span className="muted small">Hold: {tokenState.hold_status} · Companion pending: {tokenState.creator_tokens.toLocaleString("en-IN")} TKN · Platform commission: {tokenState.commission_tokens.toLocaleString("en-IN")} TKN</span>
-          {tokenState.hold_status === "frozen" && <p className="alert">Tokens are frozen while RentMate moderators review this booking.</p>}
-          {tokenState.hold_status === "released" && <p className="muted small">The token hold was released back to the member.</p>}
-          {tokenState.hold_status === "settled" && <p className="muted small">Booking tokens have been settled to pending companion earnings. They are not withdrawable.</p>}
-          {b.status === "accepted" && tokenState.hold_status === "held" && <p className="muted small">Completion confirmations: {tokenState.confirmations}/2 {tokenState.confirmed_by_me ? "· You confirmed" : ""}</p>}
+          <span className="muted small">
+            Hold: {tokenState.hold_status} · Companion pending:{" "}
+            {tokenState.creator_tokens.toLocaleString("en-IN")} TKN · Platform commission:{" "}
+            {tokenState.commission_tokens.toLocaleString("en-IN")} TKN
+          </span>
+          {tokenState.hold_status === "frozen" && (
+            <p className="alert">Tokens are frozen while RentMate moderators review this booking.</p>
+          )}
+          {tokenState.hold_status === "released" && (
+            <p className="muted small">The token hold was released back to the member.</p>
+          )}
+          {tokenState.hold_status === "settled" && (
+            <p className="muted small">
+              Booking tokens have been settled to pending companion earnings. They are not withdrawable.
+            </p>
+          )}
+          {b.status === "accepted" && tokenState.hold_status === "held" && (
+            <p className="muted small">
+              Completion confirmations: {tokenState.confirmations}/2{" "}
+              {tokenState.confirmed_by_me ? "· You confirmed" : ""}
+            </p>
+          )}
         </div>
       ) : (
         <p>
