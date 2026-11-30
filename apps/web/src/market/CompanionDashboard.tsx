@@ -364,6 +364,7 @@ const EMPTY_SERVICE: ServiceDraft = {
   description: "",
   pricing: "hourly",
   price: "",
+  priceTokens: "",
   minMinutes: "60",
   maxMinutes: "180",
 };
@@ -390,6 +391,7 @@ function Services({ me, state, reload }: { me: string; state: State; reload: () 
                   <span className="muted small">· {labels[s.category] ?? s.category}</span>
                   <div className="small">
                     {formatINR(s.price_inr)} {s.pricing === "hourly" ? "per hour" : "per session"} ·{" "}
+                    {s.price_tokens == null ? "No TKN price" : `${s.price_tokens.toLocaleString("en-IN")} TKN`} ·{" "}
                     {minutesLabel(s.min_minutes)}–{minutesLabel(s.max_minutes)}
                     {!s.active && " · hidden"}
                   </div>
@@ -427,6 +429,7 @@ function Services({ me, state, reload }: { me: string; state: State; reload: () 
                 description: d.description.trim(),
                 pricing: d.pricing,
                 price_inr: Number(d.price),
+                price_tokens: d.priceTokens.trim() ? Number(d.priceTokens) : null,
                 min_minutes: Number(d.minMinutes),
                 max_minutes: Number(d.maxMinutes),
                 active: true,
@@ -481,6 +484,19 @@ function Services({ me, state, reload }: { me: string; state: State; reload: () 
             onChange={(e) => set("price")(e.target.value)}
           />
           {errors.price && <small className="err">{errors.price}</small>}
+        </label>
+        <label className="field">
+          <span>Token price (TKN, optional)</span>
+          <input
+            type="number"
+            min={1}
+            max={100000}
+            inputMode="numeric"
+            value={d.priceTokens}
+            onChange={(e) => set("priceTokens")(e.target.value)}
+          />
+          {errors.priceTokens && <small className="err">{errors.priceTokens}</small>}
+          <small className="muted">Leave blank to offer this service without token booking. The server calculates the final quote.</small>
         </label>
         <div className="row-wrap">
           <label className="field">
