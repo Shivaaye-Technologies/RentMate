@@ -136,8 +136,9 @@ export function validateService(d: ServiceDraft): Partial<Record<keyof ServiceDr
   const t = d.title.trim();
   if (t.length < 3 || t.length > 80) e.title = "Use 3 to 80 characters.";
   if (d.description.length > 800) e.description = "Keep it under 800 characters.";
-  const p = Number(d.price);
-  if (!Number.isInteger(p) || p < 100 || p > 100000) e.price = "Enter a whole amount from ₹100 to ₹1,00,000.";
+  if (!Number.isInteger(p) || p < 100 || p > 100000) {
+    e.price = "Enter a whole amount from ₹100 to ₹1,00,000.";
+  }
   if (
     d.priceTokens.trim() &&
     (!Number.isInteger(Number(d.priceTokens)) ||
