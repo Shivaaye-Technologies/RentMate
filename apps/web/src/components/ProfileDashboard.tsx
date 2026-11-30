@@ -220,10 +220,8 @@ export function ProfileDashboard({
       <a className="demo-entry" href="#companions">
         <Icon name="star" size={18} />
         <span>
-          <strong>Find a companion</strong>
-          <small>
-            Book verified companions for coffee, meals, events and city walks. Non-sexual, public places only.
-          </small>
+          <strong>Start bookings</strong>
+          <small>Book approved companions for public activities.</small>
         </span>
       </a>
       <a className="demo-entry" href="#companion">

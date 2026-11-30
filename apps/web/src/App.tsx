@@ -79,7 +79,7 @@ type Tab = "crush" | "discover" | "likes" | "chats" | "profile";
 type Status = "loading" | "ready" | "error";
 
 const TABS: { key: Exclude<Tab, "profile">; label: string; icon: IconName }[] = [
-  { key: "crush", label: "Crush", icon: "cards" },
+  { key: "crush", label: "Companion", icon: "cards" },
   { key: "discover", label: "Discover", icon: "grid" },
   { key: "likes", label: "Likes", icon: "heart" },
   { key: "chats", label: "Chats", icon: "chat" },
