@@ -130,3 +130,17 @@ export function bookingErrorMessage(e: unknown): string {
   if (m && m.length < 200 && !/syntax|relation|column|function .* does not exist/i.test(m)) return m;
   return "Something went wrong. Please try again.";
 }
+
+export type TokenQuoteState = "idle" | "loading" | "ready" | "error";
+export type BookingSubmissionKind = "token" | "non_token" | "blocked";
+
+/** Priced services must never fall back to the legacy non-token booking RPC. */
+export function bookingSubmissionKind(
+  priceTokens: number | null,
+  quoteState: TokenQuoteState,
+  quote: { token_booking_available: boolean; enough_tokens: boolean } | null,
+): BookingSubmissionKind {
+  if (priceTokens == null) return "non_token";
+  if (quoteState !== "ready" || !quote) return "blocked";
+  return quote.token_booking_available && quote.enough_tokens ? "token" : "blocked";
+}
