@@ -97,7 +97,8 @@ export default function NewBooking() {
     setQuoteState("loading");
     void Promise.resolve(
       supabase.rpc("booking_token_quote", { p_service: service.id, p_minutes: minutes }).single(),
-    ).then(({ data, error: quoteError }) => {
+    )
+      .then(({ data, error: quoteError }) => {
         if (!live) return;
         if (quoteError || !data) {
           setQuoteState("error");
