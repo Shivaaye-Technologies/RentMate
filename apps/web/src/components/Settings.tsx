@@ -91,6 +91,41 @@ export function NotificationSettings({
         disabled={busy}
         onChange={(v) => void setPref("messages", v)}
       />
+      <Toggle
+        label="Booking updates"
+        hint="Booking requests, confirmations and cancellations"
+        checked={prefs.bookings}
+        disabled={busy}
+        onChange={(v) => void setPref("bookings", v)}
+      />
+      <Toggle
+        label="Booking reminders"
+        hint="Upcoming booking and meetup reminders"
+        checked={prefs.booking_reminders}
+        disabled={busy}
+        onChange={(v) => void setPref("booking_reminders", v)}
+      />
+      <Toggle
+        label="Voice and video calls"
+        hint="Incoming calls and missed-call alerts"
+        checked={prefs.calls}
+        disabled={busy}
+        onChange={(v) => void setPref("calls", v)}
+      />
+      <Toggle
+        label="Nearby activity"
+        hint="Nearby discovery activity; requires location sharing"
+        checked={prefs.nearby}
+        disabled={busy}
+        onChange={(v) => void setPref("nearby", v)}
+      />
+      <Toggle
+        label="Account and safety"
+        hint="Verification, security and important account updates"
+        checked={prefs.system}
+        disabled={busy}
+        onChange={(v) => void setPref("system", v)}
+      />
       {error && (
         <p className="alert error" role="alert">
           {error}
