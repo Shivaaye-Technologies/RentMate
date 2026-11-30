@@ -63,7 +63,6 @@ export function Marketplace({ me, onExit }: { me: string; onExit: () => void }) 
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load the marketplace.");
-    }
   }, [me]);
 
   useEffect(() => {
@@ -816,7 +815,7 @@ export function BookingForm({
             : quote
               ? `${quote.gross_tokens.toLocaleString("en-IN")} TKN`
               : quoteLoading
-                ? "Checking quote…" 
+                ? "Checking quote…"
                 : "Quote unavailable"}
         </strong>
         <small className="muted">
