@@ -714,11 +714,17 @@ export function BookingForm({
     if (service.price_tokens == null) return;
     setQuoteLoading(true);
     void marketApi.tokenQuote(service.id, minutes).then(
-      (value) => { if (active) setQuote(value); },
-      (error: unknown) => {
-        if (active) setQuoteError(error instanceof Error ? error.message : "Token quote unavailable.");
+      (value) => {
+        if (active) setQuote(value);
       },
-    ).finally(() => { if (active) setQuoteLoading(false); });
+      (error: unknown) => {
+        if (active) {
+          setQuoteError(error instanceof Error ? error.message : "Token quote unavailable.");
+        }
+      },
+    ).finally(() => {
+      if (active) setQuoteLoading(false);
+    });
     return () => { active = false; };
   }, [service.id, service.price_tokens, minutes]);
   const durations: number[] = [];
@@ -736,9 +742,22 @@ export function BookingForm({
     setProblem(p);
     if (p) return;
     const pricedInTokens = service.price_tokens != null;
-    if (pricedInTokens && (!quote || quoteLoading || quoteError || !quote.token_booking_available || !quote.enough_tokens)) {
-      setProblem(quoteError ?? (quoteLoading ? "Checking your token quote…" : !quote ? "Token quote unavailable. No booking was created." : !quote.token_booking_available ? "Token booking is not enabled for both test accounts." : "You do not have enough tokens for this booking."));
+    if (
+      pricedInTokens &&
+      (!quote || quoteLoading || quoteError || !quote.token_booking_available || !quote.enough_tokens)
+    ) {
+      setProblem(
+        quoteError ??
+          (quoteLoading
+            ? "Checking your token quote…"
+            : !quote
+              ? "Token quote unavailable. No booking was created."
+              : !quote.token_booking_available
+                ? "Token booking is not enabled for both test accounts."
+                : "You do not have enough tokens for this booking."),
+      );
       return;
+    }
     }
     const ok = await run(
       () => {
@@ -791,7 +810,15 @@ export function BookingForm({
       </label>
       <div className="price-summary">
         <span>{service.price_tokens == null ? "Estimated price" : "Token booking quote"}</span>
-        <strong>{service.price_tokens == null ? formatINR(estimate) : quote ? `${quote.gross_tokens.toLocaleString("en-IN")} TKN` : quoteLoading ? "Checking quote…" : "Quote unavailable"}</strong>
+        <strong>
+          {service.price_tokens == null
+            ? formatINR(estimate)
+            : quote
+              ? `${quote.gross_tokens.toLocaleString("en-IN")} TKN`
+              : quoteLoading
+                ? "Checking quote…" 
+                : "Quote unavailable"}
+        </strong>
         <small className="muted">
           {service.price_tokens == null
             ? "This service is unpriced in tokens; the legacy non-token booking request will be used."
@@ -819,7 +846,16 @@ export function BookingForm({
       )}
       {messages}
       <div className="row-wrap">
-        <button className="btn dark" disabled={busy || !agree || quoteLoading || (service.price_tokens != null && (!quote || !!quoteError || !quote.token_booking_available || !quote.enough_tokens))}>
+        <button
+          className="btn dark"
+          disabled={
+            busy ||
+            !agree ||
+            quoteLoading ||
+            (service.price_tokens != null &&
+              (!quote || !!quoteError || !quote.token_booking_available || !quote.enough_tokens))
+          }
+        >
           {busy ? "Sending…" : service.price_tokens == null ? "Send booking request" : "Request booking with TKN"}
         </button>
         <button type="button" className="btn" onClick={onCancel}>
