@@ -134,7 +134,8 @@ export function NotificationSettings({
 
       <h3>Browser alerts</h3>
       <p className="muted small">
-        Allow notifications and register this browser to receive supported push alerts when RentMate is not open. You can change browser permission in site settings.
+        Allow notifications and register this browser to receive supported push alerts when RentMate is not
+        open. You can change browser permission in site settings.
       </p>
       {permission === "unsupported" && <p className="alert info">This browser doesn't support alerts.</p>}
       {permission === "denied" && (
@@ -145,8 +146,20 @@ export function NotificationSettings({
       )}
       {permission === "granted" && (
         <>
-          <p className="alert info">Browser notifications are allowed. Enable background delivery for this browser.</p>
-          <button className="btn block" disabled={busy} onClick={() => void enableWebPush().then(setPermission).catch((e) => setError(e instanceof Error ? e.message : "Could not enable browser notifications."))}>
+          <p className="alert info">
+            Browser notifications are allowed. Enable background delivery for this browser.
+          </p>
+          <button
+            className="btn block"
+            disabled={busy}
+            onClick={() =>
+              void enableWebPush()
+                .then(setPermission)
+                .catch((e) =>
+                  setError(e instanceof Error ? e.message : "Could not enable browser notifications."),
+                )
+            }
+          >
             <Icon name="bell" size={18} /> Enable background notifications
           </button>
         </>
@@ -154,7 +167,13 @@ export function NotificationSettings({
       {permission === "default" && (
         <button
           className="btn block"
-          onClick={() => void enableWebPush().then(setPermission).catch((e) => setError(e instanceof Error ? e.message : "Could not enable browser notifications."))}
+          onClick={() =>
+            void enableWebPush()
+              .then(setPermission)
+              .catch((e) =>
+                setError(e instanceof Error ? e.message : "Could not enable browser notifications."),
+              )
+          }
         >
           <Icon name="bell" size={18} /> Allow browser alerts
         </button>

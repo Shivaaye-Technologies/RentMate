@@ -38,8 +38,18 @@ export const ROUTES = [
   },
   { method: "PUT", path: "/api/v1/profile", auth: true, description: "Create or update your profile" },
   { method: "GET", path: "/api/v1/matches", auth: true, description: "Ranked people for you to discover" },
-  { method: "POST", path: "/api/v1/push/devices", auth: true, description: "Register this device for push delivery" },
-  { method: "DELETE", path: "/api/v1/push/devices", auth: true, description: "Unregister this device from push delivery" },
+  {
+    method: "POST",
+    path: "/api/v1/push/devices",
+    auth: true,
+    description: "Register this device for push delivery",
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/push/devices",
+    auth: true,
+    description: "Unregister this device from push delivery",
+  },
   {
     method: "GET",
     path: "/api/v1/live/streams",

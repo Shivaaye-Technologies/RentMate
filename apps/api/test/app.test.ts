@@ -213,7 +213,6 @@ describe("API", () => {
   });
 });
 
-
 describe("push device registration", () => {
   it("requires authentication before accepting device tokens", async () => {
     const app = createApp({
@@ -236,8 +235,12 @@ describe("push device registration", () => {
       verifyToken: verifier,
       storeFor: () => new MemoryProfileStore(),
       pushStoreFor: () => ({
-        register: async (userId, input) => { calls.push(["register", userId, input]); },
-        remove: async (userId, input) => { calls.push(["remove", userId, input]); },
+        register: async (userId, input) => {
+          calls.push(["register", userId, input]);
+        },
+        remove: async (userId, input) => {
+          calls.push(["remove", userId, input]);
+        },
       }),
     });
     const invalid = await request(app)

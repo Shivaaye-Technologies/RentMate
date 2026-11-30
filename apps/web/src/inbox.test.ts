@@ -79,8 +79,14 @@ describe("buildNotices", () => {
 describe("notification preference defaults", () => {
   it("enables activity categories by default but keeps nearby activity opt-in", () => {
     expect(prefsOf(null)).toEqual({
-      likes: true, matches: true, messages: true, bookings: true,
-      booking_reminders: true, calls: true, nearby: false, system: true,
+      likes: true,
+      matches: true,
+      messages: true,
+      bookings: true,
+      booking_reminders: true,
+      calls: true,
+      nearby: false,
+      system: true,
     });
   });
 });

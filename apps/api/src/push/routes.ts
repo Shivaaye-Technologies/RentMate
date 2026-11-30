@@ -5,18 +5,30 @@ import type { PushDeviceInput, PushDeviceStore } from "./store.js";
 
 const AndroidInput = z.object({
   platform: z.literal("android"),
-  token: z.string().min(20).max(512).regex(/^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9+/_=-]+\]$/),
+  token: z
+    .string()
+    .min(20)
+    .max(512)
+    .regex(/^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9+/_=-]+\]$/),
 });
 const WebInput = z.object({
   platform: z.literal("web"),
-  subscription: z.object({
-    endpoint: z.string().url().max(2048).refine((v) => v.startsWith("https://"), "HTTPS endpoint required"),
-    expirationTime: z.number().nullable().optional(),
-    keys: z.object({
-      p256dh: z.string().min(20).max(256),
-      auth: z.string().min(10).max(128),
-    }).strict(),
-  }).strict(),
+  subscription: z
+    .object({
+      endpoint: z
+        .string()
+        .url()
+        .max(2048)
+        .refine((v) => v.startsWith("https://"), "HTTPS endpoint required"),
+      expirationTime: z.number().nullable().optional(),
+      keys: z
+        .object({
+          p256dh: z.string().min(20).max(256),
+          auth: z.string().min(10).max(128),
+        })
+        .strict(),
+    })
+    .strict(),
 });
 const DeviceInput = z.discriminatedUnion("platform", [AndroidInput, WebInput]);
 
