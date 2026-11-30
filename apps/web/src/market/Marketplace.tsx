@@ -614,7 +614,7 @@ function CompanionView({
                       <strong>{s.title}</strong>{" "}
                       <span className="muted small">· {labels[s.category] ?? s.category}</span>
                       <div className="small">
-                        {formatINR(s.price_inr)} {s.pricing === "hourly" ? "per hour" : "per session"} ·{" "}
+                        {s.price_tokens == null ? formatINR(s.price_inr) : `${s.price_tokens.toLocaleString("en-IN")} TKN`} {s.pricing === "hourly" ? "per hour" : "per session"} ·{" "}
                         {minutesLabel(s.min_minutes)}–{minutesLabel(s.max_minutes)}
                       </div>
                       {s.description && <p className="muted small">{s.description}</p>}
