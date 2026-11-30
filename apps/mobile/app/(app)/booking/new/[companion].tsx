@@ -216,7 +216,9 @@ export default function NewBooking() {
           <Text style={{ color: c.text }}>
             {s.price_tokens == null
               ? "Request only — no token price"
-              : `${formatIndianNumber(s.price_tokens)} tokens ${s.pricing === "hourly" ? "per hour" : "per session"}`}
+              : `${formatIndianNumber(s.price_tokens)} tokens ${
+                  s.pricing === "hourly" ? "per hour" : "per session"
+                }`}
           </Text>
         </Card>
       ))}
@@ -235,7 +237,11 @@ export default function NewBooking() {
           <Chips
             options={starts.map((d) => ({
               value: d.toISOString(),
-              label: d.toLocaleString("en-IN", { weekday: "short", day: "numeric", hour: "numeric" }),
+              label: d.toLocaleString("en-IN", {
+                weekday: "short",
+                day: "numeric",
+                hour: "numeric",
+              }),
             }))}
             value={start}
             onChange={setStart}
