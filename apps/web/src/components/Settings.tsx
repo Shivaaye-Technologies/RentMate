@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { prefsOf } from "../inbox";
-import { notificationPermission, requestNotificationPermission, type Permission } from "../notify";
+import { enableWebPush, notificationPermission, type Permission } from "../notify";
 import { coarse, type NotifyPrefs, type ProfileRow } from "../profile";
 import { saveProfileFields } from "../profileApi";
 import { supabase } from "../supabase";
@@ -134,8 +134,7 @@ export function NotificationSettings({
 
       <h3>Browser alerts</h3>
       <p className="muted small">
-        Alerts appear on this device while RentMate is open in a browser tab, even in the background. When the
-        site is closed you won't get alerts yet; check the bell when you come back.
+        Allow notifications and register this browser to receive supported push alerts when RentMate is not open. You can change browser permission in site settings.
       </p>
       {permission === "unsupported" && <p className="alert info">This browser doesn't support alerts.</p>}
       {permission === "denied" && (
@@ -144,11 +143,18 @@ export function NotificationSettings({
           allow notifications.
         </p>
       )}
-      {permission === "granted" && <p className="alert info">Alerts are on for this browser.</p>}
+      {permission === "granted" && (
+        <>
+          <p className="alert info">Browser notifications are allowed. Enable background delivery for this browser.</p>
+          <button className="btn block" disabled={busy} onClick={() => void enableWebPush().then(setPermission).catch((e) => setError(e instanceof Error ? e.message : "Could not enable browser notifications."))}>
+            <Icon name="bell" size={18} /> Enable background notifications
+          </button>
+        </>
+      )}
       {permission === "default" && (
         <button
           className="btn block"
-          onClick={() => void requestNotificationPermission().then(setPermission)}
+          onClick={() => void enableWebPush().then(setPermission).catch((e) => setError(e instanceof Error ? e.message : "Could not enable browser notifications."))}
         >
           <Icon name="bell" size={18} /> Allow browser alerts
         </button>
