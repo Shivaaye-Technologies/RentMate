@@ -100,3 +100,48 @@ export function WalletPanel({ me }: { me: string }) {
     </div>
   );
 }
+
+/** Compact, read-only balance for the authenticated member's persistent top bar. */
+export function WalletBalanceBadge({ me }: { me: string }) {
+  const [balance, setBalance] = useState<number | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void supabase
+      .from("token_wallets")
+      .select("balance")
+      .eq("user_id", me)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!live) return;
+        if (error || !data) {
+          setUnavailable(true);
+          setBalance(null);
+          return;
+        }
+        setUnavailable(false);
+        setBalance(Number(data.balance));
+      });
+    return () => {
+      live = false;
+    };
+  }, [me]);
+
+  let label = "Loading token balance";
+  let displayBalance = "…";
+  if (unavailable) {
+    label = "Token balance unavailable";
+    displayBalance = "—";
+  } else if (balance !== null) {
+    label = `${balance} tokens available`;
+    displayBalance = formatIndianNumber(balance);
+  }
+
+  return (
+    <span className="token-balance" aria-label={label}>
+      <span>TKN</span>
+      <strong>{displayBalance}</strong>
+    </span>
+  );
+}

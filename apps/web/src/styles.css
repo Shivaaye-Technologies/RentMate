@@ -2069,6 +2069,23 @@ textarea {
   gap: 8px;
 }
 
+.token-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.token-balance strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
 .bell-btn {
   position: relative;
   width: 44px;

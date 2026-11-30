@@ -1,5 +1,6 @@
 import type { Session } from "@supabase/supabase-js";
 import { Monogram } from "./components/Monogram";
+import { WalletBalanceBadge } from "./components/WalletPanel";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { DiscoverError, fetchDiscover, personFromOwnRow, type DiscoverSummary, type Person } from "./api";
 import { AuthScreen, NewPasswordScreen } from "./components/AuthScreen";
@@ -701,6 +702,7 @@ function Home({ session }: { session: Session }) {
           RentMate
         </span>
         <span className="topbar-actions">
+          <WalletBalanceBadge me={me} />
           <button
             className={noticesOpen ? "bell-btn active" : "bell-btn"}
             aria-label={unseen > 0 ? `Notifications, ${unseen} new` : "Notifications"}
