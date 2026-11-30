@@ -148,7 +148,9 @@ describe("meetup check-in", () => {
     expect(checkInStep(accepted, "c", at("2026-12-02T11:00:01Z"))).toBeNull();
   });
 
-  it("only the member shows a code and only the companion enters one; outsiders see nothing", () => {
+  it(
+    "only the member shows a code and only the companion enters one; outsiders see nothing",
+    () => {
     const t = at("2026-12-02T10:00:00Z");
     expect(checkInStep(accepted, "m", t)).toBe("show_code");
     expect(checkInStep(accepted, "c", t)).toBe("enter_code");
