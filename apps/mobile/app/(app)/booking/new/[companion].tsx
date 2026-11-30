@@ -185,7 +185,9 @@ export default function NewBooking() {
   }
 
   const priced = service?.price_tokens != null;
-  const submissionKind = service ? bookingSubmissionKind(service.price_tokens, quoteState, quote) : "blocked";
+  const submissionKind = service
+    ? bookingSubmissionKind(service.price_tokens, quoteState, quote)
+    : "blocked";
   const canSubmit = !!service && !!minutes && !!start && submissionKind !== "blocked";
 
   return (
@@ -236,9 +238,13 @@ export default function NewBooking() {
           <Field label="Note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline />
           {priced ? (
             <Card>
-              {quoteState === "loading" ? <Body muted>Getting an authoritative token quote…</Body> : null}
+              {quoteState === "loading" ? (
+                <Body muted>Getting an authoritative token quote…</Body>
+              ) : null}
               {quoteState === "error" ? (
-                <Notice kind="error">Token quote unavailable. Booking is blocked until you retry successfully.</Notice>
+                <Notice kind="error">
+                  Token quote unavailable. Booking is blocked until you retry successfully.
+                </Notice>
               ) : null}
               {quoteState === "ready" && quote ? (
                 <>
@@ -250,7 +256,9 @@ export default function NewBooking() {
                   </Text>
                   {!quote.token_booking_available ? (
                     <Notice kind="info">
-                      Token booking is disabled for this account. This priced service cannot be booked until the sandbox gate and account eligibility permit it. No legacy request will be sent.
+                      Token booking is disabled for this account. This priced service cannot be booked
+                      until the sandbox gate and account eligibility permit it. No legacy request will
+                      be sent.
                     </Notice>
                   ) : !quote.enough_tokens ? (
                     <Notice kind="error">Insufficient token balance. Add no funds here; booking is blocked.</Notice>
@@ -259,7 +267,9 @@ export default function NewBooking() {
                   )}
                 </>
               ) : null}
-              {quoteState === "idle" ? <Body muted>Select a duration to request a token quote.</Body> : null}
+              {quoteState === "idle" ? (
+                <Body muted>Select a duration to request a token quote.</Body>
+              ) : null}
             </Card>
           ) : (
             <Notice kind="info">
@@ -268,11 +278,7 @@ export default function NewBooking() {
           )}
           {error ? <Notice kind="error">{error}</Notice> : null}
           <Button
-            label={
-              priced
-                ? "Reserve tokens and send request"
-                : "Send non-token request"
-            }
+            label={priced ? "Reserve tokens and send request" : "Send non-token request"}
             onPress={() => void request()}
             busy={busy}
             disabled={!canSubmit || !start || place.trim().length < 3 || busy}
