@@ -44,7 +44,7 @@ export interface Service {
   description: string;
   pricing: "hourly" | "session";
   price_inr: number;
-  price_tokens: number | null;
+  price_tokens?: number | null;
   min_minutes: number;
   max_minutes: number;
   active: boolean;
