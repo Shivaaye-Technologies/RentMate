@@ -696,12 +696,16 @@ export function BookingForm({
   const [meeting, setMeeting] = useState("");
   const [note, setNote] = useState("");
   const [agree, setAgree] = useState(false);
-  const [key] = useState(newIdempotencyKey);
+  const [key, setKey] = useState(newIdempotencyKey);
   const [problem, setProblem] = useState<string | null>(null);
   const [quote, setQuote] = useState<Awaited<ReturnType<typeof marketApi.tokenQuote>> | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const { busy, run, messages } = useAction(async () => undefined);
+
+  useEffect(() => {
+    setKey(newIdempotencyKey());
+  }, [service.id, minutes, start]);
 
   useEffect(() => {
     let active = true;
