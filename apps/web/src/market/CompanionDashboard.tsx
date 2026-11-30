@@ -496,7 +496,9 @@ function Services({ me, state, reload }: { me: string; state: State; reload: () 
             onChange={(e) => set("priceTokens")(e.target.value)}
           />
           {errors.priceTokens && <small className="err">{errors.priceTokens}</small>}
-          <small className="muted">Leave blank to offer this service without token booking. The server calculates the final quote.</small>
+          <small className="muted">
+            Leave blank to offer this service without token booking. The server calculates the final quote.
+          </small>
         </label>
         <div className="row-wrap">
           <label className="field">
