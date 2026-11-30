@@ -80,6 +80,10 @@ const app = createApp({
   webhook: { providers, integration },
   accountFor,
   billing,
+  pushStoreFor: (req) =>
+    supabaseReady && req.accessToken
+      ? new SupabasePushDeviceStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, req.accessToken)
+      : null,
   readinessCheck: async () => {
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return false;
     try {

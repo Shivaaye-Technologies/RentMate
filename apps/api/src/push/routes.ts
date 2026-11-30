@@ -5,7 +5,7 @@ import type { PushDeviceInput, PushDeviceStore } from "./store.js";
 
 const AndroidInput = z.object({
   platform: z.literal("android"),
-  token: z.string().min(20).max(512).regex(/^(ExponentPushToken|ExpoPushToken)\\[[A-Za-z0-9+/_=-]+\\]$/),
+  token: z.string().min(20).max(512).regex(/^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9+/_=-]+\]$/),
 });
 const WebInput = z.object({
   platform: z.literal("web"),
