@@ -10,6 +10,7 @@ import { SupabaseIntegrationStore, SupabaseLiveStore } from "./live/store.js";
 import { drainKicks } from "./live/webhook.js";
 import { GooglePlayClient, parseServiceAccount } from "./billing/googlePlay.js";
 import { SupabaseBillingStore } from "./billing/store.js";
+import { SupabasePushDeviceStore } from "./push/store.js";
 import { startBookingExpiry, SupabaseBookingJobs } from "./jobs/bookingExpiry.js";
 
 const config = loadConfig();

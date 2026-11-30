@@ -13,6 +13,8 @@ import { liveRouter, type LiveDeps } from "./live/routes.js";
 import { callsRouter } from "./live/calls.js";
 import { webhookRouter, type WebhookDeps } from "./live/webhook.js";
 import { billingRouter, rtdnRouter, type BillingDeps } from "./billing/routes.js";
+import { pushDevicesRouter } from "./push/routes.js";
+import type { PushDeviceStore } from "./push/store.js";
 
 // apps/api/package.json sits one level above both src/ (tests) and dist/ (production).
 const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
@@ -36,6 +38,8 @@ export const ROUTES = [
   },
   { method: "PUT", path: "/api/v1/profile", auth: true, description: "Create or update your profile" },
   { method: "GET", path: "/api/v1/matches", auth: true, description: "Ranked people for you to discover" },
+  { method: "POST", path: "/api/v1/push/devices", auth: true, description: "Register this device for push delivery" },
+  { method: "DELETE", path: "/api/v1/push/devices", auth: true, description: "Unregister this device from push delivery" },
   {
     method: "GET",
     path: "/api/v1/live/streams",
@@ -146,6 +150,8 @@ export interface AppDeps {
   accountFor?: (req: Request) => AccountDeleter;
   /** Google Play Billing (optional: without it the billing routes return 503). */
   billing?: BillingDeps | null;
+  /** Authenticated, owner-scoped push-device registration (delivery is configured separately). */
+  pushStoreFor?: (req: Request) => PushDeviceStore | null;
   /** Checks the external dependency required to serve authenticated requests. */
   readinessCheck?: () => Promise<boolean>;
 }
@@ -315,6 +321,7 @@ export function createApp({
   });
 
   api.use("/billing", billingRouter(billing ?? null));
+  api.use("/push", pushDevicesRouter(pushStoreFor ?? (() => null)));
 
   if (live) {
     api.use("/live", liveRouter(live));
