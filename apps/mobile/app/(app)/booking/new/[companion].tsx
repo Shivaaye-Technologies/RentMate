@@ -55,7 +55,11 @@ export default function NewBooking() {
     let live = true;
     void (async () => {
       const [p, s] = await Promise.all([
-        supabase!.from("companion_profiles").select("headline").eq("user_id", companion).maybeSingle(),
+        supabase!
+          .from("companion_profiles")
+          .select("headline")
+          .eq("user_id", companion)
+          .maybeSingle(),
         supabase!
           .from("companion_services")
           .select("id, title, description, pricing, price_tokens, min_minutes, max_minutes")
@@ -194,7 +198,9 @@ export default function NewBooking() {
   return (
     <Screen>
       <Title>{headline}</Title>
-      <Body muted>Choose an activity. Prices and token quotes are confirmed by RentMate's server.</Body>
+      <Body muted>
+        Choose an activity. Prices and token quotes are confirmed by RentMate's server.
+      </Body>
       {services.length === 0 ? <Body muted>This companion has no active services.</Body> : null}
       {services.map((s) => (
         <Card
@@ -240,7 +246,13 @@ export default function NewBooking() {
             onChangeText={setPlace}
             maxLength={120}
           />
-          <Field label="Note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline />
+          <Field
+            label="Note (optional)"
+            value={note}
+            onChangeText={setNote}
+            maxLength={500}
+            multiline
+          />
           {priced ? (
             <Card>
               {quoteState === "loading" ? (
@@ -261,9 +273,9 @@ export default function NewBooking() {
                   </Text>
                   {!quote.token_booking_available ? (
                     <Notice kind="info">
-                      Token booking is disabled for this account. This priced service cannot be booked
-                      until the sandbox gate and account eligibility permit it. No legacy request will
-                      be sent.
+                      Token booking is disabled for this account. This priced service cannot be
+                      booked until the sandbox gate and account eligibility permit it. No legacy
+                      request will be sent.
                     </Notice>
                   ) : !quote.enough_tokens ? (
                     <Notice kind="error">
