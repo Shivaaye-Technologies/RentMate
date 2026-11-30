@@ -26,7 +26,7 @@ import { MapView } from "./components/MapView";
 import { Notifications } from "./components/Notifications";
 import { SafetyIntro } from "./components/SafetyIntro";
 import { alertsFor, buildNotices, loadMatches, type Counts, type Notice } from "./inbox";
-import { showAlert } from "./notify";
+import { disableWebPush, showAlert } from "./notify";
 import { saveProfileFields, type ProfilePatch } from "./profileApi";
 import { DemoMode } from "./demoMode/DemoMode";
 const CreatorStudio = lazy(() => import("./live/CreatorStudio").then((m) => ({ default: m.CreatorStudio })));
@@ -589,7 +589,16 @@ function Home({ session }: { session: Session }) {
   const signOut = () => {
     clearPhotoCache();
     setDemoIds([]);
-    void supabase.auth.signOut();
+    void (async () => {
+      try {
+        await disableWebPush();
+      } catch (error) {
+        // A stale server-side device row must never prevent signing out.
+        console.warn("Could not fully remove this browser push device", error);
+      } finally {
+        await supabase.auth.signOut();
+      }
+    })();
   };
 
   const safetySheet = safety && (
