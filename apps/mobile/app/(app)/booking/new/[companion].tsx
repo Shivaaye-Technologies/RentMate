@@ -4,6 +4,7 @@ import { ActivityIndicator, Text } from "react-native";
 import { Card, Chips } from "../../../../src/components/Card";
 import {
   bookingErrorMessage,
+  bookingSubmissionKind,
   durationOptions,
   newRequestKey,
   startOptions,
@@ -120,16 +121,17 @@ export default function NewBooking() {
   async function request() {
     if (!supabase || !service || !minutes || !start || busy) return;
     if (place.trim().length < 3) return setError("Name the public place where you will meet.");
+    const submissionKind = bookingSubmissionKind(service.price_tokens, quoteState, quote);
     const priced = service.price_tokens != null;
     // Priced services must have a fresh, successful, permitted quote. Never downgrade to legacy booking.
-    if (priced && quoteState !== "ready") {
+    if (priced && submissionKind !== "token" && quoteState !== "ready") {
       return setError(
         quoteState === "error"
           ? "The token quote failed. Retry the quote before booking; no booking was submitted."
           : "Your token quote is still loading. Please wait before booking.",
       );
     }
-    if (priced && (!quote || !quote.token_booking_available || !quote.enough_tokens)) {
+    if (priced && submissionKind !== "token") {
       return setError(
         !quote?.token_booking_available
           ? "Token booking is not enabled for this account. No booking was submitted."
@@ -184,14 +186,8 @@ export default function NewBooking() {
   }
 
   const priced = service?.price_tokens != null;
-  const canSubmit =
-    !!service &&
-    !!minutes &&
-    !!start &&
-    (!priced ||
-      (quoteState === "ready" &&
-        quote?.token_booking_available === true &&
-        quote.enough_tokens === true));
+  const submissionKind = service ? bookingSubmissionKind(service.price_tokens, quoteState, quote) : "blocked";
+  const canSubmit = !!service && !!minutes && !!start && submissionKind !== "blocked";
 
   return (
     <Screen>
