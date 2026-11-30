@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   allowedActions,
   bookingErrorMessage,
+  bookingSubmissionKind,
   checkInStep,
   durationOptions,
   LEDGER_LABEL,
@@ -74,6 +75,27 @@ describe("booking request keys", () => {
   });
 });
 
+describe("token booking submission gate", () => {
+  const available = { token_booking_available: true, enough_tokens: true };
+  it("blocks priced services when quotes are loading, failed, missing or unavailable", () => {
+    expect(bookingSubmissionKind(100, "loading", available)).toBe("blocked");
+    expect(bookingSubmissionKind(100, "error", null)).toBe("blocked");
+    expect(bookingSubmissionKind(100, "ready", null)).toBe("blocked");
+    expect(bookingSubmissionKind(100, "ready", { ...available, token_booking_available: false })).toBe(
+      "blocked",
+    );
+    expect(bookingSubmissionKind(100, "ready", { ...available, enough_tokens: false })).toBe("blocked");
+  });
+
+  it("allows only a permitted, sufficiently funded priced service through the token path", () => {
+    expect(bookingSubmissionKind(100, "ready", available)).toBe("token");
+  });
+
+  it("labels only explicitly unpriced services as non-token requests", () => {
+    expect(bookingSubmissionKind(null, "idle", null)).toBe("non_token");
+  });
+});
+
 describe("booking form choices", () => {
   it("offers 30-minute steps inside the service limits", () => {
     expect(durationOptions(60, 180)).toEqual([60, 90, 120, 150, 180]);
@@ -91,7 +113,9 @@ describe("booking form choices", () => {
 
 describe("wording", () => {
   it("never describes tokens as money", () => {
-    for (const label of Object.values(LEDGER_LABEL)) expect(label).not.toMatch(/₹|INR|cash|rupee|payout/i);
+    for (const label of Object.values(LEDGER_LABEL)) {
+      expect(label).not.toMatch(/₹|INR|cash|rupee|payout/i);
+    }
   });
 
   it("shows server messages but hides internal errors", () => {
