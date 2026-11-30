@@ -18,6 +18,19 @@ export interface PushDeviceStore {
 
 export class PushDeviceStoreError extends Error {}
 
+export async function registerPushDevice(
+  db: Pick<SupabaseClient, "rpc">,
+  input: PushDeviceInput,
+): Promise<void> {
+  // Ownership is derived by SQL from auth.uid(); never accept a caller-supplied owner.
+  const args =
+    input.platform === "android"
+      ? { p_platform: "android", p_token: input.token, p_subscription: null }
+      : { p_platform: "web", p_token: null, p_subscription: input.subscription };
+  const { error } = await db.rpc("register_push_device", args as never);
+  if (error) throw new PushDeviceStoreError("Could not register this device.");
+}
+
 export class SupabasePushDeviceStore implements PushDeviceStore {
   private db: SupabaseClient;
 
@@ -29,42 +42,10 @@ export class SupabasePushDeviceStore implements PushDeviceStore {
   }
 
   async register(userId: string, input: PushDeviceInput) {
-    const query = this.db
-      .from("push_devices")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("platform", input.platform);
-    const { data: rows, error: readError } =
-      input.platform === "android"
-        ? await query.eq("token", input.token).limit(1)
-        : await query.eq("subscription->>endpoint", input.subscription.endpoint).limit(1);
-    if (readError) throw new PushDeviceStoreError("Could not register this device.");
-    const existing = rows?.[0] as { id: string } | undefined;
-    const payload =
-      input.platform === "android"
-        ? {
-            user_id: userId,
-            platform: "android",
-            token: input.token,
-            subscription: null,
-            enabled: true,
-            last_seen_at: new Date().toISOString(),
-          }
-        : {
-            user_id: userId,
-            platform: "web",
-            token: null,
-            subscription: input.subscription,
-            enabled: true,
-            last_seen_at: new Date().toISOString(),
-          };
-    // The generated Supabase client schema predates this migration; the request shape
-    // is validated by PushDeviceInput and the database constraints enforce its union.
-    const row = payload as never;
-    const result = existing
-      ? await this.db.from("push_devices").update(row).eq("id", existing.id)
-      : await this.db.from("push_devices").insert(row);
-    if (result.error) throw new PushDeviceStoreError("Could not register this device.");
+    // The API session is verified before this call; the database independently
+    // derives the row owner from the JWT, preventing cross-account ownership claims.
+    if (!userId) throw new PushDeviceStoreError("Could not register this device.");
+    await registerPushDevice(this.db, input);
   }
 
   async remove(userId: string, input: PushDeviceInput) {
