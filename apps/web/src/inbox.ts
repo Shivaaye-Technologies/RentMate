@@ -122,7 +122,16 @@ export interface Notice {
   matchId: string | null;
 }
 
-export const DEFAULT_PREFS: Required<NotifyPrefs> = { likes: true, matches: true, messages: true };
+export const DEFAULT_PREFS: Required<NotifyPrefs> = {
+  likes: true,
+  matches: true,
+  messages: true,
+  bookings: true,
+  booking_reminders: true,
+  calls: true,
+  nearby: false,
+  system: true,
+};
 
 export function prefsOf(p: NotifyPrefs | null | undefined): Required<NotifyPrefs> {
   return { ...DEFAULT_PREFS, ...(p ?? {}) };

@@ -10,6 +10,7 @@ import { SupabaseIntegrationStore, SupabaseLiveStore } from "./live/store.js";
 import { drainKicks } from "./live/webhook.js";
 import { GooglePlayClient, parseServiceAccount } from "./billing/googlePlay.js";
 import { SupabaseBillingStore } from "./billing/store.js";
+import { SupabasePushDeviceStore } from "./push/store.js";
 import { startBookingExpiry, SupabaseBookingJobs } from "./jobs/bookingExpiry.js";
 
 const config = loadConfig();
@@ -79,6 +80,10 @@ const app = createApp({
   webhook: { providers, integration },
   accountFor,
   billing,
+  pushStoreFor: (req) =>
+    supabaseReady && req.accessToken
+      ? new SupabasePushDeviceStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, req.accessToken)
+      : null,
   readinessCheck: async () => {
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return false;
     try {
