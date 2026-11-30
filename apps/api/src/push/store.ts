@@ -31,9 +31,12 @@ export class SupabasePushDeviceStore implements PushDeviceStore {
     const payload = input.platform === "android"
       ? { user_id: userId, platform: "android", token: input.token, subscription: null, enabled: true, last_seen_at: new Date().toISOString() }
       : { user_id: userId, platform: "web", token: null, subscription: input.subscription, enabled: true, last_seen_at: new Date().toISOString() };
+    // The generated Supabase client schema predates this migration; the request shape
+    // is validated by PushDeviceInput and the database constraints enforce its union.
+    const row = payload as never;
     const result = existing
-      ? await this.db.from("push_devices").update(payload).eq("id", existing.id)
-      : await this.db.from("push_devices").insert(payload);
+      ? await this.db.from("push_devices").update(row).eq("id", existing.id)
+      : await this.db.from("push_devices").insert(row);
     if (result.error) throw new PushDeviceStoreError("Could not register this device.");
   }
 
