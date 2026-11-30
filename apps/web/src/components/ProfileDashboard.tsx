@@ -221,9 +221,7 @@ export function ProfileDashboard({
         <Icon name="star" size={18} />
         <span>
           <strong>Start bookings</strong>
-          <small>
-            Browse approved companions and request a booking for a public activity.
-          </small>
+          <small>Book approved companions for public activities.</small>
         </span>
       </a>
       <a className="demo-entry" href="#companion">
