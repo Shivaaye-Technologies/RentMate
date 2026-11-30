@@ -78,8 +78,38 @@ begin
     raise exception 'Sandbox tester can like a retired demo profile';
   end if;
 
+  -- Repeat the visibility checks as an ordinary account, not only a sandbox tester.
+  perform set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000021","role":"authenticated"}',
+    true
+  );
+
+  select count(*) into visible_count
+  from public.profiles
+  where id = '00000000-0000-4000-8000-000000000023';
+
+  if visible_count <> 0 then
+    raise exception 'Ordinary member can read a retired demo profile';
+  end if;
+
+  select count(*) into visible_count
+  from public.discover_profiles()
+  where id = '00000000-0000-4000-8000-000000000023';
+
+  if visible_count <> 0 then
+    raise exception 'Ordinary member can discover a retired demo profile';
+  end if;
+
+  select count(*) into visible_count
+  from public.profiles_by_ids(array['00000000-0000-4000-8000-000000000023'::uuid]);
+
+  if visible_count <> 0 then
+    raise exception 'Ordinary member can fetch a retired demo profile by id';
+  end if;
+
   reset role;
 
-  raise exception 'ROLLED BACK. RESULTS: ok sandbox tester flag remains isolated; ok demo profile RPCs removed; ok simulated social triggers removed; ok sandbox tester cannot read, discover or fetch demo rows by id; ok sandbox tester cannot like demo rows';
+  raise exception 'ROLLED BACK. RESULTS: ok sandbox tester flag remains isolated; ok demo profile RPCs removed; ok simulated social triggers removed; ok tester cannot read, discover, fetch or like demo rows; ok ordinary member cannot read, discover or fetch demo rows';
 end;
 $$;
