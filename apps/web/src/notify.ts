@@ -57,7 +57,7 @@ export async function enableWebPush(): Promise<Permission> {
     (await registration.pushManager.getSubscription()) ??
     (await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: vapidBytes(vapid),
+      applicationServerKey: vapidBytes(vapid).buffer as ArrayBuffer,
     }));
   const response = await fetch(apiBaseUrl() + "/api/v1/push/devices", {
     method: "POST",
