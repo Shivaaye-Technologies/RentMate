@@ -55,11 +55,7 @@ export default function NewBooking() {
     let live = true;
     void (async () => {
       const [p, s] = await Promise.all([
-        supabase!
-          .from("companion_profiles")
-          .select("headline")
-          .eq("user_id", companion)
-          .maybeSingle(),
+        supabase!.from("companion_profiles").select("headline").eq("user_id", companion).maybeSingle(),
         supabase!
           .from("companion_services")
           .select("id, title, description, pricing, price_tokens, min_minutes, max_minutes")
@@ -100,9 +96,7 @@ export default function NewBooking() {
     }
     setQuoteState("loading");
     void Promise.resolve(
-      supabase
-        .rpc("booking_token_quote", { p_service: service.id, p_minutes: minutes })
-        .single(),
+      supabase.rpc("booking_token_quote", { p_service: service.id, p_minutes: minutes }).single(),
     )
       .then(({ data, error: quoteError }) => {
         if (!live) return;
@@ -164,9 +158,7 @@ export default function NewBooking() {
         return;
       }
       if (!data) {
-        setError(
-          "The server did not confirm this booking. Check your bookings before retrying.",
-        );
+        setError("The server did not confirm this booking. Check your bookings before retrying.");
         return;
       }
       router.replace({ pathname: "/booking/[id]", params: { id: String(data) } });
@@ -194,20 +186,14 @@ export default function NewBooking() {
   }
 
   const priced = service?.price_tokens != null;
-  const submissionKind = service
-    ? bookingSubmissionKind(service.price_tokens, quoteState, quote)
-    : "blocked";
+  const submissionKind = service ? bookingSubmissionKind(service.price_tokens, quoteState, quote) : "blocked";
   const canSubmit = !!service && !!minutes && !!start && submissionKind !== "blocked";
 
   return (
     <Screen>
       <Title>{headline}</Title>
-      <Body muted>
-        Choose an activity. Prices and token quotes are confirmed by RentMate's server.
-      </Body>
-      {services.length === 0 ? (
-        <Body muted>This companion has no active services.</Body>
-      ) : null}
+      <Body muted>Choose an activity. Prices and token quotes are confirmed by RentMate's server.</Body>
+      {services.length === 0 ? <Body muted>This companion has no active services.</Body> : null}
       {services.map((s) => (
         <Card
           key={s.id}
@@ -258,18 +244,10 @@ export default function NewBooking() {
             onChangeText={setPlace}
             maxLength={120}
           />
-          <Field
-            label="Note (optional)"
-            value={note}
-            onChangeText={setNote}
-            maxLength={500}
-            multiline
-          />
+          <Field label="Note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline />
           {priced ? (
             <Card>
-              {quoteState === "loading" ? (
-                <Body muted>Getting an authoritative token quote…</Body>
-              ) : null}
+              {quoteState === "loading" ? <Body muted>Getting an authoritative token quote…</Body> : null}
               {quoteState === "error" ? (
                 <Notice kind="error">
                   Token quote unavailable. Booking is blocked until you retry successfully.
@@ -285,9 +263,8 @@ export default function NewBooking() {
                   </Text>
                   {!quote.token_booking_available ? (
                     <Notice kind="info">
-                      Token booking is disabled for this account. This priced service cannot be
-                      booked until the sandbox gate and account eligibility permit it. No
-                      legacy request will be sent.
+                      Token booking is disabled for this account. This priced service cannot be booked until
+                      the sandbox gate and account eligibility permit it. No legacy request will be sent.
                     </Notice>
                   ) : !quote.enough_tokens ? (
                     <Notice kind="error">
@@ -300,14 +277,11 @@ export default function NewBooking() {
                   )}
                 </>
               ) : null}
-              {quoteState === "idle" ? (
-                <Body muted>Select a duration to request a token quote.</Body>
-              ) : null}
+              {quoteState === "idle" ? <Body muted>Select a duration to request a token quote.</Body> : null}
             </Card>
           ) : (
             <Notice kind="info">
-              This service has no token price. You can send a non-token request; no tokens are
-              reserved.
+              This service has no token price. You can send a non-token request; no tokens are reserved.
             </Notice>
           )}
           {error ? <Notice kind="error">{error}</Notice> : null}
@@ -318,8 +292,7 @@ export default function NewBooking() {
             disabled={!canSubmit || !start || place.trim().length < 3 || busy}
           />
           <Body muted>
-            Meet only in public places. Never share your home address. Report or block at any
-            time.
+            Meet only in public places. Never share your home address. Report or block at any time.
           </Body>
         </>
       ) : null}
