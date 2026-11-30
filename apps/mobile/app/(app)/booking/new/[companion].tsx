@@ -196,7 +196,11 @@ export default function NewBooking() {
       <Body muted>Choose an activity. Prices and token quotes are confirmed by RentMate's server.</Body>
       {services.length === 0 ? <Body muted>This companion has no active services.</Body> : null}
       {services.map((s) => (
-        <Card key={s.id} label={`Choose ${s.title}`} onPress={() => (setServiceId(s.id), setMinutes(s.min_minutes))}>
+        <Card
+          key={s.id}
+          label={`Choose ${s.title}`}
+          onPress={() => (setServiceId(s.id), setMinutes(s.min_minutes))}
+        >
           <Text style={{ color: s.id === serviceId ? c.accent : c.text, fontWeight: "700" }}>
             {s.id === serviceId ? "● " : ""}
             {s.title}
@@ -261,9 +265,13 @@ export default function NewBooking() {
                       be sent.
                     </Notice>
                   ) : !quote.enough_tokens ? (
-                    <Notice kind="error">Insufficient token balance. Add no funds here; booking is blocked.</Notice>
+                    <Notice kind="error">
+                      Insufficient token balance. Add no funds here; booking is blocked.
+                    </Notice>
                   ) : (
-                    <Notice kind="info">Tokens are reserved only when the server confirms the booking.</Notice>
+                    <Notice kind="info">
+                      Tokens are reserved only when the server confirms the booking.
+                    </Notice>
                   )}
                 </>
               ) : null}
@@ -273,7 +281,8 @@ export default function NewBooking() {
             </Card>
           ) : (
             <Notice kind="info">
-              This service has no token price. You can send a non-token request; no tokens are reserved.
+              This service has no token price. You can send a non-token request; no tokens are
+              reserved.
             </Notice>
           )}
           {error ? <Notice kind="error">{error}</Notice> : null}
