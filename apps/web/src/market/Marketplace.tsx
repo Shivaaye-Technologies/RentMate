@@ -757,7 +757,6 @@ export function BookingForm({
       );
       return;
     }
-    }
     const ok = await run(
       () => {
         const args = {
