@@ -43,6 +43,21 @@ describe("booking actions", () => {
     expect(allowedActions(accepted, "c", new Date("2026-12-02T12:00:00Z"))).toEqual(["complete", "dispute"]);
   });
 
+  // Regression (Round 5.1): a member of a token booking can confirm the meetup while it is running, so the no-show
+  // refund never overrides "we met" on bookings longer than the check-in window.
+  it("members of token bookings can confirm the meetup from the start until the end", () => {
+    const accepted = { ...base, status: "accepted" as const };
+    const during = new Date("2026-12-02T10:30:00Z");
+    expect(allowedActions(accepted, "m", during, { tokens: true })).toEqual(["confirm_meetup", "dispute"]);
+    expect(allowedActions(accepted, "m", now, { tokens: true })).toEqual(["cancel"]);
+    expect(allowedActions(accepted, "c", during, { tokens: true })).toEqual(["dispute"]);
+    expect(allowedActions(accepted, "m", during, { tokens: false })).toEqual(["dispute"]);
+    expect(allowedActions(accepted, "m", during, { tokens: true, confirmedByMe: true })).toEqual(["dispute"]);
+    expect(
+      allowedActions({ ...accepted, checked_in_at: during.toISOString() }, "m", during, { tokens: true }),
+    ).toEqual(["dispute"]);
+  });
+
   it("finished bookings offer nothing", () => {
     for (const status of ["rejected", "cancelled", "completed", "disputed", "expired"] as const) {
       expect(allowedActions({ ...base, status }, "m", now)).toEqual([]);
