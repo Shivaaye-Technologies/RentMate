@@ -142,9 +142,7 @@ export function validateService(d: ServiceDraft): Partial<Record<keyof ServiceDr
   }
   if (
     d.priceTokens.trim() &&
-    (!Number.isInteger(Number(d.priceTokens)) ||
-      Number(d.priceTokens) < 1 ||
-      Number(d.priceTokens) > 100000)
+    (!Number.isInteger(Number(d.priceTokens)) || Number(d.priceTokens) < 1 || Number(d.priceTokens) > 100000)
   ) {
     e.priceTokens = "Enter 1 to 100,000 TKN, or leave blank for a non-token service.";
   }

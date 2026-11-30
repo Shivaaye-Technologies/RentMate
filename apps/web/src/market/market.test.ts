@@ -195,7 +195,7 @@ describe("screens", () => {
       createElement(BookingForm, { service, settings, onCancel: () => {}, onBooked: () => {} }),
     );
     expect(html).toContain("₹800");
-    expect(html).toContain("Payment is not taken in the app");
+    expect(html).toContain("legacy non-token booking request will be used");
     expect(html).toContain("non-sexual social companionship in a public place");
     expect(html).toContain("Free cancellation until 24 hours");
     expect(html).toMatch(/disabled=""[^>]*>Send booking request/);

@@ -393,8 +393,8 @@ function Services({ me, state, reload }: { me: string; state: State; reload: () 
                     {formatINR(s.price_inr)} {s.pricing === "hourly" ? "per hour" : "per session"} ·{" "}
                     {s.price_tokens == null
                       ? "No TKN price"
-                      : `${s.price_tokens.toLocaleString("en-IN")} TKN`} ·{" "}
-                    {minutesLabel(s.min_minutes)}–{minutesLabel(s.max_minutes)}
+                      : `${s.price_tokens.toLocaleString("en-IN")} TKN`}{" "}
+                    · {minutesLabel(s.min_minutes)}–{minutesLabel(s.max_minutes)}
                     {!s.active && " · hidden"}
                   </div>
                 </div>

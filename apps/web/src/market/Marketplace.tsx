@@ -614,8 +614,11 @@ function CompanionView({
                       <strong>{s.title}</strong>{" "}
                       <span className="muted small">· {labels[s.category] ?? s.category}</span>
                       <div className="small">
-                        {s.price_tokens == null ? formatINR(s.price_inr) : `${s.price_tokens.toLocaleString("en-IN")} TKN`} {s.pricing === "hourly" ? "per hour" : "per session"} ·{" "}
-                        {minutesLabel(s.min_minutes)}–{minutesLabel(s.max_minutes)}
+                        {s.price_tokens == null
+                          ? formatINR(s.price_inr)
+                          : `${s.price_tokens.toLocaleString("en-IN")} TKN`}{" "}
+                        {s.pricing === "hourly" ? "per hour" : "per session"} · {minutesLabel(s.min_minutes)}–
+                        {minutesLabel(s.max_minutes)}
                       </div>
                       {s.description && <p className="muted small">{s.description}</p>}
                     </div>
@@ -713,19 +716,24 @@ export function BookingForm({
     setQuoteError(null);
     if (service.price_tokens == null) return;
     setQuoteLoading(true);
-    void marketApi.tokenQuote(service.id, minutes).then(
-      (value) => {
-        if (active) setQuote(value);
-      },
-      (error: unknown) => {
-        if (active) {
-          setQuoteError(error instanceof Error ? error.message : "Token quote unavailable.");
-        }
-      },
-    ).finally(() => {
-      if (active) setQuoteLoading(false);
-    });
-    return () => { active = false; };
+    void marketApi
+      .tokenQuote(service.id, minutes)
+      .then(
+        (value) => {
+          if (active) setQuote(value);
+        },
+        (error: unknown) => {
+          if (active) {
+            setQuoteError(error instanceof Error ? error.message : "Token quote unavailable.");
+          }
+        },
+      )
+      .finally(() => {
+        if (active) setQuoteLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [service.id, service.price_tokens, minutes]);
   const durations: number[] = [];
   for (let m = service.min_minutes; m <= service.max_minutes; m += 30) durations.push(m);
@@ -770,7 +778,9 @@ export function BookingForm({
         };
         return pricedInTokens ? marketApi.requestTokenBooking(args) : marketApi.requestBooking(args);
       },
-      pricedInTokens ? "Booking requested and tokens held securely." : "Request sent. The companion will accept or decline.",
+      pricedInTokens
+        ? "Booking requested and tokens held securely."
+        : "Request sent. The companion will accept or decline.",
     );
     if (ok) onBooked();
   }
@@ -855,7 +865,11 @@ export function BookingForm({
               (!quote || !!quoteError || !quote.token_booking_available || !quote.enough_tokens))
           }
         >
-          {busy ? "Sending…" : service.price_tokens == null ? "Send booking request" : "Request booking with TKN"}
+          {busy
+            ? "Sending…"
+            : service.price_tokens == null
+              ? "Send booking request"
+              : "Request booking with TKN"}
         </button>
         <button type="button" className="btn" onClick={onCancel}>
           Cancel

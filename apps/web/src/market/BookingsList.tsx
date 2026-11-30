@@ -101,15 +101,23 @@ export function BookingCard({
   const [mode, setMode] = useState<null | "cancel" | "dispute" | "review" | "reject">(null);
   const [text, setText] = useState("");
   const [rating, setRating] = useState(5);
-  const [tokenState, setTokenState] = useState<Awaited<ReturnType<typeof marketApi.bookingTokens>>>(null);
+  const [tokenState, setTokenState] = useState<Awaited<ReturnType<typeof marketApi.bookingTokens>> | null>(
+    null,
+  );
   const can = bookingActions(b, me);
   useEffect(() => {
     let active = true;
     void marketApi.bookingTokens(b.id).then(
-      (value) => { if (active) setTokenState(value); },
-      () => { if (active) setTokenState(null); },
+      (value) => {
+        if (active) setTokenState(value);
+      },
+      () => {
+        if (active) setTokenState(null);
+      },
     );
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [b.id]);
   const isCompanion = b.companion_id === me;
   const other = isCompanion ? b.member_id : b.companion_id;
