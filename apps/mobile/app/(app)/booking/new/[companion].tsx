@@ -27,6 +27,7 @@ type Quote = {
   enough_tokens: boolean;
   token_booking_available: boolean;
 };
+type QuoteState = "idle" | "loading" | "ready" | "error";
 
 export default function NewBooking() {
   const c = usePalette();
@@ -40,15 +41,17 @@ export default function NewBooking() {
   const [place, setPlace] = useState("");
   const [note, setNote] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteState, setQuoteState] = useState<QuoteState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // One key per attempt: kept across retries of the same choices, replaced when the choices change.
+  // A booking attempt keeps its key across retries; changing service, duration or time creates a new attempt.
   const key = useRef<string>(newRequestKey());
   const service = services?.find((s) => s.id === serviceId) ?? null;
   const starts = useMemo(() => startOptions(new Date()), []);
 
   useEffect(() => {
     if (!supabase || !companion) return;
+    let live = true;
     void (async () => {
       const [p, s] = await Promise.all([
         supabase!.from("companion_profiles").select("headline").eq("user_id", companion).maybeSingle(),
@@ -58,57 +61,110 @@ export default function NewBooking() {
           .eq("companion_id", companion)
           .eq("active", true),
       ]);
+      if (!live) return;
       if (p.error || s.error) return setError(bookingErrorMessage(p.error ?? s.error));
       if (!p.data) return setError("This companion is not available.");
       setHeadline(p.data.headline as string);
       setServices((s.data ?? []) as Service[]);
     })();
+    return () => {
+      live = false;
+    };
   }, [companion]);
 
   useEffect(() => {
     key.current = newRequestKey();
-    setQuote(null);
-    if (!supabase || !service || !minutes || service.price_tokens == null) return;
+  }, [serviceId, minutes, start]);
+
+  useEffect(() => {
     let live = true;
+    setQuote(null);
+    setError(null);
+    if (!service || service.price_tokens == null || !minutes) {
+      setQuoteState("idle");
+      return () => {
+        live = false;
+      };
+    }
+    if (!supabase) {
+      setQuoteState("error");
+      setError("Booking is unavailable because the secure service is not configured.");
+      return () => {
+        live = false;
+      };
+    }
+    setQuoteState("loading");
     void supabase
       .rpc("booking_token_quote", { p_service: service.id, p_minutes: minutes })
       .single()
-      .then(({ data, error: e }) => {
+      .then(({ data, error: quoteError }) => {
         if (!live) return;
-        if (e) setError(bookingErrorMessage(e));
-        else setQuote(data as Quote);
+        if (quoteError || !data) {
+          setQuoteState("error");
+          setError(bookingErrorMessage(quoteError ?? new Error("The token quote was empty.")));
+          return;
+        }
+        setQuote(data as Quote);
+        setQuoteState("ready");
+      })
+      .catch((quoteError: unknown) => {
+        if (!live) return;
+        setQuoteState("error");
+        setError(bookingErrorMessage(quoteError));
       });
     return () => {
       live = false;
     };
-  }, [service, minutes, start]);
+  }, [service?.id, service?.price_tokens, minutes]);
 
   async function request() {
     if (!supabase || !service || !minutes || !start || busy) return;
     if (place.trim().length < 3) return setError("Name the public place where you will meet.");
+    const priced = service.price_tokens != null;
+    // Priced services must have a fresh, successful, permitted quote. Never downgrade to legacy booking.
+    if (priced && quoteState !== "ready") {
+      return setError(
+        quoteState === "error"
+          ? "The token quote failed. Retry the quote before booking; no booking was submitted."
+          : "Your token quote is still loading. Please wait before booking.",
+      );
+    }
+    if (priced && (!quote || !quote.token_booking_available || !quote.enough_tokens)) {
+      return setError(
+        !quote?.token_booking_available
+          ? "Token booking is not enabled for this account. No booking was submitted."
+          : "You do not have enough available tokens. No booking was submitted.",
+      );
+    }
+
     setBusy(true);
     setError(null);
-    const tokens = quote?.token_booking_available === true;
-    const { data, error: e } = tokens
-      ? await supabase.rpc("booking_request_with_tokens", {
-          p_service: service.id,
-          p_starts_at: start,
-          p_minutes: minutes,
-          p_meeting_point: place.trim(),
-          p_note: note.trim(),
-          p_idempotency_key: key.current,
-        })
-      : await supabase.rpc("booking_request", {
-          p_service: service.id,
-          p_starts_at: start,
-          p_minutes: minutes,
-          p_meeting_point: place.trim(),
-          p_note: note.trim(),
-          p_idempotency_key: key.current,
-        });
-    setBusy(false);
-    if (e) return setError(bookingErrorMessage(e));
-    router.replace({ pathname: "/booking/[id]", params: { id: String(data) } });
+    try {
+      const args = {
+        p_service: service.id,
+        p_starts_at: start,
+        p_minutes: minutes,
+        p_meeting_point: place.trim(),
+        p_note: note.trim(),
+        p_idempotency_key: key.current,
+      };
+      const { data, error: submitError } = priced
+        ? await supabase.rpc("booking_request_with_tokens", args)
+        : await supabase.rpc("booking_request", args);
+      if (submitError) {
+        setError(bookingErrorMessage(submitError));
+        return;
+      }
+      if (!data) {
+        setError("The server did not confirm this booking. Check your bookings before retrying.");
+        return;
+      }
+      router.replace({ pathname: "/booking/[id]", params: { id: String(data) } });
+    } catch (submitError) {
+      setError(bookingErrorMessage(submitError));
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (error && !services) {
@@ -127,17 +183,23 @@ export default function NewBooking() {
     );
   }
 
+  const priced = service?.price_tokens != null;
+  const canSubmit =
+    !!service &&
+    !!minutes &&
+    !!start &&
+    (!priced ||
+      (quoteState === "ready" &&
+        quote?.token_booking_available === true &&
+        quote.enough_tokens === true));
+
   return (
     <Screen>
       <Title>{headline}</Title>
-      <Body muted>Choose an activity. Prices are set by RentMate's server from the companion's listing.</Body>
+      <Body muted>Choose an activity. Prices and token quotes are confirmed by RentMate's server.</Body>
       {services.length === 0 ? <Body muted>This companion has no active services.</Body> : null}
       {services.map((s) => (
-        <Card
-          key={s.id}
-          label={`Choose ${s.title}`}
-          onPress={() => (setServiceId(s.id), setMinutes(s.min_minutes))}
-        >
+        <Card key={s.id} label={`Choose ${s.title}`} onPress={() => (setServiceId(s.id), setMinutes(s.min_minutes))}>
           <Text style={{ color: s.id === serviceId ? c.accent : c.text, fontWeight: "700" }}>
             {s.id === serviceId ? "● " : ""}
             {s.title}
@@ -145,7 +207,7 @@ export default function NewBooking() {
           {s.description ? <Text style={{ color: c.muted }}>{s.description}</Text> : null}
           <Text style={{ color: c.text }}>
             {s.price_tokens == null
-              ? "Request only (no token price)"
+              ? "Request only — no token price"
               : `${formatIndianNumber(s.price_tokens)} tokens ${s.pricing === "hourly" ? "per hour" : "per session"}`}
           </Text>
         </Card>
@@ -177,32 +239,48 @@ export default function NewBooking() {
             maxLength={120}
           />
           <Field label="Note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline />
-          {quote ? (
+          {priced ? (
             <Card>
-              <Text style={{ color: c.text, fontWeight: "700" }}>
-                {formatIndianNumber(quote.gross_tokens)} tokens will be reserved
-              </Text>
-              <Text style={{ color: c.muted }}>
-                Your balance: {formatIndianNumber(quote.available_balance)} tokens. Reserved tokens return to
-                your wallet if the companion declines, the request expires or the booking is cancelled under
-                the policy.
-              </Text>
-              {!quote.token_booking_available ? (
-                <Notice kind="info">
-                  Booking with tokens is not open yet (test accounts only). You can still send a request; no
-                  tokens or money are taken.
-                </Notice>
-              ) : !quote.enough_tokens ? (
-                <Notice kind="error">You do not have enough tokens for this booking.</Notice>
+              {quoteState === "loading" ? <Body muted>Getting an authoritative token quote…</Body> : null}
+              {quoteState === "error" ? (
+                <Notice kind="error">Token quote unavailable. Booking is blocked until you retry successfully.</Notice>
               ) : null}
+              {quoteState === "ready" && quote ? (
+                <>
+                  <Text style={{ color: c.text, fontWeight: "700" }}>
+                    {formatIndianNumber(quote.gross_tokens)} tokens required
+                  </Text>
+                  <Text style={{ color: c.muted }}>
+                    Available balance: {formatIndianNumber(quote.available_balance)} TKN.
+                  </Text>
+                  {!quote.token_booking_available ? (
+                    <Notice kind="info">
+                      Token booking is disabled for this account. This priced service cannot be booked until the sandbox gate and account eligibility permit it. No legacy request will be sent.
+                    </Notice>
+                  ) : !quote.enough_tokens ? (
+                    <Notice kind="error">Insufficient token balance. Add no funds here; booking is blocked.</Notice>
+                  ) : (
+                    <Notice kind="info">Tokens are reserved only when the server confirms the booking.</Notice>
+                  )}
+                </>
+              ) : null}
+              {quoteState === "idle" ? <Body muted>Select a duration to request a token quote.</Body> : null}
             </Card>
-          ) : null}
+          ) : (
+            <Notice kind="info">
+              This service has no token price. You can send a non-token request; no tokens are reserved.
+            </Notice>
+          )}
           {error ? <Notice kind="error">{error}</Notice> : null}
           <Button
-            label={quote?.token_booking_available ? "Reserve tokens and send request" : "Send request"}
+            label={
+              priced
+                ? "Reserve tokens and send request"
+                : "Send non-token request"
+            }
             onPress={() => void request()}
             busy={busy}
-            disabled={!minutes || !start || (quote?.token_booking_available === true && !quote.enough_tokens)}
+            disabled={!canSubmit || !start || place.trim().length < 3 || busy}
           />
           <Body muted>
             Meet only in public places. Never share your home address. Report or block at any time.
