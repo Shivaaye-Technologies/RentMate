@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   allowedActions,
   bookingErrorMessage,
+  bookingSubmissionKind,
   checkInStep,
   durationOptions,
   LEDGER_LABEL,
@@ -71,6 +72,25 @@ describe("booking request keys", () => {
         () => 1,
       ),
     );
+  });
+});
+
+describe("token booking submission gate", () => {
+  const available = { token_booking_available: true, enough_tokens: true };
+  it("blocks priced services when quotes are loading, failed, missing or unavailable", () => {
+    expect(bookingSubmissionKind(100, "loading", available)).toBe("blocked");
+    expect(bookingSubmissionKind(100, "error", null)).toBe("blocked");
+    expect(bookingSubmissionKind(100, "ready", null)).toBe("blocked");
+    expect(bookingSubmissionKind(100, "ready", { ...available, token_booking_available: false })).toBe("blocked");
+    expect(bookingSubmissionKind(100, "ready", { ...available, enough_tokens: false })).toBe("blocked");
+  });
+
+  it("allows only a permitted, sufficiently funded priced service through the token path", () => {
+    expect(bookingSubmissionKind(100, "ready", available)).toBe("token");
+  });
+
+  it("labels only explicitly unpriced services as non-token requests", () => {
+    expect(bookingSubmissionKind(null, "idle", null)).toBe("non_token");
   });
 });
 
