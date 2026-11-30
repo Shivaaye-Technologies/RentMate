@@ -175,6 +175,7 @@ export function createApp({
   webhook,
   accountFor,
   billing,
+  pushStoreFor,
   readinessCheck,
 }: AppDeps) {
   const app = express();
