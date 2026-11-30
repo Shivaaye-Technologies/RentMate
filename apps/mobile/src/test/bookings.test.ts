@@ -81,7 +81,9 @@ describe("token booking submission gate", () => {
     expect(bookingSubmissionKind(100, "loading", available)).toBe("blocked");
     expect(bookingSubmissionKind(100, "error", null)).toBe("blocked");
     expect(bookingSubmissionKind(100, "ready", null)).toBe("blocked");
-    expect(bookingSubmissionKind(100, "ready", { ...available, token_booking_available: false })).toBe("blocked");
+    expect(
+      bookingSubmissionKind(100, "ready", { ...available, token_booking_available: false }),
+    ).toBe("blocked");
     expect(bookingSubmissionKind(100, "ready", { ...available, enough_tokens: false })).toBe("blocked");
   });
 
