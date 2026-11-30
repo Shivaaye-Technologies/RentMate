@@ -51,7 +51,13 @@ describe("booking actions", () => {
   });
 
   it("finished bookings offer nothing", () => {
-    for (const status of ["rejected", "cancelled", "completed", "disputed", "expired"] as const) {
+    for (const status of [
+      "rejected",
+      "cancelled",
+      "completed",
+      "disputed",
+      "expired",
+    ] as const) {
       expect(allowedActions({ ...base, status }, "m", now)).toEqual([]);
     }
   });
@@ -97,7 +103,9 @@ describe("token booking submission gate", () => {
     ).toBe("blocked");
   });
 
-  it("allows only a permitted, sufficiently funded priced service through the token path", () => {
+  it(
+    "allows only a permitted, sufficiently funded priced service through the token path",
+    () => {
     expect(bookingSubmissionKind(100, "ready", available)).toBe("token");
   });
 
@@ -157,7 +165,9 @@ describe("meetup check-in", () => {
     expect(checkInStep(accepted, "x", t)).toBeNull();
   });
 
-  it("shows checked in once recorded, and nothing for bookings that were never accepted", () => {
+  it(
+    "shows checked in once recorded, and nothing for bookings that were never accepted",
+    () => {
     const t = at("2026-12-02T10:00:00Z");
     expect(
       checkInStep({ ...accepted, checked_in_at: "2026-12-02T10:01:00Z" }, "c", t),
