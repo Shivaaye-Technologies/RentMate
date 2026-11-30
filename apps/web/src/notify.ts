@@ -67,3 +67,37 @@ export async function enableWebPush(): Promise<Permission> {
   if (!response.ok) throw new Error("Could not register this browser with RentMate. Please try again.");
   return "granted";
 }
+
+/**
+ * Disables this browser's push subscription. Call before signing out so the
+ * authenticated API can remove the endpoint from the current account.
+ * The local browser subscription is revoked even if the API is unavailable;
+ * in that case the server-side row is inert and the provider will later report
+ * the endpoint as expired.
+ */
+export async function disableWebPush(): Promise<void> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  const subscription = await registration?.pushManager.getSubscription();
+  if (!subscription) return;
+
+  // Stop delivery to this browser immediately, including when the API is offline.
+  const serialized = subscription.toJSON();
+  const unsubscribed = await subscription.unsubscribe();
+  if (!unsubscribed) throw new Error("Could not disable browser notifications in this browser.");
+
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) {
+    // The local endpoint is already revoked; no authenticated owner remains to clean up.
+    return;
+  }
+
+  const response = await fetch(apiBaseUrl() + "/api/v1/push/devices", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ platform: "web", subscription: serialized }),
+  });
+  if (!response.ok)
+    throw new Error("Browser notifications are disabled here, but RentMate could not remove the old device record.");
+}
