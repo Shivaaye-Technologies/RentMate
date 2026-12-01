@@ -48,6 +48,9 @@ services:
       # Booking expiry job; same value stored once with private.set_integration_secret('booking_jobs', ...).
       - key: BOOKING_JOBS_DB_SECRET
         sync: false
+      # Free discovery limit; same value stored once with private.set_integration_secret('discovery', ...).
+      - key: DISCOVERY_DB_SECRET
+        sync: false
 
   - type: web
     name: soulmate-web

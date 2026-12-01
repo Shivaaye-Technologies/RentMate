@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LAUNCH_CITIES, areaFor, coarse, locationUpdate } from "../lib/cities";
+import { LAUNCH_CITIES, areaFor, coarse, loadMyArea, locationUpdate } from "../lib/cities";
 
 describe("launch cities and coarse location", () => {
   it("launches in Delhi and Bengaluru only", () => {
@@ -27,5 +27,25 @@ describe("launch cities and coarse location", () => {
     expect(areaFor(28.63, 77.22)).toEqual({ city: "Delhi", area: "Connaught Place" });
     expect(areaFor(null, null)).toBeNull();
     expect(areaFor(19.07, 72.87)).toBeNull();
+  });
+});
+
+// Regression (Round 5.1): a failed profile load is an error, never "your location is hidden".
+describe("loading your saved area", () => {
+  const saket = LAUNCH_CITIES[0].areas[0];
+  it("is null only when the profile really has no location", async () => {
+    await expect(loadMyArea(async () => ({ lat: null, lng: null }))).resolves.toBeNull();
+    await expect(loadMyArea(async () => ({ lat: saket.lat, lng: saket.lng }))).resolves.toEqual({
+      city: LAUNCH_CITIES[0].city,
+      area: saket.name,
+    });
+  });
+  it("throws when the profile could not be loaded", async () => {
+    await expect(
+      loadMyArea(async () => {
+        throw new Error("We couldn't load your profile. Check your connection and try again.");
+      }),
+    ).rejects.toThrow(/couldn't load your profile/);
+    await expect(loadMyArea(async () => null)).rejects.toThrow(/couldn't load your profile/);
   });
 });

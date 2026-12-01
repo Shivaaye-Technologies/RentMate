@@ -121,7 +121,16 @@ export const lookingForText = (p: Pick<Person, "lookingFor">) => LOOKING_FOR_LAB
 // ---------- Vibes ----------
 
 export type VibeTone = "sky" | "lilac" | "coral" | "periwinkle" | "sand" | "mint";
-export type Vibe = { key: string; title: string; why: string; tone: VibeTone; art: string; people: Person[] };
+export type Vibe = {
+  key: string;
+  title: string;
+  why: string;
+  tone: VibeTone;
+  art: string;
+  people: Person[];
+  /** People in this Vibe that a subscription would show (decided by the server). */
+  locked?: number;
+};
 
 const GROUPS: { key: string; title: string; category: string[]; tone: VibeTone; art: string }[] = [
   { key: "cinema", title: "Cinephiles", category: ["Movies and TV"], tone: "sky", art: "🎬🍿🎞️" },
@@ -191,6 +200,37 @@ export function buildVibes(
     });
   }
   return out.filter((v) => v.people.length > 0);
+}
+
+/** Title, reason and look for a Vibe the server grouped, or null for a key this app version doesn't know. */
+export function vibeMeta(
+  key: string,
+  me: { interests: string[]; city: string | null },
+): Omit<Vibe, "people" | "locked"> | null {
+  const city = me.city?.trim() || null;
+  if (key === "local")
+    return {
+      key,
+      title: "They live in your city",
+      why: city ? `Because you live in ${city}` : "Members in your city",
+      tone: "lilac",
+      art: "🔑🏙️🪑",
+    };
+  if (key === "nearby")
+    return { key, title: "Close to you", why: "Within about 10 km", tone: "lilac", art: "🚲🚇🛵" };
+  if (key === "new")
+    return { key, title: "New faces", why: "Joined in the last 7 days", tone: "sand", art: "✨👋🌱" };
+  const g = GROUPS.find((x) => x.key === key);
+  if (!g) return null;
+  const set = keysFor(g.category);
+  const mine = me.interests.find((i) => set.has(interestKey(i)));
+  return {
+    key,
+    title: g.title,
+    why: mine ? `Because you like: ${mine}` : `Members into ${g.category.join(" and ").toLowerCase()}`,
+    tone: g.tone,
+    art: g.art,
+  };
 }
 
 /** Why Vibes is empty, from real data only: an empty feed, missing profile details, or no overlap. */

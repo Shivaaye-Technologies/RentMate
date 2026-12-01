@@ -31,6 +31,7 @@ const ACTION_LABEL: Record<BookingAction, string> = {
   accept: "Accept",
   reject: "Decline",
   cancel: "Cancel booking",
+  confirm_meetup: "We met: confirm the meetup happened",
   complete: "Confirm the meeting happened",
   dispute: "Report a problem with this booking",
 };
@@ -104,13 +105,21 @@ export default function BookingDetail() {
         ? supabase.rpc("booking_respond", { p_booking: b.id, p_action: a, p_note: null })
         : a === "cancel"
           ? supabase.rpc("booking_cancel", { p_booking: b.id, p_reason: reason.trim() || null })
-          : a === "complete"
-            ? supabase.rpc("booking_complete", { p_booking: b.id })
-            : supabase.rpc("booking_dispute", { p_booking: b.id, p_reason: reason.trim() });
+          : a === "confirm_meetup"
+            ? supabase.rpc("booking_confirm_meetup", { p_booking: b.id })
+            : a === "complete"
+              ? supabase.rpc("booking_complete", { p_booking: b.id })
+              : supabase.rpc("booking_dispute", { p_booking: b.id, p_reason: reason.trim() });
     const { error: e } = await call;
     setBusy(null);
     if (e) return setError(bookingErrorMessage(e));
-    setInfo(a === "complete" ? "Thanks, your confirmation is recorded." : "Done.");
+    setInfo(
+      a === "confirm_meetup"
+        ? "Thanks. The tokens stay held and go to your companion after the review window, unless someone reports a problem."
+        : a === "complete"
+          ? "Thanks, your confirmation is recorded."
+          : "Done.",
+    );
     await load();
   }
 
@@ -179,7 +188,9 @@ export default function BookingDetail() {
       </Screen>
     );
   }
-  const actions = me ? allowedActions(b, me) : [];
+  const actions = me
+    ? allowedActions(b, me, new Date(), { tokens: !!tokens, confirmedByMe: tokens?.confirmed_by_me === true })
+    : [];
   const step = me ? checkInStep(b, me, new Date(), noShowRefund ? grace : 24 * 60) : null;
   const deadline = formatWhen(checkInDeadline(b, noShowRefund ? grace : 24 * 60).toISOString());
   return (
@@ -223,7 +234,8 @@ export default function BookingDetail() {
               </Text>
               {noShowRefund ? (
                 <Text style={{ color: c.text, fontWeight: "700" }}>
-                  No code entered by {deadline}? Your held tokens come back to you automatically.
+                  No code entered by {deadline}? Unless you confirm that you met, your held tokens come back
+                  to you automatically once the booking ends.
                 </Text>
               ) : null}
               {code ? (
@@ -293,9 +305,9 @@ export default function BookingDetail() {
       <Title>Safety</Title>
       <Body muted>
         Meet only at the public place above. Tokens are held, never paid in advance: they go to the companion
-        when the check-in code is entered at the meetup, and come back to the member if no code is entered in
-        time. Never share phone numbers, social handles or payment details. Reporting freezes any held tokens
-        until RentMate reviews.
+        when the check-in code is entered at the meetup (or after the review window once the member confirms
+        they met), and come back to the member if neither happens by the end of the booking. Never share phone
+        numbers, social handles or payment details. Reporting freezes any held tokens until RentMate reviews.
       </Body>
       <Field
         label="What happened (for a report or dispute)"

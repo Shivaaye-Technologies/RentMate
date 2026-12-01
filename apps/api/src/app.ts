@@ -8,7 +8,8 @@ import type { AppConfig } from "./config.js";
 import { displayDistanceKm, isOnline, rankMatches, summarize, type MatchProfile } from "./matching.js";
 import { DeleteAccountInput, ProfileInput } from "./validation.js";
 import { AccountDeletionError, type AccountDeleter } from "./account.js";
-import { AgeAttestationRequiredError } from "./profileErrors.js";
+import { AgeAttestationRequiredError, ContactInfoError } from "./profileErrors.js";
+import { capFor, nearbyFor, RINGS, vibesFor, type Ring } from "./preview.js";
 import { liveRouter, type LiveDeps } from "./live/routes.js";
 import { callsRouter } from "./live/calls.js";
 import { webhookRouter, type WebhookDeps } from "./live/webhook.js";
@@ -35,7 +36,25 @@ export const ROUTES = [
     description: "Readiness check: 200 only when Supabase is reachable",
   },
   { method: "PUT", path: "/api/v1/profile", auth: true, description: "Create or update your profile" },
-  { method: "GET", path: "/api/v1/matches", auth: true, description: "Ranked people for you to discover" },
+  {
+    method: "GET",
+    path: "/api/v1/matches",
+    auth: true,
+    description: "Ranked people for you to discover (free members: 6 per load)",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/people/nearby",
+    auth: true,
+    description: "People near you by ring: ?ring=2, 5, 10 or all (free members: 6 per ring)",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/people/vibes",
+    auth: true,
+    description: "People grouped by shared interests (free members: 6 per Vibe)",
+  },
+  { method: "DELETE", path: "/api/v1/account", auth: true, description: "Permanently delete your account" },
   {
     method: "GET",
     path: "/api/v1/live/streams",
@@ -131,6 +150,11 @@ export interface ProfileStore {
   getProfile(userId: string): Promise<MatchProfile | null>;
   /** Other users' profiles, excluding anyone the user already liked or passed on. */
   listCandidates(userId: string): Promise<MatchProfile[]>;
+  /**
+   * Whether the caller has a verified, active subscription, as the database says (my_subscription_entitlement).
+   * Never taken from the client. A store without it treats everyone as free (fails closed).
+   */
+  isSubscriber?(userId: string): Promise<boolean>;
 }
 
 export interface AppDeps {
@@ -248,6 +272,10 @@ export function createApp({
         res.status(422).json({ error: err.message, code: "age_attestation_required" });
         return;
       }
+      if (err instanceof ContactInfoError) {
+        res.status(422).json({ error: err.message, code: "contact_info", kind: err.kind });
+        return;
+      }
       next(err);
     }
   });
@@ -279,6 +307,33 @@ export function createApp({
     }
   });
 
+  /** One ranked candidate as the apps receive it (shared by /matches and the Nearby/Vibes previews). */
+  const present = (me: MatchProfile, candidates: MatchProfile[]) => {
+    const byId = new Map(candidates.map((c) => [c.id, c]));
+    return rankMatches(me, candidates).map((m) => {
+      const c = byId.get(m.id)!;
+      return {
+        ...m,
+        displayName: c.displayName ?? "",
+        age: c.age,
+        bio: c.bio ?? "",
+        interests: c.interests,
+        lookingFor: c.lookingFor,
+        photoPath: c.photoPath ?? null,
+        verified: c.verified ?? false,
+        // Supabase returns these precomputed; the in-memory test store does not.
+        online: c.online ?? isOnline(c.lastSeenAt),
+        distanceKm: c.distanceKm !== undefined ? c.distanceKm : displayDistanceKm(me, c),
+        joinedAt: c.joinedAt ?? null,
+        details: c.details ?? {},
+        photos: c.photos ?? [],
+      };
+    });
+  };
+
+  /** No free preview limit: a verified subscriber, or an admin-assigned tester (demo QA). */
+  const unlimited = (me: MatchProfile, subscriber: boolean) => subscriber || me.tester === true;
+
   api.get("/matches", async (req, res, next) => {
     try {
       const store = storeFor(req);
@@ -287,28 +342,76 @@ export function createApp({
         res.status(404).json({ error: "Create your profile first" });
         return;
       }
-      const candidates = await store.listCandidates(req.user!.id);
-      const byId = new Map(candidates.map((c) => [c.id, c]));
-      const matches = rankMatches(me, candidates).map((m) => {
-        const c = byId.get(m.id)!;
-        return {
-          ...m,
-          displayName: c.displayName ?? "",
-          age: c.age,
-          bio: c.bio ?? "",
-          interests: c.interests,
-          lookingFor: c.lookingFor,
-          photoPath: c.photoPath ?? null,
-          verified: c.verified ?? false,
-          // Supabase returns these precomputed; the in-memory test store does not.
-          online: c.online ?? isOnline(c.lastSeenAt),
-          distanceKm: c.distanceKm !== undefined ? c.distanceKm : displayDistanceKm(me, c),
-          joinedAt: c.joinedAt ?? null,
-          details: c.details ?? {},
-          photos: c.photos ?? [],
-        };
+      const [candidates, subscriber] = await Promise.all([
+        store.listCandidates(req.user!.id),
+        store.isSubscriber ? store.isSubscriber(req.user!.id) : Promise.resolve(false),
+      ]);
+      // Home / Discover: free members get the best 6 per load (liking or passing them brings the next ones);
+      // people beyond that are never sent. Subscribers and admin-assigned testers get everyone. Both come from the
+      // database (my_subscription_entitlement, get_my_profile), never from the request.
+      const { visible, locked } = capFor(present(me, candidates), unlimited(me, subscriber));
+      res.json({ matches: visible, subscriber, locked, summary: summarize(me, candidates) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Nearby and Vibes (Round 5.1): the server groups and caps; free members get at most 6 people per ring or Vibe,
+  // subscribers get everyone. Entitlement comes from the database for this caller, never from the request.
+  const preview = async (req: Request) => {
+    const store = storeFor(req);
+    const me = await store.getProfile(req.user!.id);
+    if (!me) return null;
+    const [candidates, subscriber] = await Promise.all([
+      store.listCandidates(req.user!.id),
+      store.isSubscriber ? store.isSubscriber(req.user!.id) : Promise.resolve(false),
+    ]);
+    const people = present(me, candidates).map((p) => ({
+      ...p,
+      city: typeof p.details.city === "string" ? p.details.city : null,
+    }));
+    return { me, people, subscriber, unlimited: unlimited(me, subscriber) };
+  };
+  const strip = <T extends { city: string | null }>(list: T[]) => list.map(({ city: _city, ...p }) => p);
+
+  api.get("/people/nearby", async (req, res, next) => {
+    try {
+      const ring = String(req.query.ring ?? "10");
+      if (!(ring in RINGS)) {
+        res.status(400).json({ error: "ring must be 2, 5, 10 or all" });
+        return;
+      }
+      const data = await preview(req);
+      if (!data) {
+        res.status(404).json({ error: "Create your profile first" });
+        return;
+      }
+      const { visible, locked } = capFor(nearbyFor(data.people, ring as Ring), data.unlimited);
+      res.json({
+        ring,
+        subscriber: data.subscriber,
+        people: strip(visible),
+        locked,
+        withDistance: data.people.filter((p) => p.distanceKm !== null).length,
+        feedCount: data.people.length,
       });
-      res.json({ matches, summary: summarize(me, candidates) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  api.get("/people/vibes", async (req, res, next) => {
+    try {
+      const data = await preview(req);
+      if (!data) {
+        res.status(404).json({ error: "Create your profile first" });
+        return;
+      }
+      const vibes = vibesFor(data.people, { city: data.me.city ?? null }).map((v) => {
+        const { visible, locked } = capFor(v.people, data.unlimited);
+        return { key: v.key, people: strip(visible), locked };
+      });
+      res.json({ subscriber: data.subscriber, feedCount: data.people.length, vibes });
     } catch (err) {
       next(err);
     }

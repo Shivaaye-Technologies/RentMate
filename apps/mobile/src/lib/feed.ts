@@ -1,8 +1,9 @@
-/** The Discover feed (GET /api/v1/matches), shared by Home, Vibes and Map. */
+/** The Discover feed (GET /api/v1/matches) for Home and Map, and the server-limited Nearby and Vibes previews. */
 import { API_ROUTES } from "./api";
 import { authedApiRequest, supabaseSessionAuth } from "./authedApi";
 import { dbFailure, record } from "./diagnostics";
-import { personFromApi, rememberPeople, type Person } from "./people";
+import { rememberPeople, type Person } from "./people";
+import { parseFeed, parseNearby, parseVibes, type NearbyResult } from "./preview";
 import { apiBaseUrl, supabase } from "./supabase";
 
 /**
@@ -10,18 +11,50 @@ import { apiBaseUrl, supabase } from "./supabase";
  * An empty array means the server really found no eligible profiles.
  */
 export async function loadFeed(): Promise<Person[]> {
+  return (await loadFeedPage()).people;
+}
+
+/**
+ * The same feed plus how many more people the server held back. Free members get 6 per load (liking or passing them
+ * brings the next ones); `locked` is 0 for subscribers and for servers older than Round 5.3.
+ */
+export async function loadFeedPage(): Promise<{ people: Person[]; locked: number }> {
   if (!supabase || !apiBaseUrl) throw new Error("App configuration is missing.");
-  const body = await authedApiRequest<{ matches?: unknown }>(supabaseSessionAuth(supabase.auth), {
+  const body = await authedApiRequest<unknown>(supabaseSessionAuth(supabase.auth), {
     base: apiBaseUrl,
     method: "GET",
     path: API_ROUTES.matches,
   });
-  const people = (Array.isArray(body?.matches) ? body.matches : []).map((m) =>
-    personFromApi(m as Record<string, unknown>),
-  );
-  record("feed", "loaded", { count: people.length });
+  const { people, locked } = parseFeed(body);
+  record("feed", "loaded", { count: people.length, locked });
   rememberPeople(people);
-  return people;
+  return { people, locked };
+}
+
+/** Nearby for one ring, already limited by the server for free members. */
+export async function loadNearby(ring: string): Promise<NearbyResult> {
+  if (!supabase || !apiBaseUrl) throw new Error("App configuration is missing.");
+  const body = await authedApiRequest<unknown>(supabaseSessionAuth(supabase.auth), {
+    base: apiBaseUrl,
+    method: "GET",
+    path: API_ROUTES.peopleNearby(ring),
+  });
+  const result = parseNearby(body);
+  rememberPeople(result.people);
+  return result;
+}
+
+/** Vibes, grouped and limited by the server. */
+export async function loadVibes(me: { interests: string[]; city: string | null }) {
+  if (!supabase || !apiBaseUrl) throw new Error("App configuration is missing.");
+  const body = await authedApiRequest<unknown>(supabaseSessionAuth(supabase.auth), {
+    base: apiBaseUrl,
+    method: "GET",
+    path: API_ROUTES.peopleVibes,
+  });
+  const result = parseVibes(body, me);
+  rememberPeople(result.vibes.flatMap((v) => v.people));
+  return result;
 }
 
 /** Like, special like or pass. Database rules (blocks, the daily special-like limit, 18+) still apply. */

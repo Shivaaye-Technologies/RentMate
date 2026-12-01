@@ -16,6 +16,33 @@ const migrations = readdirSync(join(root, "supabase/migrations")).sort();
 /** Newest first. Each step undoes `migrations` with `rollback`; `suites` test those migrations once re-applied. */
 const STEPS = [
   {
+    migrations: ["20261128140000_profiles_read_scope.sql"],
+    rollback: "docs/rollback/20261128_profiles_read_scope.rollback.sql",
+    // demo_isolation.sql needs the demo seed, which this harness does not load; it runs in test:db instead, and
+    // profiles_read_scope.sql checks demo isolation for this policy (non-testers denied, testers allowed).
+    suites: ["rls_flow.sql", "profiles_read_scope.sql", "schema_security_audit.sql"],
+  },
+  {
+    migrations: ["20261128130000_free_discovery_cap.sql"],
+    rollback: "docs/rollback/20261128_free_discovery_cap.rollback.sql",
+    suites: ["discover_activity.sql", "free_discovery_cap.sql", "schema_security_audit.sql"],
+  },
+  {
+    migrations: ["20261128120000_contact_guard_v2.sql"],
+    rollback: "docs/rollback/20261128_contact_guard_v2.rollback.sql",
+    suites: [
+      "contact_info_guard.sql",
+      "contact_guard_v2.sql",
+      "marketplace.sql",
+      "schema_security_audit.sql",
+    ],
+  },
+  {
+    migrations: ["20261128110000_no_show_respects_meetup_evidence.sql"],
+    rollback: "docs/rollback/20261128_no_show_respects_meetup_evidence.rollback.sql",
+    suites: ["booking_otp_release.sql", "booking_no_show_evidence.sql", "schema_security_audit.sql"],
+  },
+  {
     migrations: ["20261128100000_booking_otp_release.sql"],
     rollback: "docs/rollback/20261128_booking_otp_release.rollback.sql",
     suites: ["booking_checkin_and_settlement.sql", "booking_otp_release.sql", "schema_security_audit.sql"],

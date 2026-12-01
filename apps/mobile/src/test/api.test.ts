@@ -102,6 +102,8 @@ describe("apiRequest", () => {
     expect(Object.values(API_ROUTES).map((r) => (typeof r === "function" ? r("id") : r))).toEqual([
       "/api/v1/profile",
       "/api/v1/matches",
+      "/api/v1/people/nearby?ring=id", // apps/api/src/app.ts api.get("/people/nearby")
+      "/api/v1/people/vibes", // apps/api/src/app.ts api.get("/people/vibes")
       "/api/v1/account",
       "/api/v1/calls/id/join",
       "/api/v1/calls/id/end",

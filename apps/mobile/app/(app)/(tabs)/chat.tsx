@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import {
   ActivityIndicator,
-  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,7 +11,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { CONTACT_BLOCKED_MESSAGE, findContactInfo } from "../../../src/lib/shared";
+import { contactErrorMessage, contactProblem } from "../../../src/lib/shared";
+import { useHardwareBack } from "../../../src/lib/back";
 import { Avatar, Panel, SquareButton, TopBar } from "../../../src/components/kit";
 import { supabase } from "../../../src/lib/supabase";
 import { signedPhotoUrl } from "../../../src/lib/photos";
@@ -55,17 +55,17 @@ export default function Chat() {
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null);
   const [answeringCall, setAnsweringCall] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  // Android back inside a conversation returns to the conversation list instead of leaving Chat.
-  useEffect(() => {
-    if (!active) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+  // Android back inside a conversation returns to the conversation list instead of leaving Chat; only while the
+  // Chat tab is focused, so Back on another tab never closes this conversation.
+  useHardwareBack(
+    useCallback(() => {
+      if (!active) return false;
       setActive(null);
       setMessages([]);
       setMenuOpen(false);
       return true;
-    });
-    return () => sub.remove();
-  }, [active]);
+    }, [active]),
+  );
   const [companionOf, setCompanionOf] = useState<string | null>(null);
   // Call prices come from the server's metering_rates; the caller pays from their token wallet.
   const [rates, setRates] = useState<{ voice: number; video: number; on: boolean } | null>(null);
@@ -290,8 +290,9 @@ export default function Chat() {
       return;
     }
     // The database refuses contact details too; this explains it before anything is sent.
-    if (findContactInfo(body)) {
-      setError(CONTACT_BLOCKED_MESSAGE);
+    const problem = contactProblem(body);
+    if (problem) {
+      setError(problem);
       return;
     }
     setSending(true);
@@ -305,7 +306,7 @@ export default function Chat() {
         .insert({ match_id: active.matchId, sender_id: me, body })
         .select("id,match_id,sender_id,body,created_at")
         .single();
-      if (insertError) throw new Error(insertError.message);
+      if (insertError) throw new Error(contactErrorMessage(insertError) ?? insertError.message);
       setMessages((old) => (old.some((x) => x.id === data.id) ? old : [...old, data as Message]));
       setDraft("");
       void load();

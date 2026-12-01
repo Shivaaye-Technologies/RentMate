@@ -9,6 +9,8 @@ export interface MatchProfile {
   lng?: number | null;
   lastSeenAt?: string;
   joinedAt?: string;
+  /** Your own city (from get_my_profile); other people's city is in details. */
+  city?: string | null;
   verified?: boolean;
   /** Precomputed by the database for other people (coarse bucket). */
   distanceKm?: number | null;
@@ -18,6 +20,8 @@ export interface MatchProfile {
   details?: Record<string, unknown> | null;
   /** Extra photo paths, passed through unchanged. */
   photos?: string[];
+  /** Your own profile only (get_my_profile): an admin-assigned tester. Never set for other people. */
+  tester?: boolean;
   age: number;
   interests: string[];
   lookingFor: "relationship" | "friendship" | "casual";

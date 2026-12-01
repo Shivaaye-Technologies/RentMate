@@ -73,6 +73,13 @@ const EnvSchema = z.object({
    * expire their bookings.
    */
   BOOKING_JOBS_DB_SECRET: z.string().min(32).optional(),
+  /**
+   * Lets the API read the member's full discovery list (public.discover_candidates_for_api) so it can show free
+   * members 6 people per view (Home, each Nearby ring, each Vibe). Must match
+   * private.set_integration_secret('discovery', ...). Without it the API uses public.discover_profiles, which the
+   * database caps at 6 people per call for free members: still safe, but Nearby and Vibes see fewer people.
+   */
+  DISCOVERY_DB_SECRET: z.string().min(32).optional(),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;
@@ -86,6 +93,7 @@ export const SECRET_KEYS = [
   "BILLING_DB_SECRET",
   "GOOGLE_PLAY_RTDN_TOKEN",
   "BOOKING_JOBS_DB_SECRET",
+  "DISCOVERY_DB_SECRET",
 ] as const;
 
 /**

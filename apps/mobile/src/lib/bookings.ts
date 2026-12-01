@@ -18,7 +18,7 @@ export type Booking = {
   checked_in_at?: string | null;
 };
 
-export type BookingAction = "accept" | "reject" | "cancel" | "complete" | "dispute";
+export type BookingAction = "accept" | "reject" | "cancel" | "confirm_meetup" | "complete" | "dispute";
 
 const OPEN: BookingStatus[] = ["requested", "pending"];
 
@@ -28,8 +28,16 @@ export function roleIn(b: Booking, me: string): "member" | "companion" | null {
   return null;
 }
 
-/** Actions the server would accept now, for this person. */
-export function allowedActions(b: Booking, me: string, now = new Date()): BookingAction[] {
+/**
+ * Actions the server would accept now, for this person. `tokens`: the booking holds tokens, so the member can confirm
+ * the meetup from the start time (public.booking_confirm_meetup); that confirmation stops the no-show refund.
+ */
+export function allowedActions(
+  b: Booking,
+  me: string,
+  now = new Date(),
+  opts: { tokens?: boolean; confirmedByMe?: boolean } = {},
+): BookingAction[] {
   const role = roleIn(b, me);
   if (!role) return [];
   const started = new Date(b.starts_at) <= now;
@@ -37,6 +45,16 @@ export function allowedActions(b: Booking, me: string, now = new Date()): Bookin
   const out: BookingAction[] = [];
   if (role === "companion" && OPEN.includes(b.status) && !started) out.push("accept", "reject");
   if (OPEN.includes(b.status) || (b.status === "accepted" && !started)) out.push("cancel");
+  if (
+    role === "member" &&
+    opts.tokens &&
+    !opts.confirmedByMe &&
+    b.status === "accepted" &&
+    started &&
+    !ended &&
+    !b.checked_in_at
+  )
+    out.push("confirm_meetup");
   if (b.status === "accepted" && ended) out.push("complete");
   if (b.status === "accepted" && started) out.push("dispute");
   return out;

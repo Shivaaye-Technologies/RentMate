@@ -294,5 +294,81 @@ else
   bad "reversal race: refunds=$refunds reversals=$revs before=$before after=$after second=$(tr '\n' ' ' </tmp/race_x.$$)"
 fi
 
-rm -f /tmp/race_[a-x].$$
+# 12-14. No-show job against an OTP check-in and a member confirmation, at the same moment (20261128110000).
+"${PSQL[@]}" -d "$DB" -c "select private.ledger_post('$M4', 400, 'sandbox_grant', 'sandbox', null, 'sandbox-noshow-grant')" >/dev/null
+N1=$(as_user "$M4" "$(TREQ '13 days' noshow-race-0001)" 0 | grep -o 'id=.*' | sed 's/id=//')
+N2=$(as_user "$M4" "$(TREQ '14 days' noshow-race-0002)" 0 | grep -o 'id=.*' | sed 's/id=//')
+N3=$(as_user "$M4" "$(TREQ '15 days' noshow-race-0003)" 0 | grep -o 'id=.*' | sed 's/id=//')
+N4=$(as_user "$M4" "$(TREQ '16 days' noshow-race-0004)" 0 | grep -o 'id=.*' | sed 's/id=//')
+for b in "$N1" "$N2" "$N3" "$N4"; do as_user "$CM" "select public.booking_respond('$b', 'accept', null);" 0 >/dev/null; done
+noshow() { # $1 seconds to hold
+  "${PSQL[@]}" -d "$DB" 2>&1 <<SQL
+begin;
+set local role anon;
+select 'out=' || public.booking_jobs_no_show('$JOBS_SECRET', 100);
+select pg_sleep($1);
+commit;
+SQL
+}
+# 12. Correct OTP first: the check-in window closes 6 s from now, the OTP transaction starts inside it and holds the
+#     row; the job starts after the window has closed (so the booking looks eligible) and must skip it.
+"${PSQL[@]}" -d "$DB" -c "update public.bookings set starts_at = now() - interval '60 minutes' + interval '6 seconds', ends_at = now() + interval '6 seconds' where id = '$N3'" >/dev/null
+CODE=$(as_user "$M4" "select 'code=' || public.booking_checkin_code('$N3');" 0 | grep -o 'code=.*' | sed 's/code=//')
+as_user "$CM" "select 'otp=' || public.booking_check_in('$N3', '$CODE');" 9 >/tmp/race_y.$$ &
+sleep 7
+noshow 0 >/tmp/race_z.$$ || true
+wait
+st=$("${PSQL[@]}" -d "$DB" -c "select b.status || '/' || h.status from public.bookings b join public.booking_token_holds h on h.booking_id = b.id where b.id = '$N3'")
+earn=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.creator_booking_earnings where booking_id = '$N3'")
+refunds=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.token_ledger where idempotency_key = 'booking_refund:$N3'")
+if [ "$st" = "completed/settled" ] && [ "$earn" = "1" ] && [ "$refunds" = "0" ] && grep -q "otp=t" /tmp/race_y.$$ && grep -q "out=0" /tmp/race_z.$$; then
+  ok "OTP check-in and no-show job at once (OTP first): settled once, never refunded"
+else
+  bad "OTP vs no-show: $st earnings=$earn refunds=$refunds otp=$(tr '\n' ' ' </tmp/race_y.$$) job=$(tr '\n' ' ' </tmp/race_z.$$)"
+fi
+
+# 13. No-show job first: it refunds N1 and holds the row; the companion's OTP waits, then is refused.
+"${PSQL[@]}" -d "$DB" -c "update public.bookings set starts_at = now() - interval '200 minutes', ends_at = now() - interval '140 minutes' where id = '$N1'" >/dev/null
+noshow 3 >/tmp/race_y.$$ &
+sleep 1
+as_user "$CM" "select public.booking_check_in('$N1', '123456');" 0 >/tmp/race_z.$$ || true
+wait
+st=$("${PSQL[@]}" -d "$DB" -c "select b.status || '/' || h.status from public.bookings b join public.booking_token_holds h on h.booking_id = b.id where b.id = '$N1'")
+earn=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.creator_booking_earnings where booking_id = '$N1'")
+refunds=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.token_ledger where idempotency_key = 'booking_refund:$N1'")
+if [ "$st" = "cancelled/released" ] && [ "$earn" = "0" ] && [ "$refunds" = "1" ] && grep -q "out=1" /tmp/race_y.$$ && grep -q "check-in code can only be entered" /tmp/race_z.$$; then
+  ok "no-show job and OTP at once (job first): refunded once, the OTP is refused, nothing settles"
+else
+  bad "no-show vs OTP: $st earnings=$earn refunds=$refunds job=$(tr '\n' ' ' </tmp/race_y.$$) otp=$(tr '\n' ' ' </tmp/race_z.$$)"
+fi
+
+# 14. Member confirms "we met" while the job runs. Confirmation first: the job skips the row and never refunds it.
+#     Job first: the refund wins and the late confirmation is refused.
+"${PSQL[@]}" -d "$DB" -c "update public.bookings set starts_at = now() - interval '130 minutes', ends_at = now() - interval '70 minutes' where id = '$N2'" >/dev/null
+as_user "$M4" "select public.booking_confirm_meetup('$N2');" 3 >/tmp/race_y.$$ &
+sleep 1
+noshow 0 >/tmp/race_z.$$ || true
+wait
+again=$(noshow 0 | grep -o 'out=.*')
+st=$("${PSQL[@]}" -d "$DB" -c "select b.status || '/' || h.status from public.bookings b join public.booking_token_holds h on h.booking_id = b.id where b.id = '$N2'")
+refunds=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.token_ledger where idempotency_key = 'booking_refund:$N2'")
+if [ "$st" = "accepted/held" ] && [ "$refunds" = "0" ] && grep -q "out=0" /tmp/race_z.$$ && [ "$again" = "out=0" ]; then
+  ok "member confirmation and no-show job at once (confirmation first): never refunded"
+else
+  bad "confirm vs no-show: $st refunds=$refunds job=$(tr '\n' ' ' </tmp/race_z.$$) again=$again"
+fi
+"${PSQL[@]}" -d "$DB" -c "update public.bookings set starts_at = now() - interval '300 minutes', ends_at = now() - interval '240 minutes' where id = '$N4'" >/dev/null
+noshow 3 >/tmp/race_y.$$ &
+sleep 1
+as_user "$M4" "select public.booking_confirm_meetup('$N4');" 0 >/tmp/race_z.$$ || true
+wait
+st=$("${PSQL[@]}" -d "$DB" -c "select b.status || '/' || h.status from public.bookings b join public.booking_token_holds h on h.booking_id = b.id where b.id = '$N4'")
+refunds=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.token_ledger where idempotency_key = 'booking_refund:$N4'")
+if [ "$st" = "cancelled/released" ] && [ "$refunds" = "1" ] && grep -q "out=1" /tmp/race_y.$$ && grep -q "Only an accepted booking" /tmp/race_z.$$; then
+  ok "no-show job and member confirmation at once (job first): refunded once, the late confirmation is refused"
+else
+  bad "no-show vs confirm: $st refunds=$refunds job=$(tr '\n' ' ' </tmp/race_y.$$) confirm=$(tr '\n' ' ' </tmp/race_z.$$)"
+fi
+
+rm -f /tmp/race_[a-z].$$
 exit $fail

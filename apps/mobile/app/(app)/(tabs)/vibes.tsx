@@ -1,24 +1,17 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  BackHandler,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { useCallback, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BackBar, TopBar } from "../../../src/components/kit";
 import { PeopleGrid } from "../../../src/components/PeopleGrid";
-import { loadFeed } from "../../../src/lib/feed";
-import { buildVibes, vibesEmptyReason, type Vibe, type VibeTone } from "../../../src/lib/people";
+import { loadVibes } from "../../../src/lib/feed";
+import { vibesEmptyReason, type Vibe, type VibeTone } from "../../../src/lib/people";
+import { vibeTotal } from "../../../src/lib/preview";
 import { supabase } from "../../../src/lib/supabase";
 import { useSession } from "../../../src/session";
 import { Body, Button, Notice, usePalette } from "../../../src/ui";
 import { loadMyProfile } from "../../../src/lib/me";
-import { previewFor, useIsSubscriber } from "../../../src/lib/plan";
+import { useHardwareBack } from "../../../src/lib/back";
 import { UnlockMore } from "../../../src/components/UnlockMore";
 
 const TONES: Record<VibeTone, { bg: string; card: string; title: string }> = {
@@ -33,7 +26,6 @@ const TONES: Record<VibeTone, { bg: string; card: string; title: string }> = {
 /** Vibes: themed groups of people built from real shared interests, your city and distance. */
 export default function Vibes() {
   const c = usePalette();
-  const subscriber = useIsSubscriber();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const { session } = useSession();
@@ -50,15 +42,15 @@ export default function Vibes() {
       const me = session?.user?.id;
       // Your own interests and city come from get_my_profile (city is a private column). A failure is shown as an
       // error, not as "add your hobbies".
-      const [people, row] = await Promise.all([
-        loadFeed(),
+      const row =
         me && supabase
-          ? loadMyProfile<{ interests?: string[] | null; city?: string | null }>(supabase)
-          : Promise.resolve(null),
-      ]);
+          ? await loadMyProfile<{ interests?: string[] | null; city?: string | null }>(supabase)
+          : null;
       const mine = { interests: row?.interests ?? [], city: row?.city ?? null };
-      setEmptyReason(vibesEmptyReason(people.length, mine));
-      setVibes(buildVibes(people, mine));
+      // Grouped and limited by the server: free members get at most 6 people per Vibe.
+      const { vibes: next, feedCount } = await loadVibes(mine);
+      setEmptyReason(vibesEmptyReason(feedCount, mine));
+      setVibes(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load Vibes.");
       setVibes((v) => v ?? []);
@@ -71,18 +63,17 @@ export default function Vibes() {
     }, [load, vibes]),
   );
 
-  useEffect(() => {
-    if (!open) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+  // Only while this tab is focused: an open Vibe must not swallow Back for another tab (Round 5.1).
+  useHardwareBack(
+    useCallback(() => {
+      if (!open) return false;
       setOpen(null);
       return true;
-    });
-    return () => sub.remove();
-  }, [open]);
+    }, [open]),
+  );
 
   if (open) {
     const tone = TONES[open.tone];
-    const preview = previewFor(open.people, subscriber);
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }} edges={["top", "left", "right"]}>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
@@ -90,8 +81,8 @@ export default function Vibes() {
           <View style={{ backgroundColor: tone.card, borderRadius: 20, padding: 14 }}>
             <Text style={{ color: "#141210", fontWeight: "700" }}>♡ {open.why}</Text>
           </View>
-          <PeopleGrid people={preview.visible} />
-          <UnlockMore locked={preview.locked} />
+          <PeopleGrid people={open.people} />
+          <UnlockMore locked={open.locked ?? 0} />
         </ScrollView>
       </SafeAreaView>
     );
@@ -182,7 +173,7 @@ export default function Vibes() {
                       {v.title}
                     </Text>
                     <Text style={{ color: "#3A3530" }}>
-                      {v.people.length} {v.people.length === 1 ? "person" : "people"}
+                      {vibeTotal(v)} {vibeTotal(v) === 1 ? "person" : "people"}
                     </Text>
                     <Pressable
                       accessibilityRole="button"

@@ -58,3 +58,16 @@ export function areaFor(lat: number | null, lng: number | null): { city: string;
         return { city: c.city, area: a.name };
   return null;
 }
+
+/**
+ * Your saved area, from get_my_profile. Resolves null only when the profile really has no location (hidden), and
+ * throws when it could not be loaded, so a network or server error is never shown as "your location is hidden".
+ */
+export async function loadMyArea(
+  load: () => Promise<{ lat: number | null; lng: number | null } | null>,
+): Promise<{ city: string; area: string } | null> {
+  const row = await load();
+  if (!row) throw new Error("We couldn't load your profile. Check your connection and try again.");
+  if (row.lat == null || row.lng == null) return null;
+  return areaFor(row.lat, row.lng) ?? { city: "", area: "Approximate location" };
+}

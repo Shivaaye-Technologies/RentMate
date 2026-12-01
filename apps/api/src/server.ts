@@ -28,7 +28,7 @@ const memory = new MemoryProfileStore();
 
 const storeFor = (req: Request): ProfileStore =>
   supabaseReady && req.accessToken
-    ? new SupabaseProfileStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, req.accessToken)
+    ? new SupabaseProfileStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, req.accessToken, config.DISCOVERY_DB_SECRET)
     : memory;
 
 // SOULMATE LIVE: provider credentials come only from server environment variables.

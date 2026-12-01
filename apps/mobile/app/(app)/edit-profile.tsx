@@ -32,6 +32,7 @@ import { apiBaseUrl, supabase } from "../../src/lib/supabase";
 import { useSession } from "../../src/session";
 import { Body, Button, Notice, Screen, usePalette } from "../../src/ui";
 import { loadMyProfile } from "../../src/lib/me";
+import { basicsContactProblem, detailsContactProblem, saveErrorMessage } from "../../src/lib/contactCheck";
 
 type Editor =
   | { kind: "gender" | "education" | "children" | "smoking" | "exercise" }
@@ -115,6 +116,8 @@ export default function EditProfile() {
   ) {
     if (!row || !session?.access_token) return;
     const next = { ...row, ...patch };
+    const contact = basicsContactProblem(next);
+    if (contact) return setError(contact);
     setBusy(true);
     setError(null);
     try {
@@ -155,6 +158,8 @@ export default function EditProfile() {
     if (!supabase || !me) return;
     const checked = validateDetails(next);
     if (!checked.ok) return setError(Object.values(checked.errors)[0] ?? "Check the details.");
+    const contact = detailsContactProblem(checked.row);
+    if (contact) return setError(contact);
     setBusy(true);
     setError(null);
     const r = checked.row;
@@ -177,7 +182,10 @@ export default function EditProfile() {
     setBusy(false);
     if (e)
       return setError(
-        e.code === "23514" ? e.message : "Could not save. Check your connection and try again.",
+        saveErrorMessage(
+          e,
+          e.code === "23514" ? e.message : "Could not save. Check your connection and try again.",
+        ),
       );
     setDetails(r);
     setMessage("Saved.");

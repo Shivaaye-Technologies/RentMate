@@ -14,7 +14,7 @@ import { bookingErrorMessage } from "../../../../src/lib/bookings";
 import { supabase } from "../../../../src/lib/supabase";
 import { Button, Notice, usePalette } from "../../../../src/ui";
 import { dbFailure } from "../../../../src/lib/diagnostics";
-import { CONTACT_BLOCKED_MESSAGE, findContactInfo } from "../../../../src/lib/shared";
+import { contactErrorMessage, contactProblem } from "../../../../src/lib/shared";
 
 type Msg = {
   id: string;
@@ -77,8 +77,9 @@ export default function BookingChat() {
   async function send() {
     const body = text.trim();
     if (!supabase || !id || !body || busy) return;
-    if (findContactInfo(body)) {
-      setError(CONTACT_BLOCKED_MESSAGE);
+    const problem = contactProblem(body);
+    if (problem) {
+      setError(problem);
       return;
     }
     setBusy(true);
@@ -89,7 +90,7 @@ export default function BookingChat() {
       .select("id, sender_id, kind, body, created_at")
       .single();
     setBusy(false);
-    if (e) return setError(bookingErrorMessage(e));
+    if (e) return setError(contactErrorMessage(e) ?? bookingErrorMessage(e));
     setText("");
     setMsgs((m) => (m && !m.some((x) => x.id === (data as Msg).id) ? [...m, data as Msg] : m));
   }

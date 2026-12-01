@@ -2,7 +2,8 @@ import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Text, View, useWindowDimensions } from "react-native";
 import { ActionBar, ActivePill, FactRow, Panel, PhotoCard, TopBar } from "../../../src/components/kit";
-import { loadFeed, react, takeFeedStale } from "../../../src/lib/feed";
+import { UnlockMore } from "../../../src/components/UnlockMore";
+import { loadFeedPage, react, takeFeedStale } from "../../../src/lib/feed";
 import { activityText, distanceText, type Person } from "../../../src/lib/people";
 import { signedPhotoUrl } from "../../../src/lib/photos";
 import { supabase } from "../../../src/lib/supabase";
@@ -15,6 +16,9 @@ export default function Discover() {
   const { height } = useWindowDimensions();
   const photoHeight = Math.round(Math.min(620, Math.max(360, height * 0.62)));
   const [people, setPeople] = useState<Person[] | null>(null);
+  const [locked, setLocked] = useState(0);
+  // The last load failed: never show that as "you've seen everyone" or as a stale locked count.
+  const [failed, setFailed] = useState(false);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -24,10 +28,15 @@ export default function Discover() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      setPeople(await loadFeed());
+      const page = await loadFeedPage();
+      setPeople(page.people);
+      setLocked(page.locked);
+      setFailed(false);
       setIndex(0);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load profiles.");
+      setFailed(true);
+      setLocked(0);
       setPeople((p) => p ?? []);
     }
   }, []);
@@ -105,13 +114,27 @@ export default function Discover() {
           <ActivityIndicator accessibilityLabel="Finding people" color={c.text} size="large" />
         </View>
       ) : null}
-      {people !== null && !person ? (
+      {people !== null && !person && failed ? (
+        <Panel style={{ alignItems: "center", paddingVertical: 36 }}>
+          <Text style={{ color: c.text, fontSize: 22, fontWeight: "800", textAlign: "center" }}>
+            Couldn't load people
+          </Text>
+          <Body muted>Check your connection and try again.</Body>
+          <Button label="Try again" onPress={() => void load()} />
+        </Panel>
+      ) : null}
+      {people !== null && !person && !failed ? (
         <Panel style={{ alignItems: "center", paddingVertical: 36 }}>
           <Text style={{ fontSize: 44 }}>🌙</Text>
           <Text style={{ color: c.text, fontSize: 22, fontWeight: "800", textAlign: "center" }}>
-            You've seen everyone for now
+            {locked > 0 ? "That's your free picks for now" : "You've seen everyone for now"}
           </Text>
-          <Body muted>New people join every day. Widen your preferences or check back later.</Body>
+          <Body muted>
+            {locked > 0
+              ? "Refresh for the next people, or subscribe to see everyone at once."
+              : "New people join every day. Widen your preferences or check back later."}
+          </Body>
+          <UnlockMore locked={locked} />
           <Button label="Refresh" onPress={() => void load()} />
           <Button label="Preferences" kind="plain" onPress={() => router.push("/preferences" as Href)} />
         </Panel>

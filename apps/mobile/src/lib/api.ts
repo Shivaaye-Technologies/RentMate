@@ -70,6 +70,8 @@ export async function apiRequest<T>(req: ApiRequest): Promise<T | null> {
 export const API_ROUTES = {
   profile: "/api/v1/profile", // PUT
   matches: "/api/v1/matches", // GET
+  peopleNearby: (ring: string) => `/api/v1/people/nearby?ring=${encodeURIComponent(ring)}` as const, // GET
+  peopleVibes: "/api/v1/people/vibes", // GET
   account: "/api/v1/account", // DELETE (wrapped by the shared deleteAccountViaServer)
   callJoin: (id: string) => `/api/v1/calls/${encodeURIComponent(id)}/join` as const, // POST
   callEnd: (id: string) => `/api/v1/calls/${encodeURIComponent(id)}/end` as const, // POST

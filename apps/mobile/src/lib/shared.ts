@@ -66,4 +66,12 @@ export {
   type StrengthItem,
 } from "../../../web/src/profile";
 export { INTEREST_CATEGORIES, interestKey, STANDARD_INTERESTS } from "../../../web/src/interests";
-export { CONTACT_BLOCKED_MESSAGE, findContactInfo, type ContactKind } from "../../../web/src/contactGuard";
+export {
+  CONTACT_BLOCKED_MESSAGE,
+  CONTACT_MESSAGES,
+  contactErrorMessage,
+  contactProblem,
+  contactProblemIn,
+  findContactInfo,
+  type ContactKind,
+} from "../../../web/src/contactGuard";
