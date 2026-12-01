@@ -31,7 +31,7 @@ const STEPS = [
   {
     migrations: ["20261128090000_contact_info_guard.sql", "20261129180000_contact_guard_v2.sql"],
     rollback: "docs/rollback/20261128_contact_info_guard.rollback.sql",
-    suites: ["rls_flow.sql", "marketplace.sql", "contact_info_guard.sql"],
+    suites: ["rls_flow.sql", "marketplace.sql", "contact_info_guard.sql", "contact_guard_v2.sql"],
   },
   {
     // Standalone: rehearsed on its own and kept applied while older steps are rehearsed. Without these grants the

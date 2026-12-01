@@ -52,6 +52,7 @@ for (const test of [
   "admin_role_tiers.sql",
   "booking_expiry_job.sql",
   "contact_info_guard.sql",
+  "contact_guard_v2.sql",
   "booking_otp_release.sql",
   "booking_meeting_place.sql",
   "booking_checkin_and_settlement.sql",
