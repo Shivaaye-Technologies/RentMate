@@ -100,10 +100,12 @@ create policy "push devices owner update"
 
 -- The group role is cluster-wide. Drop it only when no login role has been made a member of it; otherwise leave it
 -- (it no longer holds any privilege here) and say so, so a provisioned worker login is never broken silently.
-revoke usage on schema private from rentmate_push_worker;
+-- Every statement that names the role runs only after checking it exists: if the role is already gone, an unguarded
+-- REVOKE would fail with "role does not exist" and abort the rest of this rollback.
 do $$
 begin
   if exists (select 1 from pg_catalog.pg_roles where rolname = 'rentmate_push_worker') then
+    revoke usage on schema private from rentmate_push_worker;
     if exists (
       select 1 from pg_catalog.pg_auth_members m
       join pg_catalog.pg_roles r on r.oid = m.roleid
