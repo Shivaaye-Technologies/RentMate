@@ -16,6 +16,11 @@ const migrations = readdirSync(join(root, "supabase/migrations")).sort();
 /** Newest first. Each step undoes `migrations` with `rollback`; `suites` test those migrations once re-applied. */
 const STEPS = [
   {
+    migrations: ["20261201140000_push_transactional_outbox.sql"],
+    rollback: "docs/rollback/20261201_push_transactional_outbox.rollback.sql",
+    suites: ["push_device_account_switch.sql", "schema_security_audit.sql"],
+  },
+  {
     // Its rollback is a security downgrade (direct INSERT/UPDATE again); rehearsed here, never applied without review.
     migrations: ["20261201130000_push_device_generation.sql"],
     rollback: "docs/rollback/20261201_push_device_generation.rollback.sql",
