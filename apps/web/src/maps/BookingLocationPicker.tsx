@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { findContactInfo } from "../contactGuard";
+import { looksLikeAddress } from "../market/marketText";
 import { NearbyPlacesMap } from "./NearbyPlacesMap";
 import type { Place } from "./mapsApi";
 
@@ -54,6 +55,8 @@ export function BookingLocationPicker({
     if (n.length < 2 || a.length < 2) return setError("Enter the place name and its area.");
     if (findContactInfo(`${n} ${a}`, false))
       return setError("Place details cannot include contact details or links.");
+    if (looksLikeAddress(`${n} ${a}`))
+      return setError("Meeting places must be public places, never a home address.");
     setError(null);
     onChange({ kind: "custom", name: n, address: a });
   }

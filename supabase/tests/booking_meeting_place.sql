@@ -1,4 +1,4 @@
--- Booking meeting places (migration 20261201100000). Always rolls back. Every result must start with "ok".
+-- Booking meeting places (migrations 20261201100000 and 20261201110000). Always rolls back. Every result must start with "ok".
 do $$
 declare
   adm uuid := gen_random_uuid();
@@ -160,17 +160,30 @@ begin
   exception when raise_exception then r := r || 'ok the place is fixed once the booking starts; ';
   end;
 
-  -- ===== Coordinates purged 30 days after the booking =====
+  -- ===== Coordinates purged 30 days after Google returned them (not after the booking) =====
   reset role;
   update public.bookings set meeting_place_kind = 'google_place', meeting_place_id = 'ChIJplace1',
-    meeting_lat = 28.55, meeting_lng = 77.19, starts_at = now() - interval '40 days',
-    ends_at = now() - interval '40 days' + interval '1 hour' where id = b1;
+    meeting_lat = 28.55, meeting_lng = 77.19, meeting_coords_cached_at = now() - interval '31 days',
+    starts_at = now() + interval '20 days', ends_at = now() + interval '20 days 1 hour' where id = b1;
+  update public.booking_place_proposals set created_at = now() - interval '31 days' where booking_id = b1;
+  select count(*) into n from public.booking_place_proposals where booking_id = b1 and lat is not null;
+  r := r || case when n >= 1 then 'ok fixture has cached proposal coordinates; ' else 'FAIL fixture; ' end;
   set local role anon;
   n := public.booking_jobs_purge_place_coordinates(jobs);
   reset role;
   select (meeting_lat is null) || '|' || meeting_place_id into t from public.bookings where id = b1;
-  r := r || case when n = 1 and t = 'true|ChIJplace1' then 'ok coordinates cleared after 30 days, place ID kept; '
+  r := r || case when n >= 2 and t = 'true|ChIJplace1'
+    then 'ok coordinates cleared 30 days after caching even for a future booking, place ID kept; '
     else 'FAIL purge ' || n || ' ' || coalesce(t, 'null') || '; ' end;
+  select count(*) into n from public.booking_place_proposals where booking_id = b1 and lat is not null;
+  r := r || case when n = 0 then 'ok proposal coordinates cleared too; ' else 'FAIL proposals keep ' || n || '; ' end;
+  update public.bookings set meeting_lat = 28.55, meeting_lng = 77.19, meeting_coords_cached_at = now() - interval '29 days'
+    where id = b1;
+  set local role anon;
+  n := public.booking_jobs_purge_place_coordinates(jobs);
+  reset role;
+  select count(*) into n from public.bookings where id = b1 and meeting_lat is not null;
+  r := r || case when n = 1 then 'ok coordinates younger than 30 days are kept; ' else 'FAIL purged too early; ' end;
 
   raise exception 'ROLLED BACK. RESULTS: %', r;
 end $$;

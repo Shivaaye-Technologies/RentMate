@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { GoogleAttribution, safeExternalUrl } from "./GoogleAttribution";
 import { OpenInGoogleMaps } from "./OpenInGoogleMaps";
 import {
   categoryLabel,
@@ -60,8 +61,8 @@ export function PlaceDetails({
               {place.photo.attributions.map((a, i) => (
                 <span key={i}>
                   {i ? ", " : ""}
-                  {a.uri ? (
-                    <a href={a.uri} target="_blank" rel="noopener noreferrer">
+                  {safeExternalUrl(a.uri) ? (
+                    <a href={safeExternalUrl(a.uri)!} target="_blank" rel="noopener noreferrer">
                       {a.name}
                     </a>
                   ) : (
@@ -108,7 +109,7 @@ export function PlaceDetails({
         ) : null}
         <OpenInGoogleMaps place={{ placeId: p.id, name: p.name, address: p.address, location: p.location }} />
       </div>
-      <p className="maps-attribution small muted">Place information from Google Maps</p>
+      <GoogleAttribution prefix="Place information from" />
     </article>
   );
 }

@@ -4371,3 +4371,14 @@ li.unread {
     text-align: center;
   }
 }
+.gmp-attribution-row {
+  margin: 4px 0 0;
+}
+/* Google Maps text attribution: unmodified wording, Roboto, neutral grey, at least 12px. */
+.gmp-attribution {
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  color: #5e5e5e;
+  letter-spacing: 0;
+}

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../supabase", () => ({ supabase: {} }));
 
-import { canChangePlace, placeStatusLabel } from "./BookingMeetingMap";
+import { canChangePlace, canShowLive, placeStatusLabel } from "./BookingMeetingMap";
+import { safeExternalUrl } from "./GoogleAttribution";
 import { choiceLabel, choicePayload } from "./BookingLocationPicker";
 import { browserMapsKey, loadGoogleMaps } from "./googleLoader";
 import {
@@ -158,5 +159,23 @@ describe("Maps JavaScript loader", () => {
     expect(browserMapsKey({ VITE_GOOGLE_MAPS_BROWSER_KEY: "  " } as ImportMetaEnv)).toBeNull();
     expect(browserMapsKey({ VITE_GOOGLE_MAPS_BROWSER_KEY: "abc" } as ImportMetaEnv)).toBe("abc");
     await expect(loadGoogleMaps(null)).resolves.toBeNull();
+  });
+});
+
+describe("review fixes", () => {
+  it("opens only https links from Google content", () => {
+    expect(safeExternalUrl("https://maps.google.com/maps/contrib/123")).toBe(
+      "https://maps.google.com/maps/contrib/123",
+    );
+    expect(safeExternalUrl("javascript:alert(1)")).toBeNull();
+    expect(safeExternalUrl("http://example.com")).toBeNull();
+    expect(safeExternalUrl("not a url")).toBeNull();
+    expect(safeExternalUrl(null)).toBeNull();
+  });
+  it("re-reads a Google place only for open, unfinished bookings", () => {
+    const now = Date.parse("2026-12-10T10:00:00Z");
+    expect(canShowLive({ status: "accepted", ends_at: "2026-12-10T12:00:00Z" }, now)).toBe(true);
+    expect(canShowLive({ status: "completed", ends_at: "2026-12-10T12:00:00Z" }, now)).toBe(false);
+    expect(canShowLive({ status: "accepted", ends_at: "2026-12-10T09:00:00Z" }, now)).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
--- Rollback for 20261201100000_booking_meeting_place.sql. NOT a migration. Run by hand only after review.
+-- Rollback for 20261201100000_booking_meeting_place.sql and 20261201110000_meeting_place_coordinate_retention.sql. NOT a migration. Run by hand only after review.
 -- Removes Google meeting places from bookings (the free-text meeting_point stays). Assumes no 'booking_place'
 -- notifications, 'place_purge' job runs or 'places' secret exist yet (true before launch); otherwise the constraints
 -- below will refuse until those rows are archived.
@@ -24,6 +24,7 @@ alter table public.notifications add constraint notifications_kind_check check (
 
 alter table public.bookings
   drop constraint bookings_meeting_place_shape,
+  drop column meeting_coords_cached_at,
   drop column meeting_place_confirmed_at,
   drop column meeting_place_set_at,
   drop column meeting_place_type,

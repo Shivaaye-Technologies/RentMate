@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { GoogleAttribution } from "./GoogleAttribution";
 import { LocationPermissionManager, useConsentedLocation } from "./LocationPermissionManager";
 import { MapCanvas } from "./MapCanvas";
 import { PlaceDetails } from "./PlaceDetails";
@@ -180,7 +181,7 @@ export function NearbyPlacesMap({
               ))}
             </ul>
           ) : null}
-          {shown.length ? <p className="maps-attribution small muted">Results from Google Maps</p> : null}
+          {shown.length ? <GoogleAttribution prefix="Results from" /> : null}
         </>
       ) : null}
     </section>

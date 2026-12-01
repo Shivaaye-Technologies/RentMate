@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Booking } from "../market/marketData";
 import { supabase } from "../supabase";
 import { BookingLocationPicker, choicePayload, type PlaceChoice } from "./BookingLocationPicker";
+import { GoogleAttribution } from "./GoogleAttribution";
 import { LocationPermissionManager, useConsentedLocation } from "./LocationPermissionManager";
 import { MapCanvas } from "./MapCanvas";
 import { mapsApi, type LatLng } from "./mapsApi";
@@ -29,6 +30,11 @@ const CHANGEABLE = new Set(["requested", "pending", "accepted"]);
 /** Whether a booking's place can still change: only before it starts, and only while it is open. */
 export function canChangePlace(b: Pick<Booking, "status" | "starts_at">, now = Date.now()): boolean {
   return CHANGEABLE.has(b.status) && Date.parse(b.starts_at) > now;
+}
+
+/** Upcoming or current bookings re-read a Google place to draw it; finished ones do not spend map calls. */
+export function canShowLive(b: Pick<Booking, "status" | "ends_at">, now = Date.now()): boolean {
+  return CHANGEABLE.has(b.status) && Date.parse(b.ends_at) > now;
 }
 
 /** "Confirmed meeting place" once the companion accepted; "Proposed" before that. */
@@ -101,7 +107,7 @@ export function BookingMeetingMap({
   const pins = useMemo(
     () => (point ? [{ id: b.id, position: point, title: b.meeting_place_name ?? "Meeting place" }] : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [b.id, b.meeting_lat, b.meeting_lng, b.meeting_place_name],
+    [b.id, point?.lat, point?.lng, b.meeting_place_name],
   );
   const pending = proposals.find((p) => p.status === "pending") ?? null;
   const changeable = canChangePlace(b);
@@ -160,6 +166,9 @@ export function BookingMeetingMap({
         </p>
       )}
       {pins.length ? <MapCanvas pins={pins} height={220} label={`Map of ${b.meeting_place_name}`} /> : null}
+      {b.meeting_place_kind === "google_place" && !pins.length ? (
+        <GoogleAttribution prefix="Place from" />
+      ) : null}
 
       {pending ? (
         <div className="notice">

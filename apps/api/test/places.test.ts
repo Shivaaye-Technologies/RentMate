@@ -271,4 +271,39 @@ describe("booking meeting place", () => {
       .send({ kind: "custom", name: "Park", address: "Delhi" });
     expect(res.status).toBe(400);
   });
+  it("refuses typed home addresses", async () => {
+    const store = new FakeStore();
+    for (const body of [
+      { kind: "custom", name: "My place", address: "Flat 302, Saket, New Delhi" },
+      { kind: "custom", name: "Home", address: "Sector 21, 110075" },
+      { kind: "custom", name: "House #12", address: "Indiranagar" },
+    ]) {
+      const res = await request(app(null, store))
+        .post(`/api/v1/bookings/${BOOKING}/place`)
+        .set(auth)
+        .send(body);
+      expect(res.status).toBe(400);
+    }
+    expect(store.calls).toHaveLength(0);
+  });
+});
+
+describe("map cost limits", () => {
+  it("limits each member, not each IP address", async () => {
+    const g = fakeGoogle(() => ({ json: { places: [] } }));
+    const a = createApp({
+      config,
+      verifyToken: async (t) => (t === "a" ? { id: "member-a" } : t === "b" ? { id: "member-b" } : null),
+      storeFor: () => new MemoryProfileStore(),
+      places: { maps: new GoogleMapsClient(KEY, g.f), storeFor: () => null },
+    });
+    const send = (t: string) =>
+      request(a)
+        .post("/api/v1/places/search")
+        .set({ Authorization: `Bearer ${t}` })
+        .send({ query: "cafe" });
+    for (let i = 0; i < 40; i++) expect((await send("a")).status).toBe(200);
+    expect((await send("a")).status).toBe(429);
+    expect((await send("b")).status).toBe(200);
+  });
 });

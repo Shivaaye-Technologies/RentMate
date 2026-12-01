@@ -62,6 +62,37 @@ const PlaceInput = z.discriminatedUnion("kind", [
 ]);
 const BookingId = z.string().uuid();
 
+/** Same rule as the web form (apps/web/src/market/marketText.ts looksLikeAddress): typed places must not be homes. */
+export function looksLikeHomeAddress(text: string): boolean {
+  return /(\b(flat|house|h\.? ?no|plot|apt|apartment|room no|floor|pin ?code|pincode)\b|\b\d{6}\b|#\s*\d)/i.test(
+    text,
+  );
+}
+
+/**
+ * Per-member limits (not per IP, so members behind one mobile carrier NAT do not share a bucket). Google bills every
+ * call: a minute burst limit plus a daily cap per member. In-memory per instance; set per-API daily quotas in Google
+ * Cloud as the hard ceiling.
+ */
+const memberKey = (req: Request) => req.user?.id ?? req.ip ?? "anonymous";
+const perMinute = (limit: number) =>
+  rateLimit({
+    windowMs: 60_000,
+    limit,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    keyGenerator: memberKey,
+  });
+const perDay = (limit: number) =>
+  rateLimit({
+    windowMs: 24 * 60 * 60_000,
+    limit,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: memberKey,
+    message: { error: "Daily map limit reached. Try again tomorrow." },
+  });
+
 function fail(res: Response, err: unknown) {
   if (err instanceof MapsError || err instanceof PlaceStoreError) {
     res.status(err.status).json({ error: err.message });
@@ -73,8 +104,9 @@ function fail(res: Response, err: unknown) {
 /** Places (New) and Routes, proxied so the Google key never reaches a browser. Authenticated callers only. */
 export function placesRouter(deps: PlacesDeps) {
   const router = express.Router();
-  // Every call is billed by Google: keep members to a sensible pace.
-  router.use(rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: "draft-7", legacyHeaders: false }));
+  // Every call is billed by Google: keep each member to a sensible pace and a daily ceiling.
+  router.use(perMinute(40));
+  router.use(perDay(600));
 
   router.get("/config", (_req, res) => {
     res.json({ enabled: deps.maps !== null, categories: Object.keys(CATEGORY_TYPES) });
@@ -174,7 +206,8 @@ export function isArea(types: readonly string[]): boolean {
  */
 export function bookingPlaceRouter(deps: PlacesDeps) {
   const router = express.Router();
-  router.use(rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false }));
+  router.use(perMinute(20));
+  router.use(perDay(100));
   router.post("/:id/place", async (req, res) => {
     const id = BookingId.safeParse(req.params.id);
     const p = PlaceInput.safeParse(req.body);
@@ -183,6 +216,11 @@ export function bookingPlaceRouter(deps: PlacesDeps) {
     if (!store) return res.status(503).json({ error: "Meeting places are not configured yet." });
     try {
       if (p.data.kind === "custom") {
+        if (looksLikeHomeAddress(`${p.data.name} ${p.data.address}`)) {
+          return res
+            .status(400)
+            .json({ error: "Meeting places must be public places, never a home address." });
+        }
         const proposal = await store.propose({
           bookingId: id.data,
           kind: "custom",

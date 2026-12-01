@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { GoogleAttribution } from "./GoogleAttribution";
 import { mapsApi, type LatLng, type Place } from "./mapsApi";
 
 export type LocationState =
@@ -126,6 +127,7 @@ export function LocationPermissionManager({
               <p className="muted">No matching area. Try a neighbourhood and city name.</p>
             )
           ) : null}
+          {results?.length ? <GoogleAttribution prefix="Areas from" /> : null}
         </>
       )}
     </div>
