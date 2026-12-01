@@ -130,6 +130,7 @@ export interface ServiceDraft {
   description: string;
   pricing: "hourly" | "session";
   price: string;
+  priceTokens: string;
   minMinutes: string;
   maxMinutes: string;
 }
@@ -142,7 +143,15 @@ export function validateService(d: ServiceDraft): Partial<Record<keyof ServiceDr
   if (t.length < 3 || t.length > 80) e.title = "Use 3 to 80 characters.";
   if (d.description.length > 800) e.description = "Keep it under 800 characters.";
   const p = Number(d.price);
-  if (!Number.isInteger(p) || p < 100 || p > 100000) e.price = "Enter a whole amount from ₹100 to ₹1,00,000.";
+  if (!Number.isInteger(p) || p < 100 || p > 100000) {
+    e.price = "Enter a whole amount from ₹100 to ₹1,00,000.";
+  }
+  if (
+    d.priceTokens.trim() &&
+    (!Number.isInteger(Number(d.priceTokens)) || Number(d.priceTokens) < 1 || Number(d.priceTokens) > 100000)
+  ) {
+    e.priceTokens = "Enter 1 to 100,000 TKN, or leave blank for a non-token service.";
+  }
   const min = Number(d.minMinutes);
   const max = Number(d.maxMinutes);
   if (!Number.isInteger(min) || min < 30 || min > 480) e.minMinutes = "30 to 480 minutes.";
