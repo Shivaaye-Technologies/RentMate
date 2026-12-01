@@ -67,6 +67,9 @@ const COPY: Record<PushEventKind, { category: PushCategory; body: string; path: 
   },
 };
 
+/** Every supported event kind, from COPY's own keys (also checked against the outbox migration by a test). */
+export const PUSH_EVENT_KINDS: readonly PushEventKind[] = Object.freeze(Object.keys(COPY) as PushEventKind[]);
+
 const EVENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**

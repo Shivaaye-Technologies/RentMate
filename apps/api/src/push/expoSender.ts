@@ -6,7 +6,10 @@ const MAX_BATCH_SIZE = 100;
 const MAX_RECEIPT_BATCH_SIZE = 1000;
 const DEFAULT_TIMEOUT_MS = 10_000;
 
-const SAFE_COPY: Record<PushCategory, { bodies: readonly string[]; path: string }> = {
+/** Exported read-only so a test can check it stays identical to the copy buildSafePushPayload produces. */
+export const SAFE_COPY: Readonly<
+  Record<PushCategory, { readonly bodies: readonly string[]; readonly path: string }>
+> = {
   likes: { bodies: ["You have a new update."], path: "/#likes" },
   matches: { bodies: ["You have a new match."], path: "/#matches" },
   messages: { bodies: ["You have a new message."], path: "/#chats" },
