@@ -16,6 +16,12 @@ const migrations = readdirSync(join(root, "supabase/migrations")).sort();
 /** Newest first. Each step undoes `migrations` with `rollback`; `suites` test those migrations once re-applied. */
 const STEPS = [
   {
+    // Its rollback is a security downgrade (direct INSERT/UPDATE again); rehearsed here, never applied without review.
+    migrations: ["20261201130000_push_device_generation.sql"],
+    rollback: "docs/rollback/20261201_push_device_generation.rollback.sql",
+    suites: ["push_device_account_switch.sql", "schema_security_audit.sql"],
+  },
+  {
     // Standalone: rehearsed on its own and kept applied while older steps are rehearsed. Without these grants the
     // app's tables are unreadable on current Supabase defaults, so no earlier state can pass the suites without them.
     standalone: true,
