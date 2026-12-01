@@ -17,6 +17,8 @@ export interface BookingJobs {
   expire(limit: number): Promise<number>;
   settle(limit: number): Promise<SettleResult>;
   noShow(limit: number): Promise<number>;
+  /** Clears cached Google coordinates 30 days after a booking ends (Google Maps Platform caching limit). */
+  purgePlaceCoordinates?(): Promise<number>;
 }
 
 export class SupabaseBookingJobs implements BookingJobs {
@@ -34,6 +36,14 @@ export class SupabaseBookingJobs implements BookingJobs {
     const { data, error } = await this.db.rpc("booking_jobs_expire", {
       p_secret: this.secret,
       p_limit: limit,
+    });
+    if (error) throw new Error(error.message);
+    return Number(data ?? 0);
+  }
+
+  async purgePlaceCoordinates() {
+    const { data, error } = await this.db.rpc("booking_jobs_purge_place_coordinates", {
+      p_secret: this.secret,
     });
     if (error) throw new Error(error.message);
     return Number(data ?? 0);
@@ -80,6 +90,14 @@ export function startBookingExpiry(
         if (n > 0) log(`[api] expired ${n} unanswered booking request(s)`);
       } catch (err) {
         log(`[api] booking expiry failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (jobs.purgePlaceCoordinates) {
+        try {
+          const n = await jobs.purgePlaceCoordinates();
+          if (n > 0) log(`[api] cleared cached map coordinates of ${n} old booking(s)`);
+        } catch (err) {
+          log(`[api] map coordinate purge failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
       try {
         const n = await jobs.noShow(200);

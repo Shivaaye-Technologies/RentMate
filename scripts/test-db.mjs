@@ -53,6 +53,7 @@ for (const test of [
   "booking_expiry_job.sql",
   "contact_info_guard.sql",
   "booking_otp_release.sql",
+  "booking_meeting_place.sql",
   "booking_checkin_and_settlement.sql",
   "live_room_for_restricted.sql",
   "booking_settlement_reversal.sql",

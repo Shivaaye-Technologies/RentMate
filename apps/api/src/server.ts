@@ -1,3 +1,5 @@
+import { GoogleMapsClient } from "./places/google.js";
+import { SupabaseBookingPlaceStore } from "./places/store.js";
 import type { Request } from "express";
 import { createApp, type ProfileStore } from "./app.js";
 import { supabaseVerifier } from "./auth.js";
@@ -84,6 +86,18 @@ const app = createApp({
     supabaseReady && req.accessToken
       ? new SupabasePushDeviceStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, req.accessToken)
       : null,
+  places: {
+    maps: config.GOOGLE_MAPS_SERVER_KEY ? new GoogleMapsClient(config.GOOGLE_MAPS_SERVER_KEY) : null,
+    storeFor: (req) =>
+      supabaseReady && req.accessToken && config.PLACES_DB_SECRET
+        ? new SupabaseBookingPlaceStore(
+            SUPABASE_URL!,
+            SUPABASE_ANON_KEY!,
+            req.accessToken,
+            config.PLACES_DB_SECRET,
+          )
+        : null,
+  },
   readinessCheck: async () => {
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return false;
     try {

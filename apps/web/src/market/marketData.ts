@@ -86,6 +86,13 @@ export interface Booking {
   token_commission?: number | null;
   token_confirmed_by_me?: boolean;
   token_confirmations?: number;
+  meeting_place_kind?: "google_place" | "custom" | null;
+  meeting_place_id?: string | null;
+  meeting_place_name?: string | null;
+  meeting_place_address?: string | null;
+  meeting_lat?: number | null;
+  meeting_lng?: number | null;
+  meeting_place_confirmed_at?: string | null;
 }
 
 export interface BookingTokenQuote {
@@ -344,7 +351,7 @@ export const marketApi = {
       (await supabase
         .from("bookings")
         .select(
-          "id, reference, member_id, companion_id, service_title, category, pricing, starts_at, ends_at, duration_minutes, timezone, price_inr, commission_pct, meeting_point, note, status, cancellation_policy, late_cancellation, payment_status, created_at, checked_in_at",
+          "id, reference, member_id, companion_id, service_title, category, pricing, starts_at, ends_at, duration_minutes, timezone, price_inr, commission_pct, meeting_point, note, status, cancellation_policy, late_cancellation, payment_status, created_at, checked_in_at, meeting_place_kind, meeting_place_id, meeting_place_name, meeting_place_address, meeting_lat, meeting_lng, meeting_place_confirmed_at",
         )
         .order("starts_at", { ascending: false })
         .limit(300)) as Result<Booking[]>,

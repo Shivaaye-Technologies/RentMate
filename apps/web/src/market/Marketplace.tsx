@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAction } from "../live/useAction";
 import { Photo } from "../components/Photo";
+import {
+  BookingLocationPicker,
+  choiceLabel,
+  choicePayload,
+  type PlaceChoice,
+} from "../maps/BookingLocationPicker";
+import { mapsApi } from "../maps/mapsApi";
 import { BookingsList } from "./BookingsList";
 import { MarketChat } from "./MarketChat";
 import {
@@ -697,7 +704,7 @@ export function BookingForm({
 }) {
   const [start, setStart] = useState("");
   const [minutes, setMinutes] = useState(service.min_minutes);
-  const [meeting, setMeeting] = useState("");
+  const [place, setPlace] = useState<PlaceChoice | null>(null);
   const [note, setNote] = useState("");
   const [agree, setAgree] = useState(false);
   const [key, setKey] = useState(newIdempotencyKey);
@@ -743,11 +750,16 @@ export function BookingForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const p = bookingProblem(start, minutes, meeting, {
-      minMinutes: service.min_minutes,
-      maxMinutes: service.max_minutes,
-      minNoticeHours: settings.min_notice_hours,
-    });
+    const p = bookingProblem(
+      start,
+      minutes,
+      !place ? "" : place.kind === "google_place" ? place.place.name : choiceLabel(place),
+      {
+        minMinutes: service.min_minutes,
+        maxMinutes: service.max_minutes,
+        minNoticeHours: settings.min_notice_hours,
+      },
+    );
     setProblem(p);
     if (p) return;
     const pricedInTokens = service.price_tokens != null;
@@ -768,16 +780,29 @@ export function BookingForm({
       return;
     }
     const ok = await run(
-      () => {
+      async () => {
         const args = {
           service: service.id,
           startsAt: new Date(start).toISOString(),
           minutes,
-          meetingPoint: meeting,
+          meetingPoint: place ? choiceLabel(place).slice(0, 120) : "",
           note,
           key,
         };
-        return pricedInTokens ? marketApi.requestTokenBooking(args) : marketApi.requestBooking(args);
+        const id = pricedInTokens
+          ? await marketApi.requestTokenBooking(args)
+          : await marketApi.requestBooking(args);
+        // Attach the map place. The server looks a Google place up itself; a failure leaves the typed text in place.
+        if (place && typeof id === "string") {
+          try {
+            await mapsApi.setBookingPlace(id, choicePayload(place));
+          } catch {
+            setProblem(
+              "Booking sent, but the map pin could not be saved. Open the booking to pin the place again.",
+            );
+          }
+        }
+        return id;
       },
       pricedInTokens
         ? "Booking requested and tokens held securely."
@@ -803,17 +828,14 @@ export function BookingForm({
           ))}
         </select>
       </label>
-      <label className="field">
+      <div className="field">
         <span>Public meeting place</span>
-        <input
-          value={meeting}
-          maxLength={120}
-          placeholder="e.g. Cafe Goodluck, FC Road"
-          onChange={(e) => setMeeting(e.target.value)}
-          required
-        />
-        <small className="muted">A cafe, restaurant or venue. Never a home or hotel room.</small>
-      </label>
+        <BookingLocationPicker value={place} onChange={setPlace} />
+        <small className="muted">
+          A cafe, restaurant, mall, park or public attraction. Never a home or hotel room. The companion sees
+          this place and map, and can suggest another one.
+        </small>
+      </div>
       <label className="field">
         <span>Note for the companion (optional)</span>
         <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />

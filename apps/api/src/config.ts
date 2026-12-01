@@ -73,6 +73,13 @@ const EnvSchema = z.object({
    * expire their bookings.
    */
   BOOKING_JOBS_DB_SECRET: z.string().min(32).optional(),
+  /**
+   * Google Maps Platform server key (Places API (New) and Routes API only; restrict it to those APIs). Never sent to
+   * browsers: the web app uses its own referrer-restricted Maps JavaScript key. Without it the place routes answer 503.
+   */
+  GOOGLE_MAPS_SERVER_KEY: z.string().min(30).regex(/^\S+$/, "must not contain whitespace").optional(),
+  /** Must match private.set_integration_secret('places', ...). Without it booking places cannot be saved. */
+  PLACES_DB_SECRET: z.string().min(32).optional(),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;
@@ -86,6 +93,8 @@ export const SECRET_KEYS = [
   "BILLING_DB_SECRET",
   "GOOGLE_PLAY_RTDN_TOKEN",
   "BOOKING_JOBS_DB_SECRET",
+  "GOOGLE_MAPS_SERVER_KEY",
+  "PLACES_DB_SECRET",
 ] as const;
 
 /**

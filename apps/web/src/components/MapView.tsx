@@ -1,5 +1,6 @@
 import type { Person } from "../api";
 import type { ProfileRow } from "../profile";
+import { NearbyPlacesMap } from "../maps/NearbyPlacesMap";
 import { Icon } from "./Icon";
 
 /**
@@ -88,6 +89,15 @@ export function MapView({
         <button className="btn" onClick={onOpenPrivacy}>
           <Icon name="lock" size={18} /> {hasLocation ? "Change or turn off location" : "Location settings"}
         </button>
+      </div>
+
+      <div className="panel">
+        <h3>Public places to meet</h3>
+        <p className="muted">
+          Cafes, restaurants, parks, malls and sights near you or any area you search. Nobody else sees what
+          you look up.
+        </p>
+        <NearbyPlacesMap />
       </div>
     </section>
   );

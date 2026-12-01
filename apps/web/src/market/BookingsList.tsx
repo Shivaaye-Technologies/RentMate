@@ -1,3 +1,4 @@
+import { BookingMeetingMap } from "../maps/BookingMeetingMap";
 import { useEffect, useState } from "react";
 import { useAction } from "../live/useAction";
 import { marketApi, type Booking, type Review } from "./marketData";
@@ -178,6 +179,15 @@ export function BookingCard({
       </details>
 
       <CheckInPanel b={b} me={me} reload={reload} />
+      {["requested", "pending", "accepted", "completed", "disputed"].includes(b.status) ? (
+        <details className="meeting-details">
+          <summary>
+            📍 {b.meeting_place_name ?? b.meeting_point}
+            {b.meeting_place_confirmed_at ? " · confirmed" : ""}
+          </summary>
+          <BookingMeetingMap booking={b} me={me} onChanged={() => void reload()} />
+        </details>
+      ) : null}
 
       {messages}
 

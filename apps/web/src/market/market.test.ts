@@ -43,6 +43,7 @@ describe("companion forms refuse contact details", () => {
       title: "Coffee chat",
       pricing: "hourly",
       priceInr: "900",
+      priceTokens: "",
       minMinutes: "60",
       maxMinutes: "120",
     };

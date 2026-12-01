@@ -4,6 +4,7 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { createRequire } from "node:module";
 import { requireAuth, type TokenVerifier } from "./auth.js";
+import { bookingPlaceRouter, placesRouter, type PlacesDeps } from "./places/routes.js";
 import type { AppConfig } from "./config.js";
 import { displayDistanceKm, isOnline, rankMatches, summarize, type MatchProfile } from "./matching.js";
 import { DeleteAccountInput, ProfileInput } from "./validation.js";
@@ -49,6 +50,33 @@ export const ROUTES = [
     path: "/api/v1/push/devices",
     auth: true,
     description: "Unregister this device from push delivery",
+  },
+  { method: "GET", path: "/api/v1/places/config", auth: true, description: "Whether maps are configured" },
+  {
+    method: "POST",
+    path: "/api/v1/places/nearby",
+    auth: true,
+    description: "Public meetup places near a point",
+  },
+  { method: "POST", path: "/api/v1/places/search", auth: true, description: "Search public places or areas" },
+  { method: "GET", path: "/api/v1/places/details/:id", auth: true, description: "One place from Google" },
+  {
+    method: "POST",
+    path: "/api/v1/places/photo",
+    auth: true,
+    description: "Short-lived photo URL for a place",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/places/route",
+    auth: true,
+    description: "Distance, duration and route line",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/bookings/:id/place",
+    auth: true,
+    description: "Propose a meeting place (verified with Google)",
   },
   {
     method: "GET",
@@ -164,6 +192,8 @@ export interface AppDeps {
   pushStoreFor?: (req: Request) => PushDeviceStore | null;
   /** Checks the external dependency required to serve authenticated requests. */
   readinessCheck?: () => Promise<boolean>;
+  /** Google Places and Routes plus booking meeting places (optional: without it those routes return 503). */
+  places?: PlacesDeps;
 }
 
 /** "abc123" for https://abc123.supabase.co; the bare host for a custom domain; null when unset. */
@@ -187,6 +217,7 @@ export function createApp({
   billing,
   pushStoreFor,
   readinessCheck,
+  places,
 }: AppDeps) {
   const app = express();
   app.disable("x-powered-by");
@@ -333,6 +364,9 @@ export function createApp({
 
   api.use("/billing", billingRouter(billing ?? null));
   api.use("/push", pushDevicesRouter(pushStoreFor ?? (() => null)));
+  const placesDeps = places ?? { maps: null, storeFor: () => null };
+  api.use("/places", placesRouter(placesDeps));
+  api.use("/bookings", bookingPlaceRouter(placesDeps));
 
   if (live) {
     api.use("/live", liveRouter(live));
