@@ -93,13 +93,19 @@ export async function disableWebPush(): Promise<void> {
     return;
   }
 
+  // Sign-out waits for this request, so a stalled network must not hold it for the browser's own (minutes-long)
+  // fetch timeout. The local subscription is already gone, so a row left behind is inert (see above).
   const response = await fetch(apiBaseUrl() + "/api/v1/push/devices", {
     method: "DELETE",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
     body: JSON.stringify({ platform: "web", subscription: serialized }),
+    signal: AbortSignal.timeout(DEVICE_REVOKE_TIMEOUT_MS),
   });
   if (!response.ok)
     throw new Error(
       "Browser notifications are disabled here, but RentMate could not remove the old device record.",
     );
 }
+
+/** Upper bound on how long sign-out waits for the server to forget this browser's push device. */
+export const DEVICE_REVOKE_TIMEOUT_MS = 5000;
