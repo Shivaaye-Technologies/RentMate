@@ -192,3 +192,17 @@ Do not mark any of these as passed until they have been run.
 8. The Premium rule (§3.1) after legal sign-off.
 9. Withdrawals (§3.2) only with explicit approval.
 10. Legal documents (§6) in parallel.
+
+## 9. Status addendum (2026-12-01, second session)
+
+- Done in the review tree: the `contact_guard_v2.sql` suite is registered; push-device revocation at sign-out is
+  bounded to 5 s, with tests; the recovered no-show migration is added as forward migration `20261201120000` with
+  its suite (29/29) and rollback.
+- Still blocked: Google name/address retention (decision pending); `test:db:concurrency` (needs CI or a host with System V shared memory);
+  the `cross-spawn` lockfile patch (applies cleanly and clears GHSA-ghv9-86vm-4v8m, but 7.1.2 was published
+  2026-11-29 without a provenance attestation, after 7.1.0 and 7.1.1 the same day; not applied, wait or review
+  upstream first); Android push client registration (not built anywhere); every
+  manual browser test in §7 (not performed).
+- The untracked local migrations listed in the reconciliation addendum are backed up outside the repository
+  (`~/storage/downloads/rentmate-android-untracked-20261201.tgz` and `…-uncommitted-20261201.diff`); they still
+  need their own branches before integrating.

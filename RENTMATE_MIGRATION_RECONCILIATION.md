@@ -68,7 +68,8 @@ try to re-run them all.
 
 ### 2d. Status of the other files
 
-All other 45 staging migrations match a repository file exactly (name and md5 checked for the newest seven).
+All other 45 staging migrations match a repository file exactly. (Originally checked for the newest seven only; all 45
+were re-checked byte-for-byte on 2026-12-01, see §5 and the corrected method in §4.)
 
 Not yet applied on staging:
 
@@ -83,9 +84,11 @@ Not yet applied on staging:
 ## 3. Reconciliation plan (staging only, after a backup)
 
 1. **Freeze.** No migrations on staging until steps 2–4 are merged.
-2. **Recover 2a into git.** Commit the recovered `20261128110000_no_show_respects_meetup_evidence.sql` under its
-   applied name. Do not change a byte; the md5 must stay `69bfdaa4…`. Then update `scripts/test-db.mjs`, the rollback
-   STEPS, and the `booking_otp_release.sql` expectations.
+2. **Recover 2a into git.** ~~Commit the recovered file under its applied name.~~ **Superseded (2026-12-01):** the
+   policy guard rejects a file that sorts before already-added migrations, so the recovered body was added as the
+   forward migration `20261201120000_no_show_respects_meetup_evidence_forward.sql` (§5). Do **not** also add a
+   `20261128110000` file. The suite, rollback STEPS and `test-db.mjs` are updated; `booking_otp_release.sql` passes
+   unchanged (23/23).
 3. **Pick one history scheme and record it.** Recommended: keep applying with MCP/`apply_migration` (rows keyed by
    name), and add `docs/STAGING_MIGRATION_LEDGER.md`, which maps each file name to its staging version and md5. For
    contact guard v2, record "applied as `20261128120000_contact_guard_v2`, same content as
@@ -115,4 +118,73 @@ Not yet applied on staging:
 - Staging (read-only):
   - `list_migrations` (47 rows);
   - `pg_proc` / `pg_trigger` / `pg_class` checks for demo, push and meeting-place objects;
-  - `md5(array_to_string(statements, E'\n'))` per row compared with `printf '%s' "$(cat file)" | md5sum`.
+  - `md5(array_to_string(statements, E'\n'))` per row compared with the file's md5.
+  - **Correction (2026-12-01):** compare against **both** `md5sum < file` (raw bytes) and
+    `printf '%s' "$(cat file)" | md5sum` (trailing newline stripped). The 28 rows applied on 2026-11-20/21 were
+    stored with the file's trailing newline and match only the raw form; the 17 rows applied on 2026-11-28 match only
+    the stripped form. Using the stripped form alone wrongly reports those 28 as different.
+
+## 5. Re-verification addendum (2026-12-01, second session; staging read-only, production not contacted)
+
+- **Staging (`wgoscvlghavqepaojeao`, RentMate-staging) history:** 47 rows, all keyed by apply time; the newest is
+  `20261128191534 20261128120000_contact_guard_v2`. There is no row after 2026-11-28. Statement md5s re-checked for
+  `contact_info_guard` (`fb9bc29a…`), `booking_otp_release` (`f46d8aba…`), `no_show_respects_meetup_evidence`
+  (`69bfdaa4…`) and `contact_guard_v2` (`8d77ff16…`). Each matches the repository file (contact guard v2 under its
+  new name `20261129180000`).
+- **Collision status on staging:** no `push_devices` table, no `register_push_device` function, demo functions and
+  both demo triggers present, no meeting-place columns. Neither `20261130100000` file has been applied. The other
+  Supabase projects in the account are paused (INACTIVE) and were not checked.
+- **The collision is inside the bundle head itself:** `f198192` contains both `20261130100000_disable_demo_mode` and
+  `20261130100000_push_device_registry`; only `rentmate-web-maps.patch` renames the latter. No origin branch has the
+  new name yet.
+- **The recovered migration is byte-identical** (md5 `69bfdaa4…`) in `~/RentMate-Android` (untracked),
+  `~/storage/downloads`, and the unversioned copies in `~/RentMate-verify-fixes` and `~/RentMate-verify-round5`. It
+  is not added under its own name. Its body is in the review tree as the forward migration
+  `20261201120000_no_show_respects_meetup_evidence_forward.sql` (see item 4 below).
+
+### The recovered migration: facts behind the decision
+
+1. **Policy guard.** Adding the file as `20261128110000` fails `npm run test:policy` ("added after
+   20261130120000_push_device_account_switch.sql but sorts before it"). The guard has no exception mechanism for this
+   rule.
+2. **Deployment does not read a ledger.** No script, workflow or `render.yaml` applies migrations or reads
+   `STAGING_MIGRATION_LEDGER.md` (which does not exist). The documented procedure (`docs/DEPLOYMENT_GUIDE.md`,
+   `docs/RENTMATE_DEPLOYMENT_RUNBOOK.md`) is the Supabase CLI push or the SQL editor. The CLI matches by version, and
+   staging's versions are apply times (§2c), so a ledger would be advisory only.
+3. **A byte-identical renamed copy cannot run twice.** The file uses `create function public.booking_confirm_meetup`
+   (not `or replace`). Simulated on throwaway PGlite with a staging-shaped schema: re-running it fails with
+   `function "booking_confirm_meetup" already exists with same argument types`; inside a transaction (as
+   `apply_migration` runs) nothing changes. It fails loudly and does not double-apply.
+4. **Chosen and created (2026-12-01): a guard-compliant forward migration, no guard change:** a _new_ forward
+   migration after `20261201110000` with the same body, changing only `create function` → `create or replace
+function`. Simulated: on the staging-shaped DB it applies cleanly, leaves both function definitions and grants
+   byte-identical, and is idempotent (applied twice without error). On a fresh DB it yields the same definitions and
+   grants as staging, and `booking_no_show_evidence.sql` passes 29/29 on both. Staging would keep its existing
+   `20261128110000` row with no file of that name in git, which must be recorded.
+
+   The real file `20261201120000_no_show_respects_meetup_evidence_forward.sql` is the recovered body (md5
+   `69bfdaa4…`) plus a provenance header, with exactly one change: `create function` → `create or replace function`
+   for `booking_confirm_meetup`. Re-simulated with the real file: no-op on a staging-shaped DB, idempotent, and a
+   fresh DB built from the repository ends with staging's definitions and grants; suite 29/29 on both. Its rollback
+   (`docs/rollback/20261201_no_show_respects_meetup_evidence_forward.rollback.sql`) also undoes the original
+   `20261128110000` application on staging, because both define the same two functions. Also note: the web client
+   already calls `booking_confirm_meetup` (`apps/web/src/market/marketData.ts`), which no committed migration created
+   before this file.
+
+### Open ambiguities
+
+- §2 counts "6 demo functions" on staging; a broader name search (`%demo%` in `public` and `private`) finds 8. The
+  exact list was not reconciled.
+- §2b attributes the contact guard rename to commit `aee8224` on `fix/irl-public-place-proposal`. That is true for
+  the **origin** branch; the local `~/RentMate-Android` copy of that branch diverged and still has the old name.
+- The paused Supabase projects in the account were not checked for RentMate migrations.
+
+### Other untracked or diverged migration work (at risk; not in any branch)
+
+- In `~/RentMate-Android`, branch `fix/irl-public-place-proposal` is **2 commits ahead and 13 behind** its origin
+  branch. It still has contact guard v2 under the old name `20261128120000`, and it holds 54 uncommitted changes,
+  including untracked `20261128130000_free_discovery_cap.sql` and `20261128140000_profiles_read_scope.sql` with
+  suites and rollbacks. Neither is in git or on staging, and both would fail the same ordering guard.
+- `20261129100000_booking_profile_access_window.sql` exists only in the unversioned `~/RentMate-verify-fixes`.
+- Push migrations `20261201130000_push_device_generation` and `20261201140000_push_transactional_outbox` exist only
+  in `~/RentMate-push-delivery` (6 uncommitted changes).

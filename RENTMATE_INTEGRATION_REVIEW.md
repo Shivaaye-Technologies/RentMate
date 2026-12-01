@@ -199,10 +199,62 @@ Do not run migrations on staging until RENTMATE_MIGRATION_RECONCILIATION.md §3 
 ## 6. Risks and open decisions
 
 1. Google content retention (name and address) is an open decision; see §2.
-2. A staging-only migration (`no_show_respects_meetup_evidence`) is not in git. The code's no-show behaviour differs
-   from staging until it is recovered.
+2. ~~A staging-only migration (`no_show_respects_meetup_evidence`) is not in git.~~ Resolved in the review tree by
+   the forward migration `20261201120000_no_show_respects_meetup_evidence_forward.sql`; see
+   RENTMATE_MIGRATION_RECONCILIATION.md §5.
 3. Staging history is keyed by apply time, so CLI tooling would see everything as unapplied.
 4. Android push client registration is not on GitHub.
 5. The dev dependency `cross-spawn` has a critical advisory.
 6. Business rules (companion Premium by gender, gifts, withdrawals) are specified but not built. See the
    remaining-work document. Nothing was removed.
+
+## 7. Verification addendum (2026-12-01, second session)
+
+Import done exactly as §5, into `~/RentMate-maps-review` (branch `web/maps-booking-location`, both patches applied to
+the index, nothing committed). `~/RentMate-Android` and every other worktree were not modified.
+
+- **Deliverables verified.** sha256 of the bundle (`7d2766a6…e5600782`) and `rentmate-web-maps.patch`
+  (`a99ec9a4…0297c21a`) match §0. `git bundle verify` ok. Both patches pass `git apply --check`.
+- **Merge commits recomputed** with `git merge-tree --write-tree` and diffed against each real commit: `6705502` and
+  `99b3798` are pure automatic merges (no manual edits); `f198192` has exactly one conflict, `apps/web/src/App.tsx`,
+  resolved as described in §1.3. `setDemoIds` no longer appears anywhere in `apps/web/src`.
+- **Android push registration** does not exist in any local tree, stash or commit (`expo-notifications`,
+  `getExpoPushTokenAsync`, `register_push_device`, `push/devices` searched in every `apps/mobile`). Nothing is at risk
+  of loss; it is unbuilt.
+- **Maps controls re-checked in code:** `requireAuth` is mounted (`app.ts:282`) before the `/places` and `/bookings`
+  routers (`app.ts:368-369`); limits key on `req.user.id`; the server key travels only in the `X-Goog-Api-Key`
+  header, never in a URL; photos return Google's keyless `photoUri` (https only); every Google call has an 8 s
+  timeout; the CSP widening in `render.yaml` adds only Google Maps JavaScript domains plus
+  `frame-src https://*.google.com`.
+- **Google terms re-read live (2026-12-01).** The Service Specific Terms page now shows _last modified November 24,
+  2026_ (§2 above cites 2026-10-15). The Places caching rule is now **§15 "Places API (Legacy and New)"**:
+  latitude/longitude up to 30 consecutive calendar days, then delete. Place IDs fall under **"Google ID Caching"**:
+  "Customer may cache the Google ID values … in accordance with its Documentation", for example `place_id` from the
+  Places and Routes APIs. The page has no caching allowance for names or addresses. The conclusion of §2 is
+  unchanged: the 30-day purge does not by itself make the integration compliant.
+- **Business rules.** No deleted line in the integration touches Premium, gender, withdrawals, OTP, tax, effective
+  dating or gifts. Gifts and the gender-based Premium rule exist only as specifications (`docs/`,
+  `RENTMATE_WEB_REMAINING_WORK.md` §3), not in code.
+
+### New findings and fixes in this session
+
+1. **The `contact_guard_v2.sql` suite was never run.** It exists in `supabase/tests/`, but no branch registers it in
+   `scripts/test-db.mjs` or in the rollback rehearsal. Registered in both: 12/12 ok, and the rollback rehearsal
+   passes.
+2. **Sign-out could hang on a stalled network.** `disableWebPush()` awaited `DELETE /api/v1/push/devices` with no
+   timeout, and `signOut()` waits for it. Added `signal: AbortSignal.timeout(5000)` (`DEVICE_REVOKE_TIMEOUT_MS`) and
+   `apps/web/src/notifyDisable.test.ts` (3 tests; the timeout test fails when the signal is removed).
+3. **Recovered meetup-evidence migration added as a forward migration**
+   (`20261201120000_no_show_respects_meetup_evidence_forward.sql`, with its suite and rollback); see
+   RENTMATE_MIGRATION_RECONCILIATION.md §5.
+
+### Automated results in this tree
+
+| Check                         | Result                                                                                                                                                                                                                                                            |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`               | exit 0 with every change in this tree. Policy 686 files ok, API 221/221, web 310/310, 38 DB suites 924/924 (incl. `booking_no_show_evidence` 29/29, `contact_guard_v2` 12/12), production build ok, 10 server secrets absent                                      |
+| `npm run test:rollback`       | exit 0. 26 schema-restore checks, incl. the forward migration's rollback (1248 objects compared); the only non-ok line is the expected `api_role_grants.sql` must-fail check                                                                                      |
+| `npm run test:db:concurrency` | **Not run.** PostgreSQL 16 installs in this PRoot environment but cannot start: it always needs a small System V shared-memory segment, which PRoot does not provide (`could not create shared memory segment`, also with `shared_memory_type=mmap`). Runs in CI. |
+| `npm audit --omit=dev`        | exit 0, 0 vulnerabilities                                                                                                                                                                                                                                         |
+| `npm audit`                   | 1 critical (dev-only `cross-spawn` 7.0.6). `rentmate-cross-spawn-lockfile.patch` (→ 7.1.2) passes `git apply --check`; **not applied**                                                                                                                            |
+| Manual browser tests          | **Not performed**                                                                                                                                                                                                                                                 |
