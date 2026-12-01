@@ -75,6 +75,14 @@ function isExpoToken(token: string): boolean {
   return token.length <= 512 && /^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9+/_=-]+\]$/.test(token);
 }
 
+/**
+ * Expo echoes the device push token in some error messages (for example DeviceNotRegistered). Redact it before the
+ * text leaves this module, and redact before truncating so a token cut at the limit cannot survive partially.
+ */
+function sanitizeExpoMessage(message: string): string {
+  return message.replace(/(ExponentPushToken|ExpoPushToken)\[[^\]\s"']*\]?/g, "[push token]").slice(0, 1000);
+}
+
 function validateTimeout(timeoutMs: number): void {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30_000) {
     throw new Error("Invalid Expo request timeout.");
@@ -150,12 +158,19 @@ async function requestJson(url: string, body: unknown, options: ExpoSenderOption
       headers.Authorization = `Bearer ${options.accessToken}`;
     }
 
-    const response = await (options.fetchImpl ?? fetch)(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    // Errors from the network layer or the JSON parser are replaced with fixed messages and no `cause`: their text can
+    // include request details or response content (tokens), and none of it is needed to decide what to do next.
+    let response: Response;
+    try {
+      response = await (options.fetchImpl ?? fetch)(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch {
+      throw new Error(controller.signal.aborted ? "Expo request timed out." : "Expo request failed.");
+    }
 
     if (!response.ok) {
       // A failed response can be ambiguous: Expo may have accepted the send.
@@ -163,7 +178,11 @@ async function requestJson(url: string, body: unknown, options: ExpoSenderOption
       throw new Error(`Expo request failed with HTTP ${response.status}.`);
     }
 
-    return await response.json();
+    try {
+      return await response.json();
+    } catch {
+      throw new Error(controller.signal.aborted ? "Expo request timed out." : "Invalid Expo JSON response.");
+    }
   } finally {
     clearTimeout(timer);
   }
@@ -186,7 +205,7 @@ function parseTicket(value: unknown): ExpoTicket {
       throw new Error("Invalid Expo ticket ID.");
     }
     if (typeof value.message === "string") {
-      ticket.message = value.message.slice(0, 1000);
+      ticket.message = sanitizeExpoMessage(value.message);
     }
     if (isRecord(value.details) && typeof value.details.error === "string") {
       ticket.details = { error: value.details.error.slice(0, 128) };
@@ -261,14 +280,20 @@ export async function getExpoPushReceipts(
     const receipt: ExpoReceipt = { status: value.status };
 
     if (typeof value.message === "string") {
-      receipt.message = value.message.slice(0, 1000);
+      receipt.message = sanitizeExpoMessage(value.message);
     }
 
     if (isRecord(value.details) && typeof value.details.error === "string") {
       receipt.details = { error: value.details.error.slice(0, 128) };
     }
 
-    receipts[id] = receipt;
+    // Define an own property: plain assignment to "__proto__" would replace the object's prototype instead.
+    Object.defineProperty(receipts, id, {
+      value: receipt,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
 
   return receipts;

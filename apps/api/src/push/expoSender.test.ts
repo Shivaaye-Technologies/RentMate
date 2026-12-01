@@ -314,3 +314,159 @@ describe("Expo sender payload integration", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Expo sender review hardening", () => {
+  const accessToken = "server-only-secret-access-token";
+  const fetchAs = (f: unknown) => f as typeof fetch;
+
+  it("keeps a __proto__ receipt ID as an own key without changing the result prototype", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      // JSON.parse creates an own "__proto__" property, as a real response body would.
+      json: vi.fn().mockResolvedValue(JSON.parse('{"data":{"__proto__":{"status":"ok"}}}')),
+    } as unknown as Response);
+
+    const result = await getExpoPushReceipts(["__proto__"], { enabled: true, fetchImpl: fetchAs(fetchImpl) });
+
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect(Object.prototype.hasOwnProperty.call(result, "__proto__")).toBe(true);
+    expect((result as Record<string, unknown>).status).toBeUndefined();
+  });
+
+  it("treats receipts missing from the response as not yet available, never as delivered", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ data: { "receipt-1": { status: "ok" } } }));
+
+    const result = await getExpoPushReceipts(["receipt-1", "receipt-2"], {
+      enabled: true,
+      fetchImpl: fetchAs(fetchImpl),
+    });
+
+    expect(result["receipt-1"]).toEqual({ status: "ok" });
+    expect(Object.prototype.hasOwnProperty.call(result, "receipt-2")).toBe(false);
+  });
+
+  it("does not return the device push token that Expo echoes in ticket and receipt messages", async () => {
+    const echoed = `"${token}" is not a registered push notification recipient`;
+    const sendFetch = vi.fn().mockResolvedValue(
+      jsonResponse({
+        data: [{ status: "error", message: echoed, details: { error: "DeviceNotRegistered" } }],
+      }),
+    );
+    const sent = await sendExpoPushBatch([{ token, payload }], {
+      enabled: true,
+      fetchImpl: fetchAs(sendFetch),
+    });
+    expect(JSON.stringify(sent)).not.toContain(token);
+    expect(sent.status === "sent" && sent.tickets[0]?.details?.error).toBe("DeviceNotRegistered");
+
+    const receiptFetch = vi.fn().mockResolvedValue(
+      jsonResponse({
+        data: {
+          "receipt-1": { status: "error", message: echoed, details: { error: "DeviceNotRegistered" } },
+        },
+      }),
+    );
+    const receipts = await getExpoPushReceipts(["receipt-1"], {
+      enabled: true,
+      fetchImpl: fetchAs(receiptFetch),
+    });
+    expect(JSON.stringify(receipts)).not.toContain(token);
+    expect(receipts["receipt-1"]?.details?.error).toBe("DeviceNotRegistered");
+  });
+
+  it("replaces network errors with a fixed message that cannot carry secrets", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValue(new Error(`connect failed (Bearer ${accessToken}) for ${token}`));
+
+    const failure = sendExpoPushBatch([{ token, payload }], {
+      enabled: true,
+      accessToken,
+      fetchImpl: fetchAs(fetchImpl),
+    });
+
+    await expect(failure).rejects.toThrow("Expo request failed.");
+    await failure.catch((e: Error) => {
+      expect(e.message).not.toContain(accessToken);
+      expect(e.message).not.toContain(token);
+      expect(e).not.toHaveProperty("cause");
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("replaces malformed JSON errors with a fixed message", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockRejectedValue(new SyntaxError(`Unexpected token in "${token}"`)),
+    } as unknown as Response);
+
+    const failure = getExpoPushReceipts(["receipt-1"], { enabled: true, fetchImpl: fetchAs(fetchImpl) });
+
+    await expect(failure).rejects.toThrow("Invalid Expo JSON response.");
+    await failure.catch((e: Error) => expect(e.message).not.toContain(token));
+  });
+
+  it("aborts the request on timeout, reports it without detail, and clears its timer", async () => {
+    vi.useFakeTimers();
+    try {
+      let seenSignal: AbortSignal | undefined;
+      const fetchImpl = vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            seenSignal = init?.signal ?? undefined;
+            seenSignal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          }),
+      );
+
+      const failure = sendExpoPushBatch([{ token, payload }], {
+        enabled: true,
+        timeoutMs: 1000,
+        fetchImpl: fetchAs(fetchImpl),
+      });
+      const assertion = expect(failure).rejects.toThrow("Expo request timed out.");
+      await vi.advanceTimersByTimeAsync(1000);
+      await assertion;
+
+      expect(seenSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears its timer after a successful request", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ data: [{ status: "ok", id: "receipt-1" }] }));
+      await sendExpoPushBatch([{ token, payload }], { enabled: true, fetchImpl: fetchAs(fetchImpl) });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([0, 999, 30_001, 1500.5])("rejects timeout %s ms before any request", async (timeoutMs) => {
+    const fetchImpl = vi.fn();
+    await expect(
+      sendExpoPushBatch([{ token, payload }], { enabled: true, timeoutMs, fetchImpl: fetchAs(fetchImpl) }),
+    ).rejects.toThrow("Invalid Expo request timeout.");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("never places the access token in the URL or request body", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ data: [{ status: "ok", id: "receipt-1" }] }));
+    await sendExpoPushBatch([{ token, payload }], {
+      enabled: true,
+      accessToken,
+      fetchImpl: fetchAs(fetchImpl),
+    });
+
+    const [url, request] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).not.toContain(accessToken);
+    expect(String(request.body)).not.toContain(accessToken);
+  });
+});

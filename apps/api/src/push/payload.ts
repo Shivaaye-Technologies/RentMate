@@ -67,14 +67,18 @@ const COPY: Record<PushEventKind, { category: PushCategory; body: string; path: 
   },
 };
 
+const EVENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
 /**
  * Builds a privacy-preserving notification. Never accepts caller-supplied
  * title/body/path, message text, coordinates, OTPs, or profile details.
  */
 export function buildSafePushPayload(event: PushEvent): SafePushPayload {
-  if (!event.id || !event.recipientId) throw new Error("Invalid push event.");
+  // The ID becomes the tag `rentmate:<id>`; keep it to the same charset and length the Expo sender accepts.
+  if (!event.id || !EVENT_ID.test(event.id) || !event.recipientId) throw new Error("Invalid push event.");
+  // Own keys only: an inherited name such as "toString" must not resolve to copy.
+  if (!Object.prototype.hasOwnProperty.call(COPY, event.kind)) throw new Error("Unsupported push event.");
   const copy = COPY[event.kind];
-  if (!copy) throw new Error("Unsupported push event.");
   return {
     title: "RentMate",
     body: copy.body,
@@ -117,5 +121,6 @@ export function shouldDeliverPush(
   category: PushCategory,
   preferences: Partial<Record<PushCategory, boolean>> | null | undefined,
 ): boolean {
-  return normalizePushPreferences(preferences)[category];
+  // Strict boolean: an unknown category yields false, never undefined.
+  return normalizePushPreferences(preferences)[category] === true;
 }
