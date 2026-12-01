@@ -58,8 +58,29 @@ describe("push category preferences", () => {
     expect(shouldDeliverPush("nearby", { nearby: true })).toBe(true);
   });
 
-  it("fails closed when any category preference is missing or disabled", () => {
-    expect(shouldDeliverPush("messages", {})).toBe(false);
+  it("defaults ordinary categories on when preferences are missing", () => {
+    for (const category of [
+      "likes",
+      "matches",
+      "messages",
+      "bookings",
+      "booking_reminders",
+      "calls",
+      "system",
+    ] as const) {
+      expect(shouldDeliverPush(category, undefined)).toBe(true);
+      expect(shouldDeliverPush(category, {})).toBe(true);
+    }
+  });
+
+  it("preserves explicit opt-outs and never defaults nearby on", () => {
+    expect(shouldDeliverPush("messages", { messages: false })).toBe(false);
+    expect(shouldDeliverPush("nearby", {})).toBe(false);
+    expect(shouldDeliverPush("nearby", { nearby: true })).toBe(true);
+  });
+
+  it("uses defaults for missing preferences and respects explicit opt-outs", () => {
+    expect(shouldDeliverPush("messages", {})).toBe(true);
     expect(shouldDeliverPush("messages", { messages: false })).toBe(false);
     expect(shouldDeliverPush("messages", { messages: true })).toBe(true);
   });
