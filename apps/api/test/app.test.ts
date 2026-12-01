@@ -213,6 +213,79 @@ describe("API", () => {
   });
 });
 
+describe("push device registration", () => {
+  it("requires authentication before accepting device tokens", async () => {
+    const app = createApp({
+      config,
+      verifyToken: verifier,
+      storeFor: () => new MemoryProfileStore(),
+      pushStoreFor: () => ({ register: async () => undefined, remove: async () => undefined }),
+    });
+    const res = await request(app).post("/api/v1/push/devices").send({
+      platform: "android",
+      token: "ExponentPushToken[abcdefghijklmnopqrstuv]",
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("validates platform payloads and registers only for the authenticated owner", async () => {
+    const calls: unknown[] = [];
+    const app = createApp({
+      config,
+      verifyToken: verifier,
+      storeFor: () => new MemoryProfileStore(),
+      pushStoreFor: () => ({
+        register: async (userId, input) => {
+          calls.push(["register", userId, input]);
+        },
+        remove: async (userId, input) => {
+          calls.push(["remove", userId, input]);
+        },
+      }),
+    });
+    const invalid = await request(app)
+      .post("/api/v1/push/devices")
+      .set("Authorization", "Bearer token-alice")
+      .send({ platform: "android", token: "not-an-expo-token" });
+    expect(invalid.status).toBe(400);
+
+    const token = "ExponentPushToken[abcdefghijklmnopqrstuv]";
+    const registered = await request(app)
+      .post("/api/v1/push/devices")
+      .set("Authorization", "Bearer token-alice")
+      .send({ platform: "android", token });
+    expect(registered.status).toBe(204);
+    expect(calls).toEqual([["register", "alice", { platform: "android", token }]]);
+
+    const removed = await request(app)
+      .delete("/api/v1/push/devices")
+      .set("Authorization", "Bearer token-alice")
+      .send({ platform: "android", token });
+    expect(removed.status).toBe(204);
+    expect(calls[1]).toEqual(["remove", "alice", { platform: "android", token }]);
+  });
+
+  it("rejects insecure browser endpoints", async () => {
+    const app = createApp({
+      config,
+      verifyToken: verifier,
+      storeFor: () => new MemoryProfileStore(),
+      pushStoreFor: () => ({ register: async () => undefined, remove: async () => undefined }),
+    });
+    const res = await request(app)
+      .post("/api/v1/push/devices")
+      .set("Authorization", "Bearer token-alice")
+      .send({
+        platform: "web",
+        subscription: {
+          endpoint: "http://push.example.test/send/12345678901234567890",
+          keys: { p256dh: "abcdefghijklmnopqrstuvwx", auth: "abcdefghijklmnop" },
+        },
+      });
+    expect(res.status).toBe(400);
+  });
+});
+
 describe("loadConfig", () => {
   it("requires Supabase settings in production", () => {
     expect(() => loadConfig({ NODE_ENV: "production" })).toThrow(/SUPABASE_URL/);

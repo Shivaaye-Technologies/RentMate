@@ -49,6 +49,11 @@ export interface NotifyPrefs {
   likes?: boolean;
   matches?: boolean;
   messages?: boolean;
+  bookings?: boolean;
+  booking_reminders?: boolean;
+  calls?: boolean;
+  nearby?: boolean;
+  system?: boolean;
 }
 
 /**
