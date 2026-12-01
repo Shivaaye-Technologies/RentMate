@@ -54,6 +54,7 @@ for (const test of [
   "contact_info_guard.sql",
   "contact_guard_v2.sql",
   "booking_otp_release.sql",
+  "booking_no_show_evidence.sql",
   "booking_meeting_place.sql",
   "booking_checkin_and_settlement.sql",
   "live_room_for_restricted.sql",
