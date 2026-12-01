@@ -470,3 +470,138 @@ describe("Expo sender review hardening", () => {
     expect(String(request.body)).not.toContain(accessToken);
   });
 });
+
+describe("Expo 2xx responses are not success until the body is validated", () => {
+  const fetchAs = (f: unknown) => f as typeof fetch;
+  const send = (body: unknown, messages = [{ token, payload }]) =>
+    sendExpoPushBatch(messages, {
+      enabled: true,
+      fetchImpl: fetchAs(vi.fn().mockResolvedValue(jsonResponse(body))),
+    });
+
+  it.each([
+    ["null body", null],
+    ["array body", [{ status: "ok", id: "receipt-1" }]],
+    ["data as object", { data: { status: "ok", id: "receipt-1" } }],
+    ["missing data", {}],
+  ])("rejects an invalid send response structure: %s", async (_label, body) => {
+    await expect(send(body)).rejects.toThrow("Invalid Expo ticket response.");
+  });
+
+  it("rejects malformed JSON on the send path with a fixed message", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockRejectedValue(new SyntaxError(`Unexpected token in "${token}"`)),
+    } as unknown as Response);
+    const failure = sendExpoPushBatch([{ token, payload }], { enabled: true, fetchImpl: fetchAs(fetchImpl) });
+    await expect(failure).rejects.toThrow("Invalid Expo JSON response.");
+    await failure.catch((e: Error) => expect(e.message).not.toContain(token));
+  });
+
+  it("rejects more tickets than submitted messages", async () => {
+    await expect(
+      send({
+        data: [
+          { status: "ok", id: "receipt-1" },
+          { status: "ok", id: "receipt-2" },
+        ],
+      }),
+    ).rejects.toThrow("did not match");
+  });
+
+  it("rejects a 2xx response that reports request-level errors, even alongside tickets", async () => {
+    const failure = send({
+      data: [{ status: "ok", id: "receipt-1" }],
+      errors: [{ code: "PUSH_TOO_MANY_EXPERIENCE_IDS", message: `bad request for ${token}` }],
+    });
+    await expect(failure).rejects.toThrow("Expo rejected the push request.");
+    await failure.catch((e: Error) => expect(e.message).not.toContain(token));
+  });
+
+  it("accepts an empty request-level errors list", async () => {
+    const result = await send({ data: [{ status: "ok", id: "receipt-1" }], errors: [] });
+    expect(result.status).toBe("sent");
+  });
+
+  it("rejects duplicate ticket IDs, which would make receipts ambiguous", async () => {
+    const messages = [
+      { token, payload },
+      { token: "ExponentPushToken[zyxwvutsrqponmlkjihgfe]", payload },
+    ];
+    await expect(
+      send(
+        {
+          data: [
+            { status: "ok", id: "receipt-1" },
+            { status: "ok", id: "receipt-1" },
+          ],
+        },
+        messages,
+      ),
+    ).rejects.toThrow("Invalid Expo ticket ID.");
+  });
+
+  it("keeps unsuccessful tickets as errors: never an ok status, never a receipt ID, never the device token", async () => {
+    const other = "ExponentPushToken[zyxwvutsrqponmlkjihgfe]";
+    const result = await send(
+      {
+        data: [
+          { status: "ok", id: "receipt-1" },
+          {
+            status: "error",
+            message: `"${other}" is not a registered push notification recipient`,
+            details: { error: "DeviceNotRegistered", expoPushToken: other },
+          },
+        ],
+      },
+      [
+        { token, payload },
+        { token: other, payload },
+      ],
+    );
+
+    expect(result.status).toBe("sent");
+    if (result.status !== "sent") return;
+    expect(result.tickets[0]).toEqual({ status: "ok", id: "receipt-1" });
+    expect(result.tickets[1]?.status).toBe("error");
+    expect(result.tickets[1]?.id).toBeUndefined();
+    expect(result.tickets[1]?.details).toEqual({ error: "DeviceNotRegistered" });
+    expect(JSON.stringify(result)).not.toContain(other);
+  });
+
+  it("rejects a 2xx receipt response that reports request-level errors", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ data: {}, errors: [{ code: "INTERNAL_SERVER_ERROR", message: "x" }] }),
+      );
+    await expect(
+      getExpoPushReceipts(["receipt-1"], { enabled: true, fetchImpl: fetchAs(fetchImpl) }),
+    ).rejects.toThrow("Expo rejected the receipt request.");
+  });
+
+  it.each([
+    ["null body", null],
+    ["data as array", { data: [] }],
+  ])("rejects an invalid receipt response structure: %s", async (_label, body) => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(body));
+    await expect(
+      getExpoPushReceipts(["receipt-1"], { enabled: true, fetchImpl: fetchAs(fetchImpl) }),
+    ).rejects.toThrow("Invalid Expo receipt response.");
+  });
+
+  it("does not echo response content in structure errors", async () => {
+    const failure = send({ data: { leaked: token } });
+    await expect(failure).rejects.toThrow("Invalid Expo ticket response.");
+    await failure.catch((e: Error) => expect(e.message).not.toContain(token));
+  });
+
+  it("makes exactly one request and never retries on a validation failure", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ data: [] }));
+    await expect(
+      sendExpoPushBatch([{ token, payload }], { enabled: true, fetchImpl: fetchAs(fetchImpl) }),
+    ).rejects.toThrow();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});

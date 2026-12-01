@@ -65,10 +65,19 @@ export interface ExpoSenderOptions {
   fetchImpl?: typeof fetch;
 }
 
+/**
+ * "sent" means Expo accepted the batch and returned one validated ticket per message, in order. It is not delivery:
+ * individual tickets may be errors, and an "ok" ticket only becomes delivered once its receipt says so.
+ */
 export type ExpoSendResult = { status: "disabled"; tickets: [] } | { status: "sent"; tickets: ExpoTicket[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Expo reports a failed request in a top-level `errors` list; an HTTP 2xx alone is not success. */
+function hasRequestErrors(result: Record<string, unknown>): boolean {
+  return Array.isArray(result.errors) ? result.errors.length > 0 : result.errors !== undefined;
 }
 
 function isExpoToken(token: string): boolean {
@@ -231,7 +240,16 @@ export async function sendExpoPushBatch(
 
   const result = await requestJson(EXPO_SEND_URL, expoMessages, options);
 
-  if (!isRecord(result) || !Array.isArray(result.data)) {
+  if (!isRecord(result)) {
+    throw new Error("Invalid Expo ticket response.");
+  }
+
+  // Fixed message: Expo's error text can describe the submitted tokens.
+  if (hasRequestErrors(result)) {
+    throw new Error("Expo rejected the push request.");
+  }
+
+  if (!Array.isArray(result.data)) {
     throw new Error("Invalid Expo ticket response.");
   }
 
@@ -239,10 +257,15 @@ export async function sendExpoPushBatch(
     throw new Error("Expo ticket response did not match the submitted batch.");
   }
 
-  return {
-    status: "sent",
-    tickets: result.data.map(parseTicket),
-  };
+  const tickets = result.data.map(parseTicket);
+
+  // Each receipt ID must identify exactly one message, or receipts cannot be matched back to devices.
+  const ids = tickets.flatMap((ticket) => (ticket.id === undefined ? [] : [ticket.id]));
+  if (new Set(ids).size !== ids.length) {
+    throw new Error("Invalid Expo ticket ID.");
+  }
+
+  return { status: "sent", tickets };
 }
 
 export async function getExpoPushReceipts(
@@ -262,7 +285,15 @@ export async function getExpoPushReceipts(
 
   const result = await requestJson(EXPO_RECEIPTS_URL, { ids: receiptIds }, options);
 
-  if (!isRecord(result) || !isRecord(result.data)) {
+  if (!isRecord(result)) {
+    throw new Error("Invalid Expo receipt response.");
+  }
+
+  if (hasRequestErrors(result)) {
+    throw new Error("Expo rejected the receipt request.");
+  }
+
+  if (!isRecord(result.data)) {
     throw new Error("Invalid Expo receipt response.");
   }
 
