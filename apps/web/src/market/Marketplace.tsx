@@ -206,6 +206,7 @@ export function CompanionCards({
             <span className="companion-body">
               <strong>
                 {c.display_name}
+                <span className="pill">Companion</span>
                 {c.verified && <span className="pill status-accepted"> Verified</span>}
               </strong>
               <span>{c.headline}</span>

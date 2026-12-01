@@ -270,6 +270,7 @@ describe("screens", () => {
     expect(html).toContain("Pune · Baner");
     expect(html).toContain("From ₹800");
     expect(html).toContain("★ 4.8 (12)");
+    expect(html).toContain("Companion");
     expect(html).toContain("Verified");
     expect(html).not.toMatch(/@|phone|address/i);
   });
