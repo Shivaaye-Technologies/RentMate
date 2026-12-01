@@ -13,6 +13,7 @@ import {
   disablePushNotifications,
   enablePushNotifications,
   isPushNotificationsEnabled,
+  unregisterBeforeSignOut,
 } from "../../src/lib/pushRegistration";
 
 /**
@@ -67,6 +68,9 @@ export default function Settings() {
   const [error, setError] = useState<string | null>(null);
 
   async function signOut() {
+    // Remove this device's push registration while the session can still authenticate it (bounded to a few
+    // seconds); sign-out always proceeds, and a failed cleanup is retried at the next sign-in.
+    if (session) await unregisterBeforeSignOut(session).catch(() => false);
     await supabase?.auth.signOut().catch(() => undefined);
   }
 

@@ -28,8 +28,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         previousSession.current = null;
         if (active) setState({ ready: true, session: null });
         if (previous) {
+          // Settings removes the device before signOut() while the session is valid. This is the fallback (for
+          // example a revoked session): cached token only, never a fresh token for a session that may be invalid.
           stopPushTokenListener(previous);
-          await unregisterPushDevice(previous);
+          await unregisterPushDevice(previous, true);
         }
         return;
       }

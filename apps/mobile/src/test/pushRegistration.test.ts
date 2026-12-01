@@ -243,8 +243,9 @@ describe("Android push registration", () => {
 
     listener?.({ data: "ExponentPushToken[rotated-device]" });
 
+    // Registration of the refreshed token, then removal of the old one (3 calls in total).
     await vi.waitFor(() => {
-      expect(mocks.apiRequest).toHaveBeenCalledTimes(2);
+      expect(mocks.apiRequest).toHaveBeenCalledTimes(3);
     });
 
     await vi.waitFor(() => {
@@ -253,13 +254,24 @@ describe("Android push registration", () => {
       );
     });
 
-    expect(mocks.apiRequest).toHaveBeenLastCalledWith(
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(
+      2,
       expect.objectContaining({
         token: "access-user-a",
         method: "POST",
         body: {
           platform: "android",
           token: "ExponentPushToken[rotated-device]",
+        },
+      }),
+    );
+    expect(mocks.apiRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        token: "access-user-a",
+        method: "DELETE",
+        body: {
+          platform: "android",
+          token: "ExponentPushToken[test-device]",
         },
       }),
     );
@@ -493,5 +505,162 @@ describe("Android push registration", () => {
     );
     expect(mocks.secureData.has("rentmate.push.android.expo-token.user-a")).toBe(false);
     expect(mocks.requestPermissionsAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe("Android push cleanup: sign-out, account switch, refresh and overlap", () => {
+  const key = (userId: string) => `rentmate.push.android.expo-token.${userId}`;
+  const staleKey = (userId: string) => `rentmate.push.android.stale-token.${userId}`;
+  const calls = () =>
+    mocks.apiRequest.mock.calls.map((call) => `${call[0].method} ${call[0].token} ${call[0].body?.token}`);
+
+  it("removes the device with the still-valid session before sign-out", async () => {
+    grantConsent("user-a");
+    const { registerPushDevice, unregisterBeforeSignOut } = await loadModule();
+    const session = makeSession("user-a");
+    await registerPushDevice(session);
+    mocks.apiRequest.mockClear();
+
+    await expect(unregisterBeforeSignOut(session)).resolves.toBe(true);
+
+    expect(calls()).toEqual(["DELETE access-user-a ExponentPushToken[test-device]"]);
+    expect(mocks.secureData.has(key("user-a"))).toBe(false);
+    expect(mocks.removeListener).toHaveBeenCalled();
+  });
+
+  it("bounds sign-out cleanup so a stalled request cannot hold sign-out, and keeps the token for retry", async () => {
+    grantConsent("user-a");
+    const { registerPushDevice, unregisterBeforeSignOut } = await loadModule();
+    const session = makeSession("user-a");
+    await registerPushDevice(session);
+    mocks.apiRequest.mockImplementationOnce(() => new Promise(() => undefined));
+
+    vi.useFakeTimers();
+    try {
+      const cleanup = unregisterBeforeSignOut(session, 5000);
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(cleanup).resolves.toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(mocks.secureData.get(key("user-a"))).toBe("ExponentPushToken[test-device]");
+  });
+
+  it("keeps the cached token after failed sign-out cleanup and retries it at the next sign-in", async () => {
+    grantConsent("user-a");
+    const { registerPushDevice, unregisterBeforeSignOut, disablePushNotifications } = await loadModule();
+    const session = makeSession("user-a");
+    await registerPushDevice(session);
+    mocks.apiRequest.mockRejectedValueOnce(new Error("offline"));
+
+    await expect(unregisterBeforeSignOut(session)).resolves.toBe(false);
+    expect(mocks.secureData.get(key("user-a"))).toBe("ExponentPushToken[test-device]");
+
+    // Next sign-in of the same user without consent: the pending deletion is retried, never a registration.
+    mocks.apiRequest.mockClear();
+    mocks.apiRequest.mockResolvedValue({ ok: true });
+    await disablePushNotifications(session).catch(() => undefined);
+    await registerPushDevice(session);
+    expect(calls()).toContain("DELETE access-user-a ExponentPushToken[test-device]");
+    expect(calls().some((c) => c.startsWith("POST"))).toBe(false);
+    expect(mocks.secureData.has(key("user-a"))).toBe(false);
+  });
+
+  it("account switch: removes A's device with A's session before registering it to B", async () => {
+    grantConsent("user-a");
+    grantConsent("user-b");
+    const { registerPushDevice, stopPushTokenListener, unregisterPushDevice } = await loadModule();
+    const a = makeSession("user-a");
+    const b = makeSession("user-b");
+    await registerPushDevice(a);
+    mocks.apiRequest.mockClear();
+
+    stopPushTokenListener(a);
+    const cleanupA = unregisterPushDevice(a);
+    const registerB = registerPushDevice(b);
+    await Promise.all([cleanupA, registerB]);
+
+    expect(calls()).toEqual([
+      "DELETE access-user-a ExponentPushToken[test-device]",
+      "POST access-user-b ExponentPushToken[test-device]",
+    ]);
+    expect(mocks.secureData.has(key("user-a"))).toBe(false);
+    expect(mocks.secureData.get(key("user-b"))).toBe("ExponentPushToken[test-device]");
+  });
+
+  it("account switch with failed cleanup keeps A's pending token under A only, never under B's session", async () => {
+    grantConsent("user-a");
+    grantConsent("user-b");
+    const { registerPushDevice, stopPushTokenListener, unregisterPushDevice } = await loadModule();
+    const a = makeSession("user-a");
+    const b = makeSession("user-b");
+    await registerPushDevice(a);
+    mocks.apiRequest.mockClear();
+    mocks.apiRequest.mockRejectedValueOnce(new Error("offline"));
+
+    stopPushTokenListener(a);
+    await expect(unregisterPushDevice(a)).resolves.toBe(false);
+    await registerPushDevice(b);
+
+    expect(mocks.secureData.get(key("user-a"))).toBe("ExponentPushToken[test-device]");
+    expect(mocks.secureData.get(key("user-b"))).toBe("ExponentPushToken[test-device]");
+    // B's session is only ever used for B's own registration.
+    expect(calls().filter((c) => c.includes("access-user-b"))).toEqual([
+      "POST access-user-b ExponentPushToken[test-device]",
+    ]);
+  });
+
+  it("token refresh registers the new token first, then removes the old one, with the same account", async () => {
+    grantConsent("user-a");
+    const { registerPushDevice } = await loadModule();
+    await registerPushDevice(makeSession("user-a"));
+    const listener = mocks.addPushTokenListener.mock.calls[0]?.[0] as (token: { data: string }) => void;
+
+    listener({ data: "ExponentPushToken[rotated-device]" });
+    await vi.waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledTimes(3));
+
+    expect(calls()).toEqual([
+      "POST access-user-a ExponentPushToken[test-device]",
+      "POST access-user-a ExponentPushToken[rotated-device]",
+      "DELETE access-user-a ExponentPushToken[test-device]",
+    ]);
+    expect(mocks.secureData.get(key("user-a"))).toBe("ExponentPushToken[rotated-device]");
+    expect(mocks.secureData.has(staleKey("user-a"))).toBe(false);
+  });
+
+  it("token refresh keeps a failed old-token removal and retries it on the next registration", async () => {
+    grantConsent("user-a");
+    const { registerPushDevice } = await loadModule();
+    const session = makeSession("user-a");
+    await registerPushDevice(session);
+    const listener = mocks.addPushTokenListener.mock.calls[0]?.[0] as (token: { data: string }) => void;
+    mocks.apiRequest.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("offline"));
+
+    listener({ data: "ExponentPushToken[rotated-device]" });
+    await vi.waitFor(() =>
+      expect(mocks.secureData.get(staleKey("user-a"))).toBe("ExponentPushToken[test-device]"),
+    );
+
+    mocks.apiRequest.mockClear();
+    mocks.getExpoPushTokenAsync.mockResolvedValue({ data: "ExponentPushToken[rotated-device]" });
+    await registerPushDevice(session);
+
+    expect(calls()).toContain("DELETE access-user-a ExponentPushToken[test-device]");
+    expect(mocks.secureData.has(staleKey("user-a"))).toBe(false);
+    expect(mocks.secureData.get(key("user-a"))).toBe("ExponentPushToken[rotated-device]");
+  });
+
+  it("never records a push token in diagnostics", async () => {
+    grantConsent("user-a");
+    const { registerPushDevice, unregisterBeforeSignOut } = await loadModule();
+    const session = makeSession("user-a");
+    await registerPushDevice(session);
+    const listener = mocks.addPushTokenListener.mock.calls[0]?.[0] as (token: { data: string }) => void;
+    mocks.apiRequest.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("offline"));
+    listener({ data: "ExponentPushToken[rotated-device]" });
+    await vi.waitFor(() => expect(mocks.secureData.has(staleKey("user-a"))).toBe(true));
+    await unregisterBeforeSignOut(session);
+
+    expect(JSON.stringify(mocks.record.mock.calls)).not.toMatch(/ExponentPushToken|access-user/);
   });
 });

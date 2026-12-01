@@ -13,6 +13,14 @@ const PUSH_TOKEN_KEY_PREFIX = "rentmate.push.android.expo-token.";
 function tokenKey(userId: string): string {
   return `${PUSH_TOKEN_KEY_PREFIX}${userId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 }
+const STALE_TOKEN_KEY_PREFIX = "rentmate.push.android.stale-token.";
+
+function staleKey(userId: string): string {
+  return `${STALE_TOKEN_KEY_PREFIX}${userId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+}
+
+/** Upper bound on how long sign-out waits for push cleanup while the session is still valid. */
+export const SIGN_OUT_CLEANUP_TIMEOUT_MS = 5000;
 const CONSENT_KEY_PREFIX = "rentmate.push.android.consent.";
 
 function consentKey(userId: string): string {
@@ -73,10 +81,29 @@ async function getDeviceToken(prompt: boolean): Promise<string | null> {
   return result.data;
 }
 
-async function sendRegistration(session: Session, token: string): Promise<boolean> {
+async function deleteDeviceToken(session: Session, token: string): Promise<void> {
+  await apiRequest({
+    base: apiBaseUrl,
+    token: session.access_token,
+    method: "DELETE",
+    path: DEVICE_PATH,
+    body: { platform: "android", token },
+  });
+}
+
+/**
+ * Registers `token` for the session's account. With `replacePrevious` (token refresh), the previously cached token
+ * is removed from the server after the new one is registered, so the account does not keep a stale device. If that
+ * removal fails, the old token is kept under the stale key and retried on the next registration.
+ */
+async function sendRegistration(session: Session, token: string, replacePrevious = false): Promise<boolean> {
   return serializeDeviceOperation(async () => {
     // A queued operation must not register after sign-out or account switch.
     if (activeSession?.user.id !== session.user.id) return false;
+
+    const previous = replacePrevious
+      ? await SecureStore.getItemAsync(tokenKey(session.user.id)).catch(() => null)
+      : null;
 
     await apiRequest({
       base: apiBaseUrl,
@@ -89,8 +116,38 @@ async function sendRegistration(session: Session, token: string): Promise<boolea
     // Cache even if sign-out happened during the POST. The queued DELETE
     // needs this exact token to clean up the registration that just succeeded.
     await SecureStore.setItemAsync(tokenKey(session.user.id), token);
-
     record("auth", "Android push device registered");
+
+    if (previous && previous !== token) {
+      try {
+        await deleteDeviceToken(session, previous);
+        record("auth", "Android push previous token removed");
+      } catch {
+        await SecureStore.setItemAsync(staleKey(session.user.id), previous).catch(() => undefined);
+        record("auth", "Android push previous token removal failed; will retry");
+      }
+    }
+    return true;
+  });
+}
+
+/** Retries removal of a token kept after a failed refresh cleanup. Never removes the currently cached token. */
+async function removeStaleToken(session: Session): Promise<boolean> {
+  return serializeDeviceOperation(async () => {
+    const stale = await SecureStore.getItemAsync(staleKey(session.user.id)).catch(() => null);
+    if (!stale) return true;
+
+    const current = await SecureStore.getItemAsync(tokenKey(session.user.id)).catch(() => null);
+    if (stale !== current) {
+      try {
+        await deleteDeviceToken(session, stale);
+      } catch {
+        record("auth", "Android push stale token removal failed; will retry");
+        return false;
+      }
+    }
+    await SecureStore.deleteItemAsync(staleKey(session.user.id)).catch(() => undefined);
+    record("auth", "Android push stale token removed");
     return true;
   });
 }
@@ -120,13 +177,7 @@ export async function unregisterPushDevice(session: Session, cachedTokenOnly = f
       // No cached or obtainable token means there is nothing to delete.
       if (!token) return true;
 
-      await apiRequest({
-        base: apiBaseUrl,
-        token: session.access_token,
-        method: "DELETE",
-        path: DEVICE_PATH,
-        body: { platform: "android", token },
-      });
+      await deleteDeviceToken(session, token);
 
       // Delete local cache only after the server confirms exact removal.
       await SecureStore.deleteItemAsync(tokenKey(session.user.id));
@@ -162,6 +213,7 @@ export async function registerPushDevice(session: Session): Promise<boolean> {
         // Retry any pending server-side deletion from a previous failed
         // opt-out or sign-out. This never prompts for notification permission.
         await unregisterPushDevice(session, true);
+        await removeStaleToken(session);
         return false;
       }
 
@@ -171,7 +223,10 @@ export async function registerPushDevice(session: Session): Promise<boolean> {
       // Do not enqueue a registration after sign-out or account switch.
       if (activeSession?.user.id !== session.user.id) return false;
 
-      return await sendRegistration(session, token);
+      const registered = await sendRegistration(session, token);
+      // Retry removal of a token left behind by a failed refresh cleanup.
+      if (registered) await removeStaleToken(session);
+      return registered;
     } catch {
       record("auth", "Android push registration failed");
       return false;
@@ -202,13 +257,45 @@ export async function registerPushDevice(session: Session): Promise<boolean> {
       const current = activeSession;
       if (!current) return;
 
-      void sendRegistration(current, next.data).catch(() => {
+      void sendRegistration(current, next.data, true).catch(() => {
         record("auth", "Android push token refresh registration failed");
       });
     });
   }
 
   return true;
+}
+
+/**
+ * Call before supabase.auth.signOut(), while the session can still authenticate the DELETE. Removes the cached device
+ * and any stale token. Bounded by `timeoutMs`, so a stalled network never holds sign-out; on timeout or failure the
+ * cached token is kept and retried at the next sign-in (and the SIGNED_OUT handler tries once more).
+ */
+export async function unregisterBeforeSignOut(
+  session: Session,
+  timeoutMs = SIGN_OUT_CLEANUP_TIMEOUT_MS,
+): Promise<boolean> {
+  stopPushTokenListener(session);
+
+  const cleanup = (async () => {
+    const removed = await unregisterPushDevice(session, true);
+    const staleRemoved = await removeStaleToken(session).catch(() => false);
+    return removed && staleRemoved;
+  })();
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      record("auth", "Android push cleanup before sign-out timed out");
+      resolve(false);
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([cleanup, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export function stopPushTokenListener(session: Session): void {
