@@ -49,6 +49,17 @@ export {
   type EarningsSummary,
   type GiftItem,
 } from "../../../web/src/gifts";
+// Withdrawals from earnings (sandbox only; the database decides eligibility).
+export {
+  WITHDRAWAL_STATUS,
+  canCancelWithdrawal,
+  newWithdrawalRequestKey,
+  rupeesFromPaise,
+  withdrawalAmount,
+  withdrawalBlockerText,
+  type Withdrawal,
+  type WithdrawalStatus,
+} from "../../../web/src/withdrawals";
 export {
   CHILDREN_LABELS,
   detailsFromRow,

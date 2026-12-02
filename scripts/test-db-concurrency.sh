@@ -294,5 +294,106 @@ else
   bad "reversal race: refunds=$refunds reversals=$revs before=$before after=$after second=$(tr '\n' ' ' </tmp/race_x.$$)"
 fi
 
+# ===== Companion withdrawals, payouts and gifts (migrations 20261203100000-20261203112000) =====
+PSEC=Pay0uts_Race_Secret-Ab3dEfGhIjKlMnOpQrStUv
+VSEC=Ver1f_Race_Secret-Ab3dEfGhIjKlMnOpQrStUvWxY
+"${PSQL[@]}" -d "$DB" >/dev/null <<SQL
+update public.profiles set is_tester = true where id in ('$CM', '$M1');
+select private.set_integration_secret('payouts', '$PSEC');
+select private.set_integration_secret('verification', '$VSEC');
+update public.payout_settings set sandbox_enabled = true, hold_days = 0, min_withdrawal_tokens = 100,
+  paise_per_token = 100, rate_approval = 'Concurrency test rate (not a real rate)';
+select public.verification_record_result('$VSEC', 'race-gid-0001', '$CM', 'government_id', 'verified', 'vendor_x',
+  'race-ref', true, 'female', '1111');
+select public.payouts_record_event('$PSEC', 'race-ben-0001', 'beneficiary', 'ben_race_1', 'verified', null, '$CM', '4321');
+select private.earnings_post('$CM', 5000, 0, 0, 'gift_earning', 'gift', 'seed', 'race-seed-0001');
+SQL
+
+# 12. The same withdrawal request sent twice at the same moment (double tap / retry): one request, one reservation.
+WREQ="select 'id=' || public.request_withdrawal(1000, 'race-wd-0001');"
+as_user "$CM" "$WREQ" 3 >/tmp/race_pay_a.$$ &
+sleep 1
+as_user "$CM" "$WREQ" 0 >/tmp/race_pay_b.$$ || true
+wait
+rows=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.withdrawal_requests where creator_id = '$CM'")
+reserved=$("${PSQL[@]}" -d "$DB" -c "select reserved from public.creator_earnings_accounts where creator_id = '$CM'")
+wa=$(grep -o 'id=.*' /tmp/race_pay_a.$$ || true)
+wb=$(grep -o 'id=.*' /tmp/race_pay_b.$$ || true)
+if [ "$rows" = "1" ] && [ "$reserved" = "1000" ] && [ -n "$wa" ] && [ "$wa" = "$wb" ]; then
+  ok "simultaneous withdrawal retries with one key: one request, 1000 reserved once, both callers get its id"
+else
+  bad "withdrawal retry race: rows=$rows reserved=$reserved first=[$wa] second=[$wb] $(tr '\n' ' ' </tmp/race_pay_b.$$)"
+fi
+WID=${wa#id=}
+as_user "$ADM" "select public.admin_decide_withdrawal('$WID', true, 'Approved for the race test');" 0 >/dev/null
+
+# 13. Two payout workers claim at the same moment: the payout is claimed by exactly one.
+claim() { # $1 seconds to hold
+  "${PSQL[@]}" -d "$DB" 2>&1 <<SQL
+begin;
+select 'c=' || id from public.payouts_claim('$PSEC', 10);
+select pg_sleep($1);
+commit;
+SQL
+}
+claim 3 >/tmp/race_pay_c.$$ &
+sleep 1
+claim 0 >/tmp/race_pay_d.$$ || true
+wait
+claims=$(cat /tmp/race_pay_c.$$ /tmp/race_pay_d.$$ | grep -c '^c=' || true)
+attempts=$("${PSQL[@]}" -d "$DB" -c "select attempts from public.withdrawal_requests where id = '$WID'")
+if [ "$claims" = "1" ] && [ "$attempts" = "1" ]; then
+  ok "two payout workers at once: the payout is claimed once (skip locked)"
+else
+  bad "claim race: claims=$claims attempts=$attempts"
+fi
+"${PSQL[@]}" -d "$DB" -c "select public.payouts_mark_submitted('$PSEC', '$WID', 'po_race_0001')" >/dev/null
+
+# 14. The provider delivers the same "paid" webhook twice at the same moment: paid out once.
+event() { # $1 seconds to hold
+  "${PSQL[@]}" -d "$DB" 2>&1 <<SQL
+begin;
+select 'o=' || public.payouts_record_event('$PSEC', 'race-po-paid-0001', 'payout', 'po_race_0001', 'paid');
+select pg_sleep($1);
+commit;
+SQL
+}
+event 3 >/tmp/race_pay_e.$$ &
+sleep 1
+event 0 >/tmp/race_pay_f.$$ || true
+wait
+paid=$("${PSQL[@]}" -d "$DB" -c "select paid_out || '/' || reserved from public.creator_earnings_accounts where creator_id = '$CM'")
+entries=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.creator_earnings_ledger where reason = 'withdrawal_paid' and creator_id = '$CM'")
+if [ "$paid" = "1000/0" ] && [ "$entries" = "1" ] && grep -q 'o=paid' /tmp/race_pay_e.$$ && grep -q 'o=duplicate' /tmp/race_pay_f.$$; then
+  ok "duplicate payout webhooks at once: paid out once, the second delivery is reported as a duplicate"
+else
+  bad "webhook race: paid/reserved=$paid entries=$entries first=$(tr '\n' ' ' </tmp/race_pay_e.$$) second=$(tr '\n' ' ' </tmp/race_pay_f.$$)"
+fi
+
+# 15. The same gift sent twice at the same moment: one gift, one charge, both callers get its id.
+MATCH=$("${PSQL[@]}" -d "$DB" -c "insert into public.matches (user_a, user_b) values (least('$M1'::uuid, '$CM'::uuid), greatest('$M1'::uuid, '$CM'::uuid)) returning id")
+"${PSQL[@]}" -d "$DB" >/dev/null <<SQL
+update public.gift_settings set sandbox_enabled = true;
+insert into public.gift_catalog_versions (gift_key, name, token_price, commission_pct, active, effective_from, reason,
+  proposed_by, status, decided_by, decided_at)
+values ('rose', 'Rose', 10, 20, true, now() - interval '1 minute', 'Race test gift', '$M2', 'approved', '$ADM', now());
+SQL
+before=$("${PSQL[@]}" -d "$DB" -c "select balance from public.token_wallets where user_id = '$M1'")
+GIFT="select 'g=' || public.send_gift('rose', '$CM', 'match', '$MATCH', 'race-gift-0001');"
+as_user "$M1" "$GIFT" 3 >/tmp/race_pay_g.$$ &
+sleep 1
+as_user "$M1" "$GIFT" 0 >/tmp/race_pay_h.$$ || true
+wait
+gifts=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.gift_sends where sender_id = '$M1'")
+after=$("${PSQL[@]}" -d "$DB" -c "select balance from public.token_wallets where user_id = '$M1'")
+ga=$(grep -o 'g=.*' /tmp/race_pay_g.$$ || true)
+gb=$(grep -o 'g=.*' /tmp/race_pay_h.$$ || true)
+if [ "$gifts" = "1" ] && [ "$after" = "$((before - 10))" ] && [ -n "$ga" ] && [ "$ga" = "$gb" ]; then
+  ok "simultaneous gift retries with one key: one gift, charged once ($before -> $after), both callers get its id"
+else
+  bad "gift retry race: gifts=$gifts before=$before after=$after first=[$ga] second=[$gb] $(tr '\n' ' ' </tmp/race_pay_h.$$)"
+fi
+
+rm -f /tmp/race_pay_[a-h].$$
 rm -f /tmp/race_[a-x].$$
 exit $fail

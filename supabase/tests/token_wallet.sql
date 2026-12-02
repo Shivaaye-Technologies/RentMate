@@ -100,7 +100,12 @@ begin
     and p.proname not in (
       -- 20261203100000: gifts as catalogue purchases (wallet -> companion earnings + commission), sandbox only.
       'send_gift', 'gift_catalog', 'admin_set_gift_sandbox', 'admin_propose_gift', 'admin_decide_gift',
-      'admin_list_gift_versions', 'admin_reverse_gift');
+      'admin_list_gift_versions', 'admin_reverse_gift',
+      -- 20261203110000: companion withdrawals from earnings (never from tokens), sandbox provider only, live locked off.
+      'request_withdrawal', 'cancel_withdrawal', 'my_withdrawal_status', 'admin_decide_withdrawal',
+      'admin_list_withdrawals', 'admin_resolve_withdrawal', 'admin_withdrawal_reconciliation', 'admin_payout_settings',
+      'admin_set_payout_sandbox', 'admin_set_payout_rate', 'payouts_claim', 'payouts_mark_submitted',
+      'payouts_mark_retry', 'payouts_record_event');
   r := r || case when t is null then 'ok no unreviewed public function moves tokens between members or out; '
                  else 'FAIL unreviewed money functions: ' || t || '; ' end;
   select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace

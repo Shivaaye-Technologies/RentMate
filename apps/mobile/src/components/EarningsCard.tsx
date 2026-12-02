@@ -4,6 +4,7 @@ import { clawbackNotice, earningsLines, formatIndianNumber, type EarningsSummary
 import { supabase } from "../lib/supabase";
 import { Body, Notice, Title, usePalette } from "../ui";
 import { Panel } from "./kit";
+import { WithdrawalSection } from "./WithdrawalSection";
 
 /**
  * Companion earnings (my_earnings_summary), shown only to people with a companion profile. Earnings are separate from
@@ -47,6 +48,8 @@ export function EarningsCard({ refresh }: { refresh?: number }) {
       ))}
       {notice ? <Notice kind="info">{notice}</Notice> : null}
       <Body muted>Earnings are separate from your wallet and can&apos;t be spent or gifted.</Body>
+      <Title>Withdraw</Title>
+      <WithdrawalSection />
     </Panel>
   );
 }

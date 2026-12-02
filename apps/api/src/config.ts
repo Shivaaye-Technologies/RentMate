@@ -87,6 +87,15 @@ const EnvSchema = z.object({
    */
   VERIFICATION_WEBHOOK_SECRET: z.string().min(32).regex(/^\S+$/, "must not contain whitespace").optional(),
   VERIFICATION_DB_SECRET: z.string().min(32).optional(),
+  /**
+   * Companion withdrawals. PAYOUT_PROVIDER can only be "sandbox" in this build (no money moves; live payouts are
+   * locked off in the database). PAYOUTS_DB_SECRET must match private.set_integration_secret('payouts', ...);
+   * PAYOUT_WEBHOOK_SECRET is shared with the provider adapter. Without the provider and DB secret the worker does not
+   * run; without the webhook secret the webhook answers 503.
+   */
+  PAYOUT_PROVIDER: z.enum(["sandbox"]).optional(),
+  PAYOUTS_DB_SECRET: z.string().min(32).optional(),
+  PAYOUT_WEBHOOK_SECRET: z.string().min(32).regex(/^\S+$/, "must not contain whitespace").optional(),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;
@@ -104,6 +113,8 @@ export const SECRET_KEYS = [
   "PLACES_DB_SECRET",
   "VERIFICATION_WEBHOOK_SECRET",
   "VERIFICATION_DB_SECRET",
+  "PAYOUTS_DB_SECRET",
+  "PAYOUT_WEBHOOK_SECRET",
 ] as const;
 
 /**

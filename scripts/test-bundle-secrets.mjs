@@ -20,6 +20,8 @@ const SERVER_ONLY = [
   "PLACES_DB_SECRET",
   "VERIFICATION_WEBHOOK_SECRET",
   "VERIFICATION_DB_SECRET",
+  "PAYOUTS_DB_SECRET",
+  "PAYOUT_WEBHOOK_SECRET",
   "SUPABASE_SERVICE_ROLE_KEY",
 ];
 const canary = (name) => `canary_${name}_${randomBytes(12).toString("hex")}`;

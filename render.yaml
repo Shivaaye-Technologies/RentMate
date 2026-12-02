@@ -60,6 +60,14 @@ services:
         sync: false
       - key: VERIFICATION_DB_SECRET
         sync: false
+      # Companion withdrawals: sandbox provider only (no money moves; live payouts are locked off in the database).
+      # PAYOUTS_DB_SECRET matches private.set_integration_secret('payouts', ...).
+      - key: PAYOUT_PROVIDER
+        sync: false
+      - key: PAYOUTS_DB_SECRET
+        sync: false
+      - key: PAYOUT_WEBHOOK_SECRET
+        sync: false
 
   - type: web
     name: soulmate-web

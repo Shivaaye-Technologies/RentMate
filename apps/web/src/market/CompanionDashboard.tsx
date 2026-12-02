@@ -1,3 +1,4 @@
+import { WithdrawalPanel } from "./WithdrawalPanel";
 import { EarningsPanel } from "./EarningsPanel";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAction } from "../live/useAction";
@@ -171,7 +172,11 @@ export function CompanionDashboard({ me, onExit }: { me: string; onExit: () => v
                 empty="No booking requests yet. Members find you once you're approved and have activities and availability."
               />
             )}
-            {tab === "earnings" && <EarningsPanel />}
+            {tab === "earnings" && (
+              <EarningsPanel>
+                <WithdrawalPanel />
+              </EarningsPanel>
+            )}
             {tab === "services" && <Services me={me} state={state} reload={reload} />}
             {tab === "availability" && (
               <AvailabilityEditor me={me} rows={state.availability} reload={reload} />

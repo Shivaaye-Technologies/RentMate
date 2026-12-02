@@ -5,6 +5,7 @@ import { FinancialConfigAdmin } from "./FinancialConfigAdmin";
 import { PaymentAccounts } from "./PaymentAccounts";
 import { VerificationAdmin } from "./VerificationAdmin";
 import { GiftAdmin } from "./GiftAdmin";
+import { WithdrawalAdmin } from "./WithdrawalAdmin";
 import type { Booking, Review } from "./marketData";
 import { BOOKING_STATUS, COMPANION_STATUS, formatINR, marketError } from "./marketText";
 
@@ -17,6 +18,7 @@ type Section =
   | "accounts"
   | "payments"
   | "gifts"
+  | "withdrawals"
   | "pricing";
 const SECTIONS: { key: Section; label: string }[] = [
   { key: "overview", label: "Overview" },
@@ -27,6 +29,7 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: "accounts", label: "Suspensions & appeals" },
   { key: "payments", label: "Payment accounts" },
   { key: "gifts", label: "Gifts & ledgers" },
+  { key: "withdrawals", label: "Withdrawals" },
   { key: "pricing", label: "Token pricing & tax" },
 ];
 
@@ -103,6 +106,7 @@ export function MarketAdmin({ onExit }: { onExit: () => void }) {
               <p className="alert error">Payment configuration is restricted to administrators.</p>
             )}
             {section === "gifts" && <GiftAdmin />}
+            {section === "withdrawals" && <WithdrawalAdmin />}
             {section === "pricing" && isAdmin && <FinancialConfigAdmin />}
             {section === "pricing" && !isAdmin && (
               <p className="alert error">Financial configuration is restricted to administrators.</p>

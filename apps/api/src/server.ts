@@ -14,6 +14,8 @@ import { GooglePlayClient, parseServiceAccount } from "./billing/googlePlay.js";
 import { SupabaseBillingStore } from "./billing/store.js";
 import { SupabasePushDeviceStore } from "./push/store.js";
 import { SupabaseVerificationStore } from "./verification/store.js";
+import { SupabasePayoutStore } from "./payouts/store.js";
+import { SandboxPayoutProvider, startPayoutWorker } from "./payouts/worker.js";
 import { startBookingExpiry, SupabaseBookingJobs } from "./jobs/bookingExpiry.js";
 
 const config = loadConfig();
@@ -88,9 +90,20 @@ const verification =
       }
     : null;
 
+// Payouts: the database holds every rule; the only provider is the sandbox (no money moves).
+const payoutStore =
+  supabaseReady && config.PAYOUTS_DB_SECRET
+    ? new SupabasePayoutStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, config.PAYOUTS_DB_SECRET)
+    : null;
+const payoutWebhook =
+  payoutStore && config.PAYOUT_WEBHOOK_SECRET
+    ? { webhookSecret: config.PAYOUT_WEBHOOK_SECRET, store: payoutStore }
+    : null;
+
 const app = createApp({
   config,
   verification,
+  payoutWebhook,
   verifyToken,
   storeFor,
   live,
@@ -149,6 +162,10 @@ if (supabaseReady && config.BOOKING_JOBS_DB_SECRET) {
   startBookingExpiry(
     new SupabaseBookingJobs(SUPABASE_URL!, SUPABASE_ANON_KEY!, config.BOOKING_JOBS_DB_SECRET),
   );
+}
+
+if (payoutStore && config.PAYOUT_PROVIDER === "sandbox") {
+  startPayoutWorker(payoutStore, new SandboxPayoutProvider());
 }
 
 const server = app.listen(config.PORT, () => {

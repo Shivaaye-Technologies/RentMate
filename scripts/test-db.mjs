@@ -65,6 +65,7 @@ for (const test of [
   "push_device_account_switch.sql",
   "verification_eligibility.sql",
   "earnings_and_gifts.sql",
+  "companion_withdrawals.sql",
 ]) {
   try {
     await db.exec(read(`supabase/tests/${test}`));
