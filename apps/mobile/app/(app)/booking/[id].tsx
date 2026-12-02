@@ -1,3 +1,4 @@
+import { GiftSheet } from "../../../src/components/GiftSheet";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Text } from "react-native";
@@ -317,6 +318,12 @@ export default function BookingDetail() {
         busy={busy === "report"}
         onPress={() => void report()}
       />
+      {me &&
+      b.companion_id &&
+      roleIn(b, me) === "member" &&
+      (b.status === "accepted" || b.status === "completed") ? (
+        <GiftSheet companionId={b.companion_id} bookingId={b.id} />
+      ) : null}
       <Button label="Block this person" kind="plain" busy={busy === "block"} onPress={() => void block()} />
       <Button label="Emergency: call 112" kind="danger" onPress={() => void Linking.openURL("tel:112")} />
     </Screen>

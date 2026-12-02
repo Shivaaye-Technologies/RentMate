@@ -4,11 +4,20 @@ import { useAction } from "../live/useAction";
 import { FinancialConfigAdmin } from "./FinancialConfigAdmin";
 import { PaymentAccounts } from "./PaymentAccounts";
 import { VerificationAdmin } from "./VerificationAdmin";
+import { GiftAdmin } from "./GiftAdmin";
 import type { Booking, Review } from "./marketData";
 import { BOOKING_STATUS, COMPANION_STATUS, formatINR, marketError } from "./marketText";
 
 type Section =
-  "overview" | "companions" | "verification" | "bookings" | "reviews" | "accounts" | "payments" | "pricing";
+  | "overview"
+  | "companions"
+  | "verification"
+  | "bookings"
+  | "reviews"
+  | "accounts"
+  | "payments"
+  | "gifts"
+  | "pricing";
 const SECTIONS: { key: Section; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "companions", label: "Companions" },
@@ -17,6 +26,7 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: "reviews", label: "Reviews" },
   { key: "accounts", label: "Suspensions & appeals" },
   { key: "payments", label: "Payment accounts" },
+  { key: "gifts", label: "Gifts & ledgers" },
   { key: "pricing", label: "Token pricing & tax" },
 ];
 
@@ -92,6 +102,7 @@ export function MarketAdmin({ onExit }: { onExit: () => void }) {
             {section === "payments" && !isAdmin && (
               <p className="alert error">Payment configuration is restricted to administrators.</p>
             )}
+            {section === "gifts" && <GiftAdmin />}
             {section === "pricing" && isAdmin && <FinancialConfigAdmin />}
             {section === "pricing" && !isAdmin && (
               <p className="alert error">Financial configuration is restricted to administrators.</p>

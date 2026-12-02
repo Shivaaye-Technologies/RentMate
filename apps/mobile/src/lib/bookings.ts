@@ -84,6 +84,10 @@ export const LEDGER_LABEL: Record<string, string> = {
   message: "Message",
   admin_adjustment: "Adjustment by RentMate",
   refund: "Refund",
+  gift_purchase: "Gift sent",
+  gift_refund: "Gift refunded",
+  token_purchase: "Token pack",
+  purchase_reversal: "Token pack refunded",
 };
 
 /**

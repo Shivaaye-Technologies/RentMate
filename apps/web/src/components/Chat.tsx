@@ -9,6 +9,7 @@ import { verificationErrorMessage } from "../verification";
 import { Photo } from "./Photo";
 import { POLICY_TEXT_BLOCKED } from "../safety";
 import { CallButtons } from "../rtc/CallButtons";
+import { GiftButton } from "./GiftButton";
 
 interface Message {
   id: string;
@@ -200,6 +201,12 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
           </span>
         </button>
         <CallButtons personId={person.id} name={person.displayName} />
+        <GiftButton
+          recipientId={person.id}
+          name={person.displayName}
+          contextType="match"
+          contextId={matchId}
+        />
         <button
           className="icon-btn more"
           aria-label={`Safety options for ${person.displayName}`}

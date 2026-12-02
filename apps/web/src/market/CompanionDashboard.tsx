@@ -1,3 +1,4 @@
+import { EarningsPanel } from "./EarningsPanel";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAction } from "../live/useAction";
 import { BookingsList } from "./BookingsList";
@@ -28,10 +29,11 @@ import {
   type ServiceDraft,
 } from "./marketText";
 
-type Tab = "overview" | "requests" | "services" | "availability" | "messages" | "profile";
+type Tab = "overview" | "requests" | "earnings" | "services" | "availability" | "messages" | "profile";
 const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "requests", label: "Bookings" },
+  { key: "earnings", label: "Earnings" },
   { key: "services", label: "Activities & prices" },
   { key: "availability", label: "Availability" },
   { key: "messages", label: "Messages" },
@@ -169,6 +171,7 @@ export function CompanionDashboard({ me, onExit }: { me: string; onExit: () => v
                 empty="No booking requests yet. Members find you once you're approved and have activities and availability."
               />
             )}
+            {tab === "earnings" && <EarningsPanel />}
             {tab === "services" && <Services me={me} state={state} reload={reload} />}
             {tab === "availability" && (
               <AvailabilityEditor me={me} rows={state.availability} reload={reload} />

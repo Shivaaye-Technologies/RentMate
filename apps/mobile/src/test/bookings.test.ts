@@ -145,3 +145,18 @@ describe("meetup check-in", () => {
     expect(normaliseCheckInCode("1234567")).toBeNull();
   });
 });
+
+describe("wallet history labels", () => {
+  it("label every reason the database allows in the token ledger (newest constraint)", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const dir = new URL("../../../../supabase/migrations/", import.meta.url);
+    let latest: string[] = [];
+    for (const f of readdirSync(dir).sort()) {
+      const sql = readFileSync(new URL(f, dir), "utf8");
+      const m = /add constraint token_ledger_reason_check check \(reason in \(([^)]*)\)\)/.exec(sql);
+      if (m) latest = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+    }
+    expect(latest).toContain("gift_purchase");
+    expect(latest.filter((r) => !(r in LEDGER_LABEL))).toEqual([]);
+  });
+});

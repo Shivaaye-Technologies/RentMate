@@ -41,6 +41,14 @@ export {
   verificationSteps,
   type VerificationStatus,
 } from "../../../web/src/verification";
+// Gifts and companion earnings (the database is the authority).
+export {
+  clawbackNotice,
+  earningsLines,
+  newGiftRequestKey,
+  type EarningsSummary,
+  type GiftItem,
+} from "../../../web/src/gifts";
 export {
   CHILDREN_LABELS,
   detailsFromRow,

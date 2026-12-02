@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { View, Text } from "react-native";
+import { EarningsCard } from "../../src/components/EarningsCard";
 import { TokenStore } from "../../src/components/TokenStore";
 import { LEDGER_LABEL } from "../../src/lib/bookings";
 import { formatIndianNumber } from "../../src/lib/shared";
@@ -174,6 +175,7 @@ export default function Wallet() {
       ) : (
         <Body muted>No wallet activity is available yet.</Body>
       )}
+      <EarningsCard refresh={refresh} />
       <Title>Token packs</Title>
       <TokenStore onChanged={reload} />
       <Body muted>
