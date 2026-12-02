@@ -1,8 +1,9 @@
 # RentMate: handoff from Android Termux to the Claude app
 
 Prepared 2026-12-02 on the Android Termux device. Every status in this document was verified there from files, git
-history and test runs. Where something was not verified, it says so. At the time of writing, **none of the branches
-listed as local-only had been pushed, and nothing had been merged or deployed.**
+history and test runs. Where something was not verified, it says so. **All branches that once existed only on the
+device were published to GitHub on 2026-12-02 without force (§9). Nothing has been merged or deployed.** The
+post-publish state in §6, §7, §9, §10 and §13 was re-verified from a fresh clone against GitHub on 2026-12-02.
 
 Read this file before changing anything. Then read `CLAUDE.md` and, on this branch, `RENTMATE_INTEGRATION_REVIEW.md`,
 `RENTMATE_MIGRATION_RECONCILIATION.md` and `RENTMATE_WEB_REMAINING_WORK.md`.
@@ -147,7 +148,8 @@ A screen alone does not count as done. Evidence is from `web/maps-booking-locati
 
 ## 6. Push notification work (verified 2026-12-02)
 
-Branches `feat/expo-push-sender` (`c895db1`) and `feat/android-push-registration` (`df8ab06`) are not on this branch.
+Branches `feat/expo-push-sender` (`95807fe`: Prettier on top of `c895db1`) and `feat/android-push-registration`
+(`7345ffa`: Prettier on top of `df8ab06`) are stacked on this branch as open PRs #33 and #34. CI passes on both tips.
 
 | Item                                                                                                                                                                          | Status                                                                    | Evidence                                                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -170,44 +172,50 @@ table scan ~108–180 ms, indexed ~12–13 ms); Android needs Firebase/EAS push 
 
 ### Worktrees
 
-| Path                                 | Repository        | Branch                               | HEAD                   | Uncommitted                                                                                                           |
-| ------------------------------------ | ----------------- | ------------------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `~/RentMate-Android`                 | RentMate-Android  | `fix/irl-public-place-proposal`      | `dd6a198`              | 54 entries, kept in place; 51 of them are also in the backup snapshot branch (§8)                                     |
-| `~/RentMate-maps-review`             | RentMate-Android  | `web/maps-booking-location`          | this document's commit | none                                                                                                                  |
-| `~/RentMate-token-fix`               | RentMate-Android  | `fix/token-booking-fail-closed-work` | `f076591`              | none                                                                                                                  |
-| `~/RentMate-web-format`              | RentMate-Android  | `fix/web-token-booking-format`       | `2ecbd7e`              | none                                                                                                                  |
-| `~/rentmate-pr20-contact-guard-sync` | RentMate-Android  | `fix/pr20-contact-guard-sync`        | `aee8224`              | none                                                                                                                  |
-| `~/rentmate-pr20-prettier`           | RentMate-Android  | `chore/pr20-prettier`                | `7c038ce`              | none                                                                                                                  |
-| `~/RentMate-push-fix`                | RentMate-push-fix | `feat/push-notification-foundation`  | `f8cb485`              | none                                                                                                                  |
-| `~/RentMate-push-delivery`           | RentMate-push-fix | `feat/expo-push-sender`              | `c895db1`              | none                                                                                                                  |
-| `~/RentMate-android-push`            | RentMate-push-fix | `feat/android-push-registration`     | `df8ab06`              | none                                                                                                                  |
-| `~/RentMate-work`                    | RentMate-work     | `feature/rentmate-conversion`        | `1cea99b`              | `package-lock.json`: 26 removed `"peer": true` lines from an npm version rewrite, no dependency change. Not committed |
-| `~/RentMate-staging-build-af7825a`   | separate clone    | `staging/rentmate-android`           | `af7825a`              | none                                                                                                                  |
+| Path                                 | Repository        | Branch                               | HEAD      | Uncommitted                                                                                                           |
+| ------------------------------------ | ----------------- | ------------------------------------ | --------- | --------------------------------------------------------------------------------------------------------------------- |
+| `~/RentMate-Android`                 | RentMate-Android  | `fix/irl-public-place-proposal`      | `dd6a198` | 54 entries, kept in place; 51 of them are also in the backup snapshot branch (§8)                                     |
+| `~/RentMate-maps-review`             | RentMate-Android  | `web/maps-booking-location`          | `a1fd0fa` | none                                                                                                                  |
+| `~/RentMate-claude-work`             | fresh clone       | `web/maps-booking-location`          | `a1fd0fa` | none                                                                                                                  |
+| `~/RentMate-token-fix`               | RentMate-Android  | `fix/token-booking-fail-closed-work` | `f076591` | none                                                                                                                  |
+| `~/RentMate-web-format`              | RentMate-Android  | `fix/web-token-booking-format`       | `2ecbd7e` | none                                                                                                                  |
+| `~/rentmate-pr20-contact-guard-sync` | RentMate-Android  | `fix/pr20-contact-guard-sync`        | `aee8224` | none                                                                                                                  |
+| `~/rentmate-pr20-prettier`           | RentMate-Android  | `chore/pr20-prettier`                | `7c038ce` | none                                                                                                                  |
+| `~/RentMate-push-fix`                | RentMate-push-fix | `feat/push-notification-foundation`  | `f8cb485` | none                                                                                                                  |
+| `~/RentMate-push-delivery`           | RentMate-push-fix | `feat/expo-push-sender`              | `c895db1` | none                                                                                                                  |
+| `~/RentMate-android-push`            | RentMate-push-fix | `feat/android-push-registration`     | `df8ab06` | none                                                                                                                  |
+| `~/RentMate-work`                    | RentMate-work     | `feature/rentmate-conversion`        | `1cea99b` | `package-lock.json`: 26 removed `"peer": true` lines from an npm version rewrite, no dependency change. Not committed |
+| `~/RentMate-staging-build-af7825a`   | separate clone    | `staging/rentmate-android`           | `af7825a` | none                                                                                                                  |
 
 Unversioned copies: `~/RentMate-verify-fixes` (git repo without commits) and `~/RentMate-verify-round5` (not git).
-Only unique file found earlier: `20261129100000_booking_profile_access_window.sql` in `~/RentMate-verify-fixes`.
+Only unique file found earlier: `20261129100000_booking_profile_access_window.sql` in `~/RentMate-verify-fixes`. It is
+now preserved on GitHub in `backup/verify-fixes-booking-profile-access-window` (`a7c356f`, on top of `03cb22c`).
 
-### Branches with commits that exist only on this device
+### Branches published from this device on 2026-12-02
 
-| Branch                                 | Commits (oldest first)                                                                                              |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `web/maps-booking-location`            | `6705502 99b3798 f198192 0a91c73 8435d20 5a41c6e 4c6c075 10a1a77 9b89595`, then the commit adding this document     |
-| `feat/expo-push-sender`                | `bf44510 b9938da 6ae3495 5ce3a6a db349c3 d4ccebd c895db1`                                                           |
-| `feat/android-push-registration`       | `1ac62d6 df8ab06`                                                                                                   |
-| `fix/irl-public-place-proposal`        | `37d86ee dd6a198` (diverged from GitHub: do not merge; it still has the old `20261128120000_contact_guard_v2` name) |
-| `backup/rentmate-android-wip-20261202` | `03cb22c` on top of `dd6a198` (snapshot of the uncommitted work, §8)                                                |
-| `backup/stash-0`                       | `a4403a0 b0ec960` (= `stash@{0}`, "local engineering docs backup")                                                  |
-| `backup/stash-1`                       | `3f55ed8 f9d7834` (= `stash@{1}`, "local payment admin and docs backup")                                            |
-| `backup/stash-2`                       | `66b6b33 9d594c3` (= `stash@{2}`, "local MarketAdmin backup")                                                       |
-| `backup/stash-3`                       | `4d2e2fc 13a10b8` (= `stash@{3}`, "local engineering docs backup")                                                  |
+| Branch                                              | Commits (oldest first)                                                                                                                                                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web/maps-booking-location`                         | `6705502 99b3798 f198192 0a91c73 8435d20 5a41c6e 4c6c075 10a1a77 9b89595 a1fd0fa` (`a1fd0fa` added this document)                                                                                       |
+| `feat/expo-push-sender`                             | `bf44510 b9938da 6ae3495 5ce3a6a db349c3 d4ccebd c895db1 95807fe` (`95807fe`: Prettier fix; CI failed on `c895db1`, passes on `95807fe`)                                                                |
+| `feat/android-push-registration`                    | `1ac62d6 df8ab06 7345ffa` (`7345ffa`: Prettier fix)                                                                                                                                                     |
+| `fix/irl-public-place-proposal` (local)             | `37d86ee dd6a198`, published as `backup/irl-public-place-proposal-local-dd6a198`. Diverged from GitHub's branch of that name: do not merge; it still has the old `20261128120000_contact_guard_v2` name |
+| `backup/rentmate-android-wip-20261202`              | `03cb22c` on top of `dd6a198` (snapshot of the uncommitted work, §8)                                                                                                                                    |
+| `backup/verify-fixes-booking-profile-access-window` | `a7c356f` on top of `03cb22c` (the unique migration from `~/RentMate-verify-fixes`; backup, not for merge)                                                                                              |
+| `backup/stash-0`                                    | `a4403a0 b0ec960` (= `stash@{0}`, "local engineering docs backup")                                                                                                                                      |
+| `backup/stash-1`                                    | `3f55ed8 f9d7834` (= `stash@{1}`, "local payment admin and docs backup")                                                                                                                                |
+| `backup/stash-2`                                    | `66b6b33 9d594c3` (= `stash@{2}`, "local MarketAdmin backup")                                                                                                                                           |
+| `backup/stash-3`                                    | `4d2e2fc 13a10b8` (= `stash@{3}`, "local engineering docs backup")                                                                                                                                      |
 
 The four stashes still exist in `~/RentMate-Android`; the `backup/stash-*` branches point at the same commits.
 
 ### GitHub (`Shivaaye-Technologies/RentMate`)
 
 - Default branch: `feature/rentmate-conversion` (`1cea99b`). `main`: `b34bf5b` (**auto-deploys to Render**).
-- 34 branches; the device's remote-tracking refs matched GitHub exactly on 2026-12-02.
+- 44 branches: 34 that existed before, plus the 10 published on 2026-12-02 (the table above, except the local
+  `fix/irl-public-place-proposal` row, which was published under its `backup/` name).
 - Branches to preserve on GitHub: all existing ones. Nothing should be deleted or force-pushed.
+- **No branch protection** exists on `main`, the default branch or `web/maps-booking-location`. The approval rules in
+  §12 are the only safeguard, and `main` auto-deploys to Render.
 
 ### Backups in `~/storage/downloads/`
 
@@ -244,10 +252,11 @@ None of these files has been renamed or edited.
 
 ---
 
-## 9. GitHub publishing plan (requires GitHub authentication, which is still pending)
+## 9. GitHub publishing (completed 2026-12-02)
 
-Every push uses an explicit destination (several local branches track a different remote branch) and never `--force`.
-All destination names were new on GitHub when last checked.
+These commands were run on 2026-12-02 and are kept as a record; do not run them again. Every push used an explicit
+destination (several local branches track a different remote branch) and never `--force`. All destination names were
+new on GitHub at the time.
 
 ```bash
 # 1. Re-check that none of the names exist on GitHub yet (read-only)
@@ -275,22 +284,28 @@ git push origin \
 git -C ~/RentMate-Android ls-remote --heads origin
 ```
 
-Expected tips: `web/maps-booking-location` = the commit adding this document; `feat/expo-push-sender` `c895db1`;
-`feat/android-push-registration` `df8ab06`; `backup/irl-public-place-proposal-local-dd6a198` `dd6a198`;
-`backup/rentmate-android-wip-20261202` `03cb22c`; `backup/stash-0` `b0ec960`; `backup/stash-1` `f9d7834`;
-`backup/stash-2` `9d594c3`; `backup/stash-3` `13a10b8`.
+GitHub tips verified after publishing: `web/maps-booking-location` `a1fd0fa`; `feat/expo-push-sender` `95807fe`
+(contains `c895db1`); `feat/android-push-registration` `7345ffa` (contains `df8ab06`);
+`backup/irl-public-place-proposal-local-dd6a198` `dd6a198`; `backup/rentmate-android-wip-20261202` `03cb22c`;
+`backup/verify-fixes-booking-profile-access-window` `a7c356f`; `backup/stash-0` `b0ec960`; `backup/stash-1`
+`f9d7834`; `backup/stash-2` `9d594c3`; `backup/stash-3` `13a10b8`. Later reviewed commits may move the first three
+tips forward; they must still contain these commits.
 
 Intentionally not published: the 54 entries as working changes (preserved locally and in the snapshot branch),
 `~/RentMate-work/package-lock.json` (generated rewrite).
 
-### Integration order after publishing (each step a reviewed PR)
+### Integration order (each step a reviewed PR, merged only with owner approval)
 
-1. `web/maps-booking-location` into its stack base, with CI green (including `test:db:concurrency`, which needs real
-   PostgreSQL and could not run on the device).
-2. `feat/expo-push-sender` on top. Keep `20261130110000_push_device_registry` (the maps branch's rename): the push
+PR #32 (`web/maps-booking-location` into `feat/topbar-token-balance`) sits on an open chain: #20
+(`fix/irl-public-place-proposal` into `feature/rentmate-round5`) → #21 → #22 → #23 → #32. Those must be reviewed and
+merged in that order first.
+
+1. PR #32: `web/maps-booking-location` into its stack base, with CI green (CI passes on `a1fd0fa`; confirm it includes
+   `test:db:concurrency`, which needs real PostgreSQL and could not run on the device).
+2. PR #33: `feat/expo-push-sender` on top. Keep `20261130110000_push_device_registry` (the maps branch's rename): the push
    branch still has `20261130100000_push_device_registry`, which collides with `20261130100000_disable_demo_mode`.
    Expected overlap: `apps/api/src/push/payload.ts`. Re-run `npm run test:policy` and `npm run test:rollback`.
-3. `feat/android-push-registration` (overlaps the maps branch only in `apps/mobile/app.config.ts`, on different lines;
+3. PR #34: `feat/android-push-registration` (overlaps the maps branch only in `apps/mobile/app.config.ts`, on different lines;
    changes `apps/mobile/package-lock.json` and bumps Expo to `~58.1.0`). Run ESLint in CI: it could not run on the
    device for this branch.
 
@@ -298,7 +313,9 @@ Intentionally not published: the 54 entries as working changes (preserved locall
 
 ## 10. Outstanding work, by priority
 
-1. Authenticate to GitHub and publish the branches in §9 (owner action and approval).
+1. ~~Authenticate to GitHub and publish the branches in §9~~ (done 2026-12-02). Next: review and merge the PR stack in
+   order (#20 → #21 → #22 → #23 → #32, then #33 and #34), each with owner approval. Confirm `test:db:concurrency` runs
+   in CI.
 2. Staging migration reconciliation (see `RENTMATE_MIGRATION_RECONCILIATION.md`): apply by name only, with approval.
 3. Google place-name and address retention: adopt the place-ID-only design or get written approval.
 4. Push worker, event producers, outbox `recipient_id` index, Firebase/EAS credentials, `sw.js` `url`/`path` fix.
@@ -341,8 +358,9 @@ Explicit owner approval is required for each of these:
 
 ## 13. How Claude should resume
 
-1. Confirm the branches in §9 exist on GitHub with the expected tips. If any is missing, stop: that work is still
-   only on the Termux device.
+1. Confirm the branches in §9 exist on GitHub at the listed tips, or at newer tips that still contain them (check with
+   `git merge-base --is-ancestor <listed-tip> origin/<branch>`). If any is missing or no longer contains its listed
+   tip, stop and ask the owner.
 2. Never reset, clean, force-push, rebase or amend published branches. Work on new feature branches.
 3. Run the commands in §11 before changing anything, and report the results exactly.
 4. Continue with §10 in order, stopping at every approval gate in §12.
