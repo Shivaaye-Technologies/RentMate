@@ -16,14 +16,37 @@ const migrations = readdirSync(join(root, "supabase/migrations")).sort();
 /** Newest first. Each step undoes `migrations` with `rollback`; `suites` test those migrations once re-applied. */
 const STEPS = [
   {
+    migrations: ["20261201120000_no_show_respects_meetup_evidence_forward.sql"],
+    rollback: "docs/rollback/20261201_no_show_respects_meetup_evidence_forward.rollback.sql",
+    suites: ["booking_otp_release.sql", "booking_no_show_evidence.sql", "schema_security_audit.sql"],
+  },
+  {
+    migrations: [
+      "20261201100000_booking_meeting_place.sql",
+      "20261201110000_meeting_place_coordinate_retention.sql",
+    ],
+    rollback: "docs/rollback/20261201_booking_meeting_place.rollback.sql",
+    suites: ["booking_meeting_place.sql", "schema_security_audit.sql"],
+  },
+  {
     migrations: ["20261128100000_booking_otp_release.sql"],
     rollback: "docs/rollback/20261128_booking_otp_release.rollback.sql",
     suites: ["booking_checkin_and_settlement.sql", "booking_otp_release.sql", "schema_security_audit.sql"],
   },
   {
-    migrations: ["20261128090000_contact_info_guard.sql", "20261129180000_contact_guard_v2.sql"],
+    migrations: [
+      "20261128090000_contact_info_guard.sql",
+      "20261129180000_contact_guard_v2.sql",
+      "20261202100000_contact_guard_v3_false_positives.sql",
+    ],
     rollback: "docs/rollback/20261128_contact_info_guard.rollback.sql",
-    suites: ["rls_flow.sql", "marketplace.sql", "contact_info_guard.sql"],
+    suites: [
+      "rls_flow.sql",
+      "marketplace.sql",
+      "contact_info_guard.sql",
+      "contact_guard_v2.sql",
+      "contact_guard_v3.sql",
+    ],
   },
   {
     // Standalone: rehearsed on its own and kept applied while older steps are rehearsed. Without these grants the

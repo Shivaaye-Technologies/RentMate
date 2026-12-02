@@ -43,6 +43,7 @@ describe("companion forms refuse contact details", () => {
       title: "Coffee chat",
       pricing: "hourly",
       priceInr: "900",
+      priceTokens: "",
       minMinutes: "60",
       maxMinutes: "120",
     };
@@ -131,11 +132,15 @@ describe("forms check what the database checks", () => {
       description: "",
       pricing: "hourly" as const,
       price: "800",
+      priceTokens: "",
       minMinutes: "60",
       maxMinutes: "120",
     };
     expect(validateService(ok)).toEqual({});
     expect(validateService({ ...ok, price: "50" }).price).toMatch(/₹100/);
+    expect(validateService({ ...ok, priceTokens: "0" }).priceTokens).toMatch(/1 to 100,000 TKN/);
+    expect(validateService({ ...ok, priceTokens: "750" })).toEqual({});
+    expect(validateService({ ...ok, priceTokens: "" })).toEqual({});
     expect(validateService({ ...ok, minMinutes: "120", maxMinutes: "60" }).maxMinutes).toBeTruthy();
     expect(validateService({ ...ok, category: "" }).category).toBeTruthy();
   });
@@ -237,7 +242,7 @@ describe("screens", () => {
       createElement(BookingForm, { service, settings, onCancel: () => {}, onBooked: () => {} }),
     );
     expect(html).toContain("₹800");
-    expect(html).toContain("Payment is not taken in the app");
+    expect(html).toContain("legacy non-token booking request will be used");
     expect(html).toContain("non-sexual social companionship in a public place");
     expect(html).toContain("Free cancellation until 24 hours");
     expect(html).toMatch(/disabled=""[^>]*>Send booking request/);
@@ -270,6 +275,7 @@ describe("screens", () => {
     expect(html).toContain("Pune · Baner");
     expect(html).toContain("From ₹800");
     expect(html).toContain("★ 4.8 (12)");
+    expect(html).toContain("Companion");
     expect(html).toContain("Verified");
     expect(html).not.toMatch(/@|phone|address/i);
   });
@@ -321,7 +327,7 @@ describe("screens", () => {
     );
     expect(asMember).not.toContain(">Accept<");
     expect(asMember).toContain(">Cancel booking<");
-    expect(asMember).toContain("payment not collected in the app");
+    expect(asMember).toContain("legacy booking");
   });
 
   it("only the booking member is offered a review, once", () => {

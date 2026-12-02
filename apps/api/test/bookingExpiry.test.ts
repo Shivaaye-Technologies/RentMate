@@ -134,4 +134,23 @@ describe("booking expiry job", () => {
       "[api] completed 1 finished booking(s) after the dispute window",
     ]);
   });
+
+  it("clears cached map coordinates and keeps going when that fails", async () => {
+    const logs: string[] = [];
+    const job = startBookingExpiry(
+      {
+        expire: async () => 0,
+        purgePlaceCoordinates: async () => {
+          throw new Error("offline");
+        },
+        noShow: async () => 0,
+        settle: async () => ({ completed: 0, heldForReview: 0 }),
+      },
+      3_600_000,
+      (m) => logs.push(m),
+    );
+    await job.tick();
+    job.stop();
+    expect(logs).toEqual(["[api] map coordinate purge failed: offline"]);
+  });
 });

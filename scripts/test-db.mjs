@@ -52,12 +52,17 @@ for (const test of [
   "admin_role_tiers.sql",
   "booking_expiry_job.sql",
   "contact_info_guard.sql",
+  "contact_guard_v2.sql",
+  "contact_guard_v3.sql",
   "booking_otp_release.sql",
+  "booking_no_show_evidence.sql",
+  "booking_meeting_place.sql",
   "booking_checkin_and_settlement.sql",
   "live_room_for_restricted.sql",
   "booking_settlement_reversal.sql",
   "api_role_grants.sql",
   "schema_security_audit.sql",
+  "push_device_account_switch.sql",
 ]) {
   try {
     await db.exec(read(`supabase/tests/${test}`));

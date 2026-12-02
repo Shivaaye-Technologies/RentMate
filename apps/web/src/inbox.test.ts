@@ -4,6 +4,7 @@ import type { Person } from "./api";
 import {
   alertsFor,
   buildNotices,
+  prefsOf,
   dayLabel,
   shortTime,
   startsNewDay,
@@ -72,6 +73,21 @@ describe("buildNotices", () => {
       { likes: false, matches: false },
     );
     expect(n).toEqual([]);
+  });
+});
+
+describe("notification preference defaults", () => {
+  it("enables activity categories by default but keeps nearby activity opt-in", () => {
+    expect(prefsOf(null)).toEqual({
+      likes: true,
+      matches: true,
+      messages: true,
+      bookings: true,
+      booking_reminders: true,
+      calls: true,
+      nearby: false,
+      system: true,
+    });
   });
 });
 

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAction } from "../live/useAction";
 import { Photo } from "../components/Photo";
+import {
+  BookingLocationPicker,
+  choiceLabel,
+  choicePayload,
+  type PlaceChoice,
+} from "../maps/BookingLocationPicker";
+import { mapsApi } from "../maps/mapsApi";
 import { BookingsList } from "./BookingsList";
 import { MarketChat } from "./MarketChat";
 import {
@@ -206,6 +213,7 @@ export function CompanionCards({
             <span className="companion-body">
               <strong>
                 {c.display_name}
+                <span className="pill">Companion</span>
                 {c.verified && <span className="pill status-accepted"> Verified</span>}
               </strong>
               <span>{c.headline}</span>
@@ -614,8 +622,11 @@ function CompanionView({
                       <strong>{s.title}</strong>{" "}
                       <span className="muted small">· {labels[s.category] ?? s.category}</span>
                       <div className="small">
-                        {formatINR(s.price_inr)} {s.pricing === "hourly" ? "per hour" : "per session"} ·{" "}
-                        {minutesLabel(s.min_minutes)}–{minutesLabel(s.max_minutes)}
+                        {s.price_tokens == null
+                          ? formatINR(s.price_inr)
+                          : `${s.price_tokens.toLocaleString("en-IN")} TKN`}{" "}
+                        {s.pricing === "hourly" ? "per hour" : "per session"} · {minutesLabel(s.min_minutes)}–
+                        {minutesLabel(s.max_minutes)}
                       </div>
                       {s.description && <p className="muted small">{s.description}</p>}
                     </div>
@@ -693,12 +704,45 @@ export function BookingForm({
 }) {
   const [start, setStart] = useState("");
   const [minutes, setMinutes] = useState(service.min_minutes);
-  const [meeting, setMeeting] = useState("");
+  const [place, setPlace] = useState<PlaceChoice | null>(null);
   const [note, setNote] = useState("");
   const [agree, setAgree] = useState(false);
-  const [key] = useState(newIdempotencyKey);
+  const [key, setKey] = useState(newIdempotencyKey);
   const [problem, setProblem] = useState<string | null>(null);
+  const [quote, setQuote] = useState<Awaited<ReturnType<typeof marketApi.tokenQuote>> | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
   const { busy, run, messages } = useAction(async () => undefined);
+
+  useEffect(() => {
+    setKey(newIdempotencyKey());
+  }, [service.id, minutes, start]);
+
+  useEffect(() => {
+    let active = true;
+    setQuote(null);
+    setQuoteError(null);
+    if (service.price_tokens == null) return;
+    setQuoteLoading(true);
+    void marketApi
+      .tokenQuote(service.id, minutes)
+      .then(
+        (value) => {
+          if (active) setQuote(value);
+        },
+        (error: unknown) => {
+          if (active) {
+            setQuoteError(error instanceof Error ? error.message : "Token quote unavailable.");
+          }
+        },
+      )
+      .finally(() => {
+        if (active) setQuoteLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [service.id, service.price_tokens, minutes]);
   const durations: number[] = [];
   for (let m = service.min_minutes; m <= service.max_minutes; m += 30) durations.push(m);
   if (!durations.includes(service.max_minutes)) durations.push(service.max_minutes);
@@ -706,24 +750,63 @@ export function BookingForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const p = bookingProblem(start, minutes, meeting, {
-      minMinutes: service.min_minutes,
-      maxMinutes: service.max_minutes,
-      minNoticeHours: settings.min_notice_hours,
-    });
+    const p = bookingProblem(
+      start,
+      minutes,
+      !place ? "" : place.kind === "google_place" ? place.place.name : choiceLabel(place),
+      {
+        minMinutes: service.min_minutes,
+        maxMinutes: service.max_minutes,
+        minNoticeHours: settings.min_notice_hours,
+      },
+    );
     setProblem(p);
     if (p) return;
+    const pricedInTokens = service.price_tokens != null;
+    if (
+      pricedInTokens &&
+      (!quote || quoteLoading || quoteError || !quote.token_booking_available || !quote.enough_tokens)
+    ) {
+      setProblem(
+        quoteError ??
+          (quoteLoading
+            ? "Checking your token quote…"
+            : !quote
+              ? "Token quote unavailable. No booking was created."
+              : !quote.token_booking_available
+                ? "Token booking is not enabled for both test accounts."
+                : "You do not have enough tokens for this booking."),
+      );
+      return;
+    }
     const ok = await run(
-      () =>
-        marketApi.requestBooking({
+      async () => {
+        const args = {
           service: service.id,
           startsAt: new Date(start).toISOString(),
           minutes,
-          meetingPoint: meeting,
+          meetingPoint: place ? choiceLabel(place).slice(0, 120) : "",
           note,
           key,
-        }),
-      "Request sent. The companion will accept or decline.",
+        };
+        const id = pricedInTokens
+          ? await marketApi.requestTokenBooking(args)
+          : await marketApi.requestBooking(args);
+        // Attach the map place. The server looks a Google place up itself; a failure leaves the typed text in place.
+        if (place && typeof id === "string") {
+          try {
+            await mapsApi.setBookingPlace(id, choicePayload(place));
+          } catch {
+            setProblem(
+              "Booking sent, but the map pin could not be saved. Open the booking to pin the place again.",
+            );
+          }
+        }
+        return id;
+      },
+      pricedInTokens
+        ? "Booking requested and tokens held securely."
+        : "Request sent. The companion will accept or decline.",
     );
     if (ok) onBooked();
   }
@@ -745,30 +828,37 @@ export function BookingForm({
           ))}
         </select>
       </label>
-      <label className="field">
+      <div className="field">
         <span>Public meeting place</span>
-        <input
-          value={meeting}
-          maxLength={120}
-          placeholder="e.g. Cafe Goodluck, FC Road"
-          onChange={(e) => setMeeting(e.target.value)}
-          required
-        />
-        <small className="muted">A cafe, restaurant or venue. Never a home or hotel room.</small>
-      </label>
+        <BookingLocationPicker value={place} onChange={setPlace} />
+        <small className="muted">
+          A cafe, restaurant, mall, park or public attraction. Never a home or hotel room. The companion sees
+          this place and map, and can suggest another one.
+        </small>
+      </div>
       <label className="field">
         <span>Note for the companion (optional)</span>
         <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       <div className="price-summary">
-        <span>Estimated price</span>
-        <strong>{formatINR(estimate)}</strong>
+        <span>{service.price_tokens == null ? "Estimated price" : "Token booking quote"}</span>
+        <strong>
+          {service.price_tokens == null
+            ? formatINR(estimate)
+            : quote
+              ? `${quote.gross_tokens.toLocaleString("en-IN")} TKN`
+              : quoteLoading
+                ? "Checking quote…"
+                : "Quote unavailable"}
+        </strong>
         <small className="muted">
-          {service.pricing === "hourly"
-            ? `${formatINR(service.price_inr)} per hour × ${minutesLabel(minutes)}`
-            : "Fixed price per session"}
-          . The final price is calculated by RentMate when you send the request. Payment is not taken in the
-          app.
+          {service.price_tokens == null
+            ? "This service is unpriced in tokens; the legacy non-token booking request will be used."
+            : quoteError
+              ? quoteError
+              : quote
+                ? `${quote.available_balance.toLocaleString("en-IN")} TKN available · ${quote.enough_tokens ? "sufficient balance" : "insufficient balance"} · server policy ${quote.policy_version}`
+                : "A server quote is required before you can request this booking."}
         </small>
       </div>
       <p className="small muted">
@@ -788,8 +878,21 @@ export function BookingForm({
       )}
       {messages}
       <div className="row-wrap">
-        <button className="btn dark" disabled={busy || !agree}>
-          {busy ? "Sending…" : "Send booking request"}
+        <button
+          className="btn dark"
+          disabled={
+            busy ||
+            !agree ||
+            quoteLoading ||
+            (service.price_tokens != null &&
+              (!quote || !!quoteError || !quote.token_booking_available || !quote.enough_tokens))
+          }
+        >
+          {busy
+            ? "Sending…"
+            : service.price_tokens == null
+              ? "Send booking request"
+              : "Request booking with TKN"}
         </button>
         <button type="button" className="btn" onClick={onCancel}>
           Cancel

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { prefsOf } from "../inbox";
-import { notificationPermission, requestNotificationPermission, type Permission } from "../notify";
+import { enableWebPush, notificationPermission, type Permission } from "../notify";
 import { coarse, type NotifyPrefs, type ProfileRow } from "../profile";
 import { saveProfileFields } from "../profileApi";
 import { supabase } from "../supabase";
@@ -91,6 +91,41 @@ export function NotificationSettings({
         disabled={busy}
         onChange={(v) => void setPref("messages", v)}
       />
+      <Toggle
+        label="Booking updates"
+        hint="Booking requests, confirmations and cancellations"
+        checked={prefs.bookings}
+        disabled={busy}
+        onChange={(v) => void setPref("bookings", v)}
+      />
+      <Toggle
+        label="Booking reminders"
+        hint="Upcoming booking and meetup reminders"
+        checked={prefs.booking_reminders}
+        disabled={busy}
+        onChange={(v) => void setPref("booking_reminders", v)}
+      />
+      <Toggle
+        label="Voice and video calls"
+        hint="Incoming calls and missed-call alerts"
+        checked={prefs.calls}
+        disabled={busy}
+        onChange={(v) => void setPref("calls", v)}
+      />
+      <Toggle
+        label="Nearby activity"
+        hint="Nearby discovery activity; requires location sharing"
+        checked={prefs.nearby}
+        disabled={busy}
+        onChange={(v) => void setPref("nearby", v)}
+      />
+      <Toggle
+        label="Account and safety"
+        hint="Verification, security and important account updates"
+        checked={prefs.system}
+        disabled={busy}
+        onChange={(v) => void setPref("system", v)}
+      />
       {error && (
         <p className="alert error" role="alert">
           {error}
@@ -99,8 +134,8 @@ export function NotificationSettings({
 
       <h3>Browser alerts</h3>
       <p className="muted small">
-        Alerts appear on this device while RentMate is open in a browser tab, even in the background. When the
-        site is closed you won't get alerts yet; check the bell when you come back.
+        Allow notifications and register this browser to receive supported push alerts when RentMate is not
+        open. You can change browser permission in site settings.
       </p>
       {permission === "unsupported" && <p className="alert info">This browser doesn't support alerts.</p>}
       {permission === "denied" && (
@@ -109,11 +144,36 @@ export function NotificationSettings({
           allow notifications.
         </p>
       )}
-      {permission === "granted" && <p className="alert info">Alerts are on for this browser.</p>}
+      {permission === "granted" && (
+        <>
+          <p className="alert info">
+            Browser notifications are allowed. Enable background delivery for this browser.
+          </p>
+          <button
+            className="btn block"
+            disabled={busy}
+            onClick={() =>
+              void enableWebPush()
+                .then(setPermission)
+                .catch((e) =>
+                  setError(e instanceof Error ? e.message : "Could not enable browser notifications."),
+                )
+            }
+          >
+            <Icon name="bell" size={18} /> Enable background notifications
+          </button>
+        </>
+      )}
       {permission === "default" && (
         <button
           className="btn block"
-          onClick={() => void requestNotificationPermission().then(setPermission)}
+          onClick={() =>
+            void enableWebPush()
+              .then(setPermission)
+              .catch((e) =>
+                setError(e instanceof Error ? e.message : "Could not enable browser notifications."),
+              )
+          }
         >
           <Icon name="bell" size={18} /> Allow browser alerts
         </button>

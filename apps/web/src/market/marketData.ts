@@ -44,6 +44,7 @@ export interface Service {
   description: string;
   pricing: "hourly" | "session";
   price_inr: number;
+  price_tokens?: number | null;
   min_minutes: number;
   max_minutes: number;
   active: boolean;
@@ -79,6 +80,38 @@ export interface Booking {
   payment_status: string;
   created_at: string;
   checked_in_at?: string | null;
+  token_hold_status?: string | null;
+  token_gross?: number | null;
+  token_creator_earnings?: number | null;
+  token_commission?: number | null;
+  token_confirmed_by_me?: boolean;
+  token_confirmations?: number;
+  meeting_place_kind?: "google_place" | "custom" | null;
+  meeting_place_id?: string | null;
+  meeting_place_name?: string | null;
+  meeting_place_address?: string | null;
+  meeting_lat?: number | null;
+  meeting_lng?: number | null;
+  meeting_place_confirmed_at?: string | null;
+}
+
+export interface BookingTokenQuote {
+  gross_tokens: number;
+  available_balance: number;
+  enough_tokens: boolean;
+  token_booking_available: boolean;
+  policy_version: string;
+}
+
+export interface BookingTokenState {
+  gross_tokens: number;
+  hold_status: string;
+  commission_pct: number;
+  creator_tokens: number;
+  commission_tokens: number;
+  policy_version: string;
+  confirmed_by_me: boolean;
+  confirmations: number;
 }
 
 export interface Review {
@@ -227,7 +260,7 @@ export const marketApi = {
     let q = supabase
       .from("companion_services")
       .select(
-        "id, companion_id, category, title, description, pricing, price_inr, min_minutes, max_minutes, active",
+        "id, companion_id, category, title, description, pricing, price_inr, price_tokens, min_minutes, max_minutes, active",
       )
       .eq("companion_id", companion)
       .order("price_inr");
@@ -285,12 +318,40 @@ export const marketApi = {
       p_note: a.note.trim(),
       p_idempotency_key: a.key,
     }),
+  tokenQuote: async (service: string, minutes: number) => {
+    const rows = await rpc<BookingTokenQuote[]>("booking_token_quote", {
+      p_service: service,
+      p_minutes: minutes,
+    });
+    if (!rows[0]) throw new Error("The token quote is unavailable. No booking was created.");
+    return rows[0];
+  },
+  requestTokenBooking: (a: {
+    service: string;
+    startsAt: string;
+    minutes: number;
+    meetingPoint: string;
+    note: string;
+    key: string;
+  }) =>
+    rpc<string>("booking_request_with_tokens", {
+      p_service: a.service,
+      p_starts_at: a.startsAt,
+      p_minutes: a.minutes,
+      p_meeting_point: a.meetingPoint.trim(),
+      p_note: a.note.trim(),
+      p_idempotency_key: a.key,
+    }),
+  bookingTokens: async (booking: string) => {
+    const rows = await rpc<BookingTokenState[]>("my_booking_tokens", { p_booking: booking });
+    return rows[0] ?? null;
+  },
   myBookings: async () =>
     list(
       (await supabase
         .from("bookings")
         .select(
-          "id, reference, member_id, companion_id, service_title, category, pricing, starts_at, ends_at, duration_minutes, timezone, price_inr, commission_pct, meeting_point, note, status, cancellation_policy, late_cancellation, payment_status, created_at, checked_in_at",
+          "id, reference, member_id, companion_id, service_title, category, pricing, starts_at, ends_at, duration_minutes, timezone, price_inr, commission_pct, meeting_point, note, status, cancellation_policy, late_cancellation, payment_status, created_at, checked_in_at, meeting_place_kind, meeting_place_id, meeting_place_name, meeting_place_address, meeting_lat, meeting_lng, meeting_place_confirmed_at",
         )
         .order("starts_at", { ascending: false })
         .limit(300)) as Result<Booking[]>,

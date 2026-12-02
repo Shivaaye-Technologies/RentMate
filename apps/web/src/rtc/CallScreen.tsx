@@ -1,3 +1,4 @@
+import { CallMeetingPlace } from "../maps/CallMeetingPlace";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { RemoteParticipant } from "livekit-client";
 import {
@@ -235,6 +236,10 @@ export function CallScreen({ me, callId, onExit }: { me: string; callId: string;
           )}
         </div>
       )}
+
+      {call && !finished ? (
+        <CallMeetingPlace me={me} peer={call.caller_id === me ? call.callee_id : call.caller_id} />
+      ) : null}
 
       <footer className="call-controls">
         {!finished ? (

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { BookingMeetingMap } from "../maps/BookingMeetingMap";
+import { useEffect, useState } from "react";
 import { useAction } from "../live/useAction";
 import { marketApi, type Booking, type Review } from "./marketData";
 import {
@@ -101,7 +102,24 @@ export function BookingCard({
   const [mode, setMode] = useState<null | "cancel" | "dispute" | "review" | "reject">(null);
   const [text, setText] = useState("");
   const [rating, setRating] = useState(5);
+  const [tokenState, setTokenState] = useState<Awaited<ReturnType<typeof marketApi.bookingTokens>> | null>(
+    null,
+  );
   const can = bookingActions(b, me);
+  useEffect(() => {
+    let active = true;
+    void marketApi.bookingTokens(b.id).then(
+      (value) => {
+        if (active) setTokenState(value);
+      },
+      () => {
+        if (active) setTokenState(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [b.id]);
   const isCompanion = b.companion_id === me;
   const other = isCompanion ? b.member_id : b.companion_id;
   const canReview = !isCompanion && b.status === "completed" && !reviewed;
@@ -119,13 +137,40 @@ export function BookingCard({
       <p>
         {when(b.starts_at, b.timezone)} · {minutesLabel(b.duration_minutes)} · {b.meeting_point}
       </p>
-      <p>
-        <strong>{formatINR(b.price_inr)}</strong>{" "}
-        <span className="muted small">
-          {b.pricing === "session" ? "fixed price" : "hourly rate × duration"} · payment not collected in the
-          app
-        </span>
-      </p>
+      {tokenState ? (
+        <div className="price-summary">
+          <strong>{tokenState.gross_tokens.toLocaleString("en-IN")} TKN held</strong>
+          <span className="muted small">
+            Hold: {tokenState.hold_status} · Companion pending:{" "}
+            {tokenState.creator_tokens.toLocaleString("en-IN")} TKN · Platform commission:{" "}
+            {tokenState.commission_tokens.toLocaleString("en-IN")} TKN
+          </span>
+          {tokenState.hold_status === "frozen" && (
+            <p className="alert">Tokens are frozen while RentMate moderators review this booking.</p>
+          )}
+          {tokenState.hold_status === "released" && (
+            <p className="muted small">The token hold was released back to the member.</p>
+          )}
+          {tokenState.hold_status === "settled" && (
+            <p className="muted small">
+              Booking tokens have been settled to pending companion earnings. They are not withdrawable.
+            </p>
+          )}
+          {b.status === "accepted" && tokenState.hold_status === "held" && (
+            <p className="muted small">
+              Completion confirmations: {tokenState.confirmations}/2{" "}
+              {tokenState.confirmed_by_me ? "· You confirmed" : ""}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p>
+          <strong>{formatINR(b.price_inr)}</strong>{" "}
+          <span className="muted small">
+            {b.pricing === "session" ? "fixed price" : "hourly rate × duration"} · legacy booking
+          </span>
+        </p>
+      )}
       {b.note && <p className="muted small">Note: {b.note}</p>}
       {b.late_cancellation && <p className="muted small">Cancelled inside the free-cancellation window.</p>}
       <details>
@@ -134,6 +179,15 @@ export function BookingCard({
       </details>
 
       <CheckInPanel b={b} me={me} reload={reload} />
+      {["requested", "pending", "accepted", "completed", "disputed"].includes(b.status) ? (
+        <details className="meeting-details">
+          <summary>
+            📍 {b.meeting_place_name ?? b.meeting_point}
+            {b.meeting_place_confirmed_at ? " · confirmed" : ""}
+          </summary>
+          <BookingMeetingMap booking={b} me={me} onChanged={() => void reload()} />
+        </details>
+      ) : null}
 
       {messages}
 

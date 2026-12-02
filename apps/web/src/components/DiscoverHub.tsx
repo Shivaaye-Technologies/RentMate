@@ -161,7 +161,7 @@ export function DiscoverHub({
                   </span>
                 )}
                 <span className="tile-name">
-                  {p.displayName}, {p.age}
+                  {p.displayName}, {p.age} {p.verified && <VerifiedBadge size={15} />}
                   {p.online && <i className="dot-online small" />}
                 </span>
                 {p.distanceKm != null && <span className="tile-dist">{p.distanceKm} km</span>}
