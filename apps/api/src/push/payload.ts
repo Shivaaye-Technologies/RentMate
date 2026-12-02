@@ -51,12 +51,20 @@ const COPY: Record<PushEventKind, { category: PushCategory; body: string; path: 
   booking_accepted: { category: "bookings", body: "A booking was accepted.", path: "/#bookings" },
   booking_confirmed: { category: "bookings", body: "A booking was confirmed.", path: "/#bookings" },
   booking_cancelled: { category: "bookings", body: "A booking was updated.", path: "/#bookings" },
-  booking_reminder: { category: "booking_reminders", body: "You have an upcoming booking.", path: "/#bookings" },
+  booking_reminder: {
+    category: "booking_reminders",
+    body: "You have an upcoming booking.",
+    path: "/#bookings",
+  },
   call_incoming: { category: "calls", body: "You have an incoming call.", path: "/#chats" },
   call_missed: { category: "calls", body: "You missed a call.", path: "/#chats" },
   nearby_activity: { category: "nearby", body: "There is new nearby activity.", path: "/#nearby" },
   verification_update: { category: "system", body: "Your account status has an update.", path: "/#profile" },
-  account_safety_update: { category: "system", body: "There is an important account update.", path: "/#profile" },
+  account_safety_update: {
+    category: "system",
+    body: "There is an important account update.",
+    path: "/#profile",
+  },
 };
 
 /**

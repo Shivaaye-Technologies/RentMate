@@ -24,7 +24,14 @@ const values = Object.fromEntries(SERVER_ONLY.map((n) => [n, canary(n)]));
 const control = `https://${randomBytes(6).toString("hex")}-control.onrender.com`;
 
 rmSync("dist", { recursive: true, force: true });
-execFileSync("npx", ["expo", "export", "--platform", "android", "--output-dir", "dist"], {
+const exportArgs = ["expo", "export", "--platform", "android", "--output-dir", "dist"];
+// Termux may not be able to execute Hermes bytecode generation.
+// This opt-in flag keeps the secret assertions unchanged.
+if (process.env.RENTMATE_TERMUX_NO_BYTECODE === "1") {
+  exportArgs.push("--no-bytecode");
+}
+
+execFileSync("npx", exportArgs, {
   stdio: "inherit",
   env: {
     ...process.env,
