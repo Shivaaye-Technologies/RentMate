@@ -96,6 +96,21 @@ const EnvSchema = z.object({
   PAYOUT_PROVIDER: z.enum(["sandbox"]).optional(),
   PAYOUTS_DB_SECRET: z.string().min(32).optional(),
   PAYOUT_WEBHOOK_SECRET: z.string().min(32).regex(/^\S+$/, "must not contain whitespace").optional(),
+  /**
+   * Web token purchases through Razorpay, TEST MODE ONLY: the key id must be a test key (rzp_test_...), and the
+   * database keeps live payments locked off. PAYMENTS_DB_SECRET must match
+   * private.set_integration_secret('payments', ...). All four are needed or the payment routes answer 503.
+   */
+  RAZORPAY_KEY_ID: z
+    .string()
+    .regex(
+      /^rzp_test_[A-Za-z0-9]+$/,
+      "must be a Razorpay TEST key id (rzp_test_...); live keys are not allowed",
+    )
+    .optional(),
+  RAZORPAY_KEY_SECRET: z.string().min(16).regex(/^\S+$/, "must not contain whitespace").optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().min(16).regex(/^\S+$/, "must not contain whitespace").optional(),
+  PAYMENTS_DB_SECRET: z.string().min(32).optional(),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;
@@ -115,6 +130,9 @@ export const SECRET_KEYS = [
   "VERIFICATION_DB_SECRET",
   "PAYOUTS_DB_SECRET",
   "PAYOUT_WEBHOOK_SECRET",
+  "RAZORPAY_KEY_SECRET",
+  "RAZORPAY_WEBHOOK_SECRET",
+  "PAYMENTS_DB_SECRET",
 ] as const;
 
 /**

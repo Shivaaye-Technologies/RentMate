@@ -8,15 +8,24 @@ import { Icon } from "./Icon";
  * done with RentMate's verification partner; until one is connected, those rows say so instead of offering a fake
  * button.
  */
-export function VerificationPanel({ companion }: { companion: boolean }) {
+export function VerificationPanel({ me, companion: forced }: { me?: string; companion?: boolean }) {
   const [status, setStatus] = useState<VerificationStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // People with a companion profile also see the government ID and age check.
+  const [hasCompanionProfile, setHasCompanionProfile] = useState(false);
+  const companion = forced ?? hasCompanionProfile;
 
   useEffect(() => {
     let live = true;
     void (async () => {
-      const { data, error } = await supabase.rpc("my_verification_status");
+      const [{ data, error }, own] = await Promise.all([
+        supabase.rpc("my_verification_status"),
+        me
+          ? supabase.from("companion_profiles").select("user_id").eq("user_id", me).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
       if (!live) return;
+      setHasCompanionProfile(!!own.data);
       if (error) {
         setError("Couldn't load your verification status. Try again later.");
         return;
@@ -26,7 +35,7 @@ export function VerificationPanel({ companion }: { companion: boolean }) {
     return () => {
       live = false;
     };
-  }, []);
+  }, [me]);
 
   const steps = verificationSteps(status, companion);
   return (

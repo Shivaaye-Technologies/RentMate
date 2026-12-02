@@ -16,6 +16,8 @@ import { SupabasePushDeviceStore } from "./push/store.js";
 import { SupabaseVerificationStore } from "./verification/store.js";
 import { SupabasePayoutStore } from "./payouts/store.js";
 import { SandboxPayoutProvider, startPayoutWorker } from "./payouts/worker.js";
+import { RazorpayClient } from "./payments/razorpay.js";
+import { SupabaseMemberPaymentStore, SupabaseSystemPaymentStore } from "./payments/store.js";
 import { startBookingExpiry, SupabaseBookingJobs } from "./jobs/bookingExpiry.js";
 
 const config = loadConfig();
@@ -100,10 +102,30 @@ const payoutWebhook =
     ? { webhookSecret: config.PAYOUT_WEBHOOK_SECRET, store: payoutStore }
     : null;
 
+// Web token purchases: Razorpay TEST keys only (config refuses live keys); the database sets every amount.
+const payments =
+  supabaseReady &&
+  config.RAZORPAY_KEY_ID &&
+  config.RAZORPAY_KEY_SECRET &&
+  config.RAZORPAY_WEBHOOK_SECRET &&
+  config.PAYMENTS_DB_SECRET
+    ? {
+        razorpay: new RazorpayClient(config.RAZORPAY_KEY_ID, config.RAZORPAY_KEY_SECRET),
+        keyId: config.RAZORPAY_KEY_ID,
+        webhookSecret: config.RAZORPAY_WEBHOOK_SECRET,
+        system: new SupabaseSystemPaymentStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, config.PAYMENTS_DB_SECRET),
+        memberStoreFor: (req: Request) =>
+          req.accessToken
+            ? new SupabaseMemberPaymentStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, req.accessToken)
+            : null,
+      }
+    : null;
+
 const app = createApp({
   config,
   verification,
   payoutWebhook,
+  payments,
   verifyToken,
   storeFor,
   live,

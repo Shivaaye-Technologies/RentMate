@@ -6,6 +6,7 @@ import { PaymentAccounts } from "./PaymentAccounts";
 import { VerificationAdmin } from "./VerificationAdmin";
 import { GiftAdmin } from "./GiftAdmin";
 import { WithdrawalAdmin } from "./WithdrawalAdmin";
+import { PaymentOrdersAdmin } from "./PaymentOrdersAdmin";
 import type { Booking, Review } from "./marketData";
 import { BOOKING_STATUS, COMPANION_STATUS, formatINR, marketError } from "./marketText";
 
@@ -101,7 +102,12 @@ export function MarketAdmin({ onExit }: { onExit: () => void }) {
             {section === "bookings" && <Bookings />}
             {section === "reviews" && <Reviews />}
             {section === "accounts" && <Accounts />}
-            {section === "payments" && isAdmin && <PaymentAccounts />}
+            {section === "payments" && isAdmin && (
+              <>
+                <PaymentOrdersAdmin />
+                <PaymentAccounts />
+              </>
+            )}
             {section === "payments" && !isAdmin && (
               <p className="alert error">Payment configuration is restricted to administrators.</p>
             )}

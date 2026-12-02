@@ -22,6 +22,9 @@ const SERVER_ONLY = [
   "VERIFICATION_DB_SECRET",
   "PAYOUTS_DB_SECRET",
   "PAYOUT_WEBHOOK_SECRET",
+  "RAZORPAY_KEY_SECRET",
+  "RAZORPAY_WEBHOOK_SECRET",
+  "PAYMENTS_DB_SECRET",
   "SUPABASE_SERVICE_ROLE_KEY",
 ];
 const canary = (name) => `canary_${name}_${randomBytes(12).toString("hex")}`;

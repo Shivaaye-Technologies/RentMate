@@ -161,7 +161,7 @@ export function ProfileDashboard({
           />
         )}
         {page === "photos" && <PhotoManager profile={profile} onChange={onChange} />}
-        {page === "verification" && <VerificationPanel companion={false} />}
+        {page === "verification" && <VerificationPanel me={profile.id} />}
         {page === "notifications" && <NotificationSettings profile={profile} onChange={onChange} />}
         {page === "privacy" && <PrivacySettings profile={profile} onChange={onChange} />}
         {page === "blocked" && <BlockedList me={profile.id} />}

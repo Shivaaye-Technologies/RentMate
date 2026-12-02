@@ -68,6 +68,16 @@ services:
         sync: false
       - key: PAYOUT_WEBHOOK_SECRET
         sync: false
+      # Razorpay TEST mode only (rzp_test_ key id; live keys are refused). PAYMENTS_DB_SECRET matches
+      # private.set_integration_secret('payments', ...).
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: PAYMENTS_DB_SECRET
+        sync: false
 
   - type: web
     name: soulmate-web
@@ -98,10 +108,13 @@ services:
     # scripts/lib/render-headers.mjs checks the inline theme script's hash. If the API, Supabase or LiveKit moves to a
     # custom domain, add it to connect-src. Google Maps JavaScript API needs maps.googleapis.com and *.gstatic.com
     # (scripts, tiles, fonts), *.googleusercontent.com (place photos) and geolocation=(self) for "Use my location".
+    # Razorpay Checkout (token purchases, test mode): its script from checkout.razorpay.com, and its payment frame,
+    # images and calls on *.razorpay.com (Razorpay asks merchants to allow the razorpay.com domain). Verify in the
+    # staging browser test before live payments.
     headers:
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self' 'sha256-cCSMcpX7ZBezEErTPKWaJqDfIBGipTaIqcD2BywMsHU=' https://maps.googleapis.com https://*.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com; media-src 'self' blob: mediastream:; connect-src 'self' https://*.supabase.co https://*.googleapis.com https://*.gstatic.com wss://*.supabase.co https://*.onrender.com https://*.livekit.cloud wss://*.livekit.cloud; worker-src 'self' blob:; frame-src https://*.google.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+        value: "default-src 'self'; script-src 'self' 'sha256-cCSMcpX7ZBezEErTPKWaJqDfIBGipTaIqcD2BywMsHU=' https://maps.googleapis.com https://*.gstatic.com https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com https://*.razorpay.com; media-src 'self' blob: mediastream:; connect-src 'self' https://*.supabase.co https://*.googleapis.com https://*.gstatic.com wss://*.supabase.co https://*.onrender.com https://*.livekit.cloud wss://*.livekit.cloud https://*.razorpay.com; worker-src 'self' blob:; frame-src https://*.google.com https://*.razorpay.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
       - path: /*
         name: X-Frame-Options
         value: DENY
