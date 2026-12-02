@@ -31,12 +31,16 @@ export default function Settings() {
     let active = true;
     if (!session) {
       setPushEnabled(false);
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }
     void isPushNotificationsEnabled(session).then((enabled) => {
       if (active) setPushEnabled(enabled);
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [session?.user.id]);
 
   async function togglePushNotifications() {
@@ -52,7 +56,7 @@ export default function Settings() {
         setPushEnabled(enabled);
         if (!enabled) {
           setPushError(
-            "Notifications were not enabled. Please allow notifications in your Android device settings and try again."
+            "Notifications were not enabled. Please allow notifications in your Android device settings and try again.",
           );
         }
       }
@@ -99,8 +103,8 @@ export default function Settings() {
       <Button label="Sign out" kind="plain" onPress={() => void signOut()} />
       <Title>Push notifications</Title>
       <Body>
-        Choose whether RentMate can send notifications to this Android device.
-        Android notification permission remains under your control.
+        Choose whether RentMate can send notifications to this Android device. Android notification permission
+        remains under your control.
       </Body>
       <Button
         label={pushEnabled ? "Turn off notifications" : "Enable notifications"}

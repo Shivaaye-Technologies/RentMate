@@ -48,31 +48,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
 
       // Ignore stale asynchronous work if another auth event arrived meanwhile.
-      if (
-        active &&
-        revision === currentRevision &&
-        previousSession.current?.user.id === session.user.id
-      ) {
+      if (active && revision === currentRevision && previousSession.current?.user.id === session.user.id) {
         await registerPushDevice(session);
       }
     };
 
-    void supabase.auth.getSession().then(({ data }) => {
-      const session = data.session;
-      record("auth", session ? "session restored" : "no stored session", {
-        expiresInMin: session?.expires_at
-          ? Math.round((session.expires_at * 1000 - Date.now()) / 60_000)
-          : 0,
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        const session = data.session;
+        record("auth", session ? "session restored" : "no stored session", {
+          expiresInMin: session?.expires_at
+            ? Math.round((session.expires_at * 1000 - Date.now()) / 60_000)
+            : 0,
+        });
+        if (active && !authEventReceived) {
+          void applySession("INITIAL_SESSION", session);
+        }
+      })
+      .catch(() => {
+        record("auth", "session restore failed");
+        if (active && !authEventReceived) {
+          setState({ ready: true, session: null });
+        }
       });
-      if (active && !authEventReceived) {
-        void applySession("INITIAL_SESSION", session);
-      }
-    }).catch(() => {
-      record("auth", "session restore failed");
-      if (active && !authEventReceived) {
-        setState({ ready: true, session: null });
-      }
-    });
 
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       authEventReceived = true;
