@@ -16,6 +16,17 @@ const migrations = readdirSync(join(root, "supabase/migrations")).sort();
 /** Newest first. Each step undoes `migrations` with `rollback`; `suites` test those migrations once re-applied. */
 const STEPS = [
   {
+    migrations: ["20261201140000_push_transactional_outbox.sql"],
+    rollback: "docs/rollback/20261201_push_transactional_outbox.rollback.sql",
+    suites: ["push_device_account_switch.sql", "schema_security_audit.sql"],
+  },
+  {
+    // Its rollback is a security downgrade (direct INSERT/UPDATE again); rehearsed here, never applied without review.
+    migrations: ["20261201130000_push_device_generation.sql"],
+    rollback: "docs/rollback/20261201_push_device_generation.rollback.sql",
+    suites: ["push_device_account_switch.sql", "schema_security_audit.sql"],
+  },
+  {
     // Standalone: rehearsed on its own and kept applied while older steps are rehearsed. Without these grants the
     // app's tables are unreadable on current Supabase defaults, so no earlier state can pass the suites without them.
     standalone: true,
@@ -241,6 +252,61 @@ for (let i = 0; i < STEPS.length; i++) {
       const r = await suite(db, test);
       console.log(`  after re-applying, ${r.line}`);
       if (!r.ok) failed = true;
+    }
+  }
+}
+
+// The push generation rollback names the cluster-wide role rentmate_push_worker. It must still run when that role is
+// already gone (removed by hand, or by an earlier partial rollback), and must keep the role while a login is a member.
+{
+  const GEN = "20261201130000_push_device_generation.sql";
+  const OUT = "20261201140000_push_transactional_outbox.sql";
+  const ROLLBACKS = [
+    "docs/rollback/20261201_push_transactional_outbox.rollback.sql",
+    "docs/rollback/20261201_push_device_generation.rollback.sql",
+  ];
+  const workerRoles = async (db) =>
+    (await db.query(`select count(*)::int as n from pg_roles where rolname = 'rentmate_push_worker'`)).rows[0]
+      .n;
+  const before = await shape(await fresh([GEN, OUT]));
+  const cases = [
+    {
+      name: "rentmate_push_worker already absent",
+      setup: `revoke usage on schema private from rentmate_push_worker;
+        revoke execute on function private.disable_push_device_if_current(uuid, uuid, text, text, bigint)
+          from rentmate_push_worker;
+        drop role rentmate_push_worker;`,
+      rolesAfter: 0,
+    },
+    {
+      name: "rentmate_push_worker still has a member login",
+      setup: `create role rentmate_push_worker_login login; grant rentmate_push_worker to rentmate_push_worker_login;`,
+      rolesAfter: 1,
+    },
+  ];
+  for (const c of cases) {
+    const db = await fresh([]);
+    await db.exec(c.setup);
+    let error;
+    try {
+      for (const f of ROLLBACKS) await db.exec(read(f));
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+    const after = error ? [] : await shape(db);
+    const diff = [...before.filter((x) => !after.includes(x)), ...after.filter((x) => !before.includes(x))];
+    const roles = error ? -1 : await workerRoles(db);
+    if (error || diff.length || roles !== c.rolesAfter) {
+      failed = true;
+      console.log(
+        `Push generation rollback with ${c.name} FAILED: ${error ?? `${diff.length} schema differences`}`,
+      );
+      if (!error && roles !== c.rolesAfter)
+        console.log(`  expected ${c.rolesAfter} worker role(s), found ${roles}`);
+    } else {
+      console.log(
+        `Push generation rollback with ${c.name} restores the previous schema (${before.length} objects compared).`,
+      );
     }
   }
 }

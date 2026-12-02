@@ -99,5 +99,7 @@ export async function disableWebPush(): Promise<void> {
     body: JSON.stringify({ platform: "web", subscription: serialized }),
   });
   if (!response.ok)
-    throw new Error("Browser notifications are disabled here, but RentMate could not remove the old device record.");
+    throw new Error(
+      "Browser notifications are disabled here, but RentMate could not remove the old device record.",
+    );
 }
