@@ -34,9 +34,19 @@ const STEPS = [
     suites: ["booking_checkin_and_settlement.sql", "booking_otp_release.sql", "schema_security_audit.sql"],
   },
   {
-    migrations: ["20261128090000_contact_info_guard.sql", "20261129180000_contact_guard_v2.sql"],
+    migrations: [
+      "20261128090000_contact_info_guard.sql",
+      "20261129180000_contact_guard_v2.sql",
+      "20261202100000_contact_guard_v3_false_positives.sql",
+    ],
     rollback: "docs/rollback/20261128_contact_info_guard.rollback.sql",
-    suites: ["rls_flow.sql", "marketplace.sql", "contact_info_guard.sql", "contact_guard_v2.sql"],
+    suites: [
+      "rls_flow.sql",
+      "marketplace.sql",
+      "contact_info_guard.sql",
+      "contact_guard_v2.sql",
+      "contact_guard_v3.sql",
+    ],
   },
   {
     // Standalone: rehearsed on its own and kept applied while older steps are rehearsed. Without these grants the
