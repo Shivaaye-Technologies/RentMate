@@ -79,7 +79,8 @@ Not yet applied on staging:
 - `20261130110000_push_device_registry`;
 - `20261130120000_push_device_account_switch`;
 - `20261201100000_booking_meeting_place`;
-- `20261201110000_meeting_place_coordinate_retention`.
+- `20261201110000_meeting_place_coordinate_retention`;
+- `20261202100000_contact_guard_v3_false_positives` (added 2026-12-02; replaces only `private.contact_info`).
 
 ## 3. Reconciliation plan (staging only, after a backup)
 
@@ -103,7 +104,9 @@ Not yet applied on staging:
    3. `20261130110000_push_device_registry`;
    4. `20261130120000_push_device_account_switch`;
    5. `20261201100000_booking_meeting_place`;
-   6. `20261201110000_meeting_place_coordinate_retention`.
+   6. `20261201110000_meeting_place_coordinate_retention`;
+   7. `20261202100000_contact_guard_v3_false_positives` (needs contact guard v2, which staging already has under
+      `20261128120000_contact_guard_v2`). Then run `contact_guard_v2.sql` and `contact_guard_v3.sql`.
 
    After each one, check `select name from supabase_migrations.schema_migrations order by version desc limit 1` and
    compare the md5 of its statements with the file.

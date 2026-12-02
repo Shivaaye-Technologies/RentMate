@@ -6,7 +6,8 @@
  */
 export type ContactKind = "phone" | "email" | "handle" | "link" | "app" | "phrase";
 
-// Version 2 (supabase/migrations/20261128120000_contact_guard_v2.sql). Same steps, same order as the SQL.
+// Version 3 (supabase/migrations/20261202100000_contact_guard_v3_false_positives.sql, on top of
+// 20261129180000_contact_guard_v2.sql). Same steps, same order as the SQL.
 const DIGIT_WORDS =
   "zero|one|two|three|four|five|six|seven|eight|nine|oh|shunya|ek|teen|char|paanch|panch|chhe|saat|aath|nau";
 /** Devanagari, full-width, Arabic-Indic and Bengali digits, full-width @ and dot. */
@@ -25,15 +26,26 @@ const INTERNATIONAL = /(\+|(^|[^0-9])00)[0-9]{9,14}/;
 const LANDLINE = /(^|[^0-9])0[1-9][0-9]{9}([^0-9]|$)/;
 const SPOKEN_DIGITS = new RegExp(`((^|[^a-z0-9])(${DIGIT_WORDS})${END}[\\s,.-]*){7,}`);
 const EMAIL = /[a-z0-9._%+-]{2,}@[a-z0-9-]{2,}/;
+// A plain full stop counts as the "dot" only when the TLD follows it directly ("gmail.com"), never across a space:
+// "Meet me at Starbucks. In 10 minutes" is a sentence, not an address.
 const EMAIL_SPELLED = new RegExp(
-  "[a-z0-9._%+-]{2,}\\s*(\\(at\\)|\\[at\\]|\\{at\\}|\\sat\\s|\\sat the rate\\s)\\s*[a-z0-9-]{2,}\\s*" +
-    `(\\(dot\\)|\\[dot\\]|\\{dot\\}|\\sdot\\s|\\.)\\s*(com|in|net|org|co|me|io)${END}`,
+  "[a-z0-9._%+-]{2,}\\s*(\\(at\\)|\\[at\\]|\\{at\\}|\\sat\\s|\\sat the rate\\s)\\s*[a-z0-9-]{2,}" +
+    `(\\s*(\\(dot\\)|\\[dot\\]|\\{dot\\}|\\sdot\\s)\\s*|\\.)(com|in|net|org|co|me|io)${END}`,
 );
-const EMAIL_PROVIDER = new RegExp(`(^|[^a-z0-9])(at|@)\\s*(${PROVIDERS})${END}`);
+// "at gmail" is an address only after @, after a username-like word (digits, "_" or an inner dot) or after mail/id
+// words. "I work at Yahoo" and "Engineer at Outlook" name employers.
+const EMAIL_PROVIDER = new RegExp(
+  `(^|[^a-z0-9])@\\s*(${PROVIDERS})${END}` +
+    `|(^|[^a-z0-9._%+-])[a-z][a-z0-9_%+-]*([0-9_]|\\.[a-z])[a-z0-9._%+-]*\\s+at\\s+(${PROVIDERS})${END}` +
+    `|(^|[^a-z0-9])(e-?mail|mail|id)(\\s+(me|it|us))?\\s+(at|on|pe)\\s+(${PROVIDERS})${END}`,
+);
 const HANDLE = /(^|[^a-z0-9])@[a-z0-9_.]{3,}/;
+// Bracketed "(dot)" and "[dot]" are always spelled-out addresses. The bare word "dot" counts only before com, net or
+// org and not after an ordinary word: "the dot in the photo" and "polka dot co-ord" are not links.
 const LINK = new RegExp(
   `(https?://|www\\.|(^|[^a-z0-9])(?!(${NOT_DOMAINS})\\.)[a-z0-9-]+\\.(${TLD})${END}` +
-    `|(^|[^a-z0-9])[a-z0-9-]{2,}\\s*(\\sdot\\s|\\(dot\\)|\\[dot\\])\\s*(com|in|net|org|co|me|io|app)${END})`,
+    `|(^|[^a-z0-9])[a-z0-9-]{2,}\\s*(\\(dot\\)|\\[dot\\])\\s*(com|in|net|org|co|me|io|app)${END}` +
+    `|(^|[^a-z0-9])(?!(${NOT_DOMAINS}|an|polka)\\s)[a-z0-9-]{2,}\\s+dot\\s+(com|net|org)${END})`,
 );
 const APPS = new RegExp(
   "(^|[^a-z0-9])(whats ?app|whatsap|watsapp|watsap|wtsp|telegram|t\\.me|wa\\.me|insta(gram)?|insta id|ig id|" +
@@ -69,10 +81,14 @@ function normalise(text: string): string {
 export function findContactInfo(text: string | null | undefined, strict = true): ContactKind | null {
   if (!text) return null;
   const t = normalise(text);
-  // Digits split by separators are joined: "98 76-54.3210" and "98765,43210" count as one number.
-  const joined = t.replace(/([0-9])[\s().+/_,-]+(?=[0-9])/g, "$1");
-  // Digit groups split by one or two short words: "98765 then 43210".
-  const worded = joined.replace(/([0-9]{2,})[\s,.-]+(?:[a-z]{1,8}[\s,.-]+){1,2}(?=[0-9]{2,})/g, "$1");
+  // Digits split by separators are joined: "98 76-54.3210", "98765,43210" and "98765, 43210" count as one number.
+  // A comma followed by a space joins only groups of four or more digits, so a price list such as
+  // "750, 900, 1200" stays three amounts.
+  const joined = t
+    .replace(/([0-9]{4,})\s*,\s*(?=[0-9]{4,})/g, "$1")
+    .replace(/([0-9])(?:[\s().+/_-]+|,)(?=[0-9])/g, "$1");
+  // Groups of four or more digits split by one or two short words: "98765 then 43210", not "750 to 900 for 1200".
+  const worded = joined.replace(/([0-9]{4,})[\s,.-]+(?:[a-z]{1,8}[\s,.-]+){1,2}(?=[0-9]{4,})/g, "$1");
   if (
     MOBILE.test(joined) ||
     MOBILE.test(worded) ||
@@ -211,4 +227,28 @@ export const CONTACT_EXAMPLES_V2: [string, ContactKind | null][] = [
   ["I work at Google", null],
   ["Room 204, floor 3, Sector 18", null],
   ["Batch of 2019, 2021 and 2023", null],
+];
+
+/** Version 3 examples: ordinary text that version 2 refused, and the evasions that must still be caught. */
+export const CONTACT_EXAMPLES_V3: [string, ContactKind | null][] = [
+  ["Meet me at Starbucks. In 10 minutes", null],
+  ["I interned at Outlook", null],
+  ["Software engineer at Yahoo", null],
+  ["Packages 750, 900, 1200 tokens", null],
+  ["from 750 to 900 for 1200", null],
+  ["There's a red mark on the dot in the photo", null],
+  ["Love that polka dot co-ord set", null],
+  ["The dot com era was before my time", null],
+  ["Plans: 600, 750, 900 and 1200", null],
+  ["asha_k at gmail", "email"],
+  ["asha92 at yahoo", "email"],
+  ["asha.k at outlook", "email"],
+  ["email id on yahoo", "email"],
+  ["abc at gmail.com", "email"],
+  ["write to me @ gmail", "email"],
+  ["asha (dot) in", "link"],
+  ["visit example dot net", "link"],
+  ["98765, 43210", "phone"],
+  ["98765 or 43210", "phone"],
+  ["9876, 543210", "phone"],
 ];

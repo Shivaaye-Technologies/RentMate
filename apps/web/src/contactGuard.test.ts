@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CONTACT_EXAMPLES,
   CONTACT_EXAMPLES_V2,
+  CONTACT_EXAMPLES_V3,
   CONTACT_MESSAGES,
   contactErrorMessage,
   contactProblem,
@@ -52,6 +53,25 @@ describe("contact guard version 2", () => {
   });
 });
 
+// Regression (version 3): ordinary text that version 2 refused now sends; the evasions it targeted are still caught.
+describe("contact guard version 3", () => {
+  it.each(CONTACT_EXAMPLES_V3)("%s -> %s", (text, kind) => {
+    expect(findContactInfo(text)).toBe(kind);
+  });
+
+  it("lets job titles name mail providers as employers, but not addresses", () => {
+    expect(findContactInfo("Software engineer at Yahoo", false)).toBeNull();
+    expect(findContactInfo("Intern at Outlook", false)).toBeNull();
+    expect(findContactInfo("Engineer, asha92 at yahoo", false)).toBe("email");
+    expect(findContactInfo("mail me at gmail", false)).toBe("email");
+  });
+
+  it("keeps every earlier example's result", () => {
+    for (const [text, kind] of [...CONTACT_EXAMPLES, ...CONTACT_EXAMPLES_V2])
+      expect(findContactInfo(text)).toBe(kind);
+  });
+});
+
 describe("contact guard database test", () => {
   it("uses exactly these examples (regenerate with node scripts/gen-contact-guard-test.mjs)", async () => {
     const { readFileSync } = await import("node:fs");
@@ -76,5 +96,15 @@ describe("contact guard database test", () => {
       "utf8",
     );
     for (const msg of Object.values(CONTACT_MESSAGES)) expect(migration).toContain(msg.replace(/'/g, "''"));
+  });
+
+  it("version 3 uses every example (regenerate from CONTACT_EXAMPLES, _V2 and _V3)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync(
+      new URL("../../../supabase/tests/contact_guard_v3.sql", import.meta.url),
+      "utf8",
+    );
+    for (const [text] of [...CONTACT_EXAMPLES, ...CONTACT_EXAMPLES_V2, ...CONTACT_EXAMPLES_V3])
+      expect(sql).toContain(`'${text.replace(/'/g, "''")}'`);
   });
 });
