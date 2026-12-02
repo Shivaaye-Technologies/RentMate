@@ -21,13 +21,14 @@ begin
   where grantee = 'anon' and table_schema = 'public' and privilege_type = 'SELECT';
   r := r || case when t is null then 'ok anon cannot read any public table; ' else 'FAIL anon reads: ' || t || '; ' end;
 
-  -- Signed-out callers reach only secret-guarded integration functions and the public demo listing.
+  -- Signed-out callers reach only secret-guarded integration functions. (The public demo listing,
+  -- demo_mode_profiles, was dropped by 20261130100000_disable_demo_mode and must not come back.)
   select string_agg(p.proname, ',' order by p.proname) into t
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
     and p.proname not in ('billing_mark_completed', 'billing_purchase_by_fingerprint', 'billing_record_play_purchase',
                           'billing_revoke_play_purchase', 'billing_rtdn_first_seen', 'booking_jobs_expire', 'booking_jobs_no_show', 'booking_jobs_purge_place_coordinates', 'booking_jobs_settle',
-                          'demo_mode_profiles', 'live_kicks_claim', 'live_kicks_done', 'live_webhook_ingest');
+                          'live_kicks_claim', 'live_kicks_done', 'live_webhook_ingest');
   r := r || case when t is null then 'ok anon can execute only the reviewed allowlist; ' else 'FAIL anon executes: ' || t || '; ' end;
 
   -- The ledger cannot be written by members or signed-out callers.
