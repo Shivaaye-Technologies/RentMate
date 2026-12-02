@@ -80,6 +80,13 @@ const EnvSchema = z.object({
   GOOGLE_MAPS_SERVER_KEY: z.string().min(30).regex(/^\S+$/, "must not contain whitespace").optional(),
   /** Must match private.set_integration_secret('places', ...). Without it booking places cannot be saved. */
   PLACES_DB_SECRET: z.string().min(32).optional(),
+  /**
+   * Identity verification (selfie/liveness and government ID through a vendor adapter). The adapter signs each result
+   * with VERIFICATION_WEBHOOK_SECRET; the API presents VERIFICATION_DB_SECRET (must match
+   * private.set_integration_secret('verification', ...)) to the database. Without both the webhook answers 503.
+   */
+  VERIFICATION_WEBHOOK_SECRET: z.string().min(32).regex(/^\S+$/, "must not contain whitespace").optional(),
+  VERIFICATION_DB_SECRET: z.string().min(32).optional(),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;
@@ -95,6 +102,8 @@ export const SECRET_KEYS = [
   "BOOKING_JOBS_DB_SECRET",
   "GOOGLE_MAPS_SERVER_KEY",
   "PLACES_DB_SECRET",
+  "VERIFICATION_WEBHOOK_SECRET",
+  "VERIFICATION_DB_SECRET",
 ] as const;
 
 /**

@@ -54,6 +54,12 @@ services:
       # Meeting places; same value stored once with private.set_integration_secret('places', ...).
       - key: PLACES_DB_SECRET
         sync: false
+      # Identity verification: adapter signing secret, and the value stored with
+      # private.set_integration_secret('verification', ...). Without both the webhook answers 503.
+      - key: VERIFICATION_WEBHOOK_SECRET
+        sync: false
+      - key: VERIFICATION_DB_SECRET
+        sync: false
 
   - type: web
     name: soulmate-web

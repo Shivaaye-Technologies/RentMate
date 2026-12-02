@@ -97,6 +97,14 @@ describe("wording", () => {
   it("shows server messages but hides internal errors", () => {
     expect(bookingErrorMessage({ message: "Not enough tokens." })).toBe("Not enough tokens.");
     expect(bookingErrorMessage({ message: 'relation "x" does not exist' })).toMatch(/Something went wrong/);
+    // Verification and companion-eligibility refusals use the same wording as the web (shared module).
+    expect(
+      bookingErrorMessage({
+        message: "Verify your phone, selfie before ...",
+        details: "verification:phone,selfie",
+      }),
+    ).toBe("Verify your phone number and selfie first. Open Profile → Verification to finish.");
+    expect(bookingErrorMessage({ message: "x", details: "companion:premium" })).toMatch(/Premium membership/);
     expect(bookingErrorMessage({ message: "Failed to fetch" })).toMatch(/not confirmed/);
   });
 });

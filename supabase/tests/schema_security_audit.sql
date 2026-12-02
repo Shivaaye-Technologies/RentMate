@@ -28,7 +28,9 @@ begin
   where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
     and p.proname not in ('billing_mark_completed', 'billing_purchase_by_fingerprint', 'billing_record_play_purchase',
                           'billing_revoke_play_purchase', 'billing_rtdn_first_seen', 'booking_jobs_expire', 'booking_jobs_no_show', 'booking_jobs_purge_place_coordinates', 'booking_jobs_settle',
-                          'live_kicks_claim', 'live_kicks_done', 'live_webhook_ingest');
+                          'live_kicks_claim', 'live_kicks_done', 'live_webhook_ingest',
+                          -- 20261203090000: vendor verification results; refused without the 'verification' secret.
+                          'verification_record_result');
   r := r || case when t is null then 'ok anon can execute only the reviewed allowlist; ' else 'FAIL anon executes: ' || t || '; ' end;
 
   -- The ledger cannot be written by members or signed-out callers.

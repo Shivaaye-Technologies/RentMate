@@ -2,6 +2,8 @@
  * Booking rules the Android screens use for display and button choice. The server decides everything that matters
  * (price, holds, refunds, settlement, who may do what); these helpers only avoid offering actions it would refuse.
  */
+import { verificationErrorMessage } from "../../../web/src/verification";
+
 export type BookingStatus =
   "requested" | "pending" | "accepted" | "rejected" | "cancelled" | "completed" | "disputed" | "expired";
 
@@ -127,6 +129,8 @@ export function formatWhen(iso: string): string {
 
 /** Turns a database error into a message for the member (server messages are already written for people). */
 export function bookingErrorMessage(e: unknown): string {
+  const verification = verificationErrorMessage(e as { details?: string | null } | null);
+  if (verification) return verification;
   const m = (e as { message?: string } | null)?.message ?? "";
   if (/fetch|network|timeout/i.test(m)) return "No connection. Your request was not confirmed; try again.";
   if (m && m.length < 200 && !/syntax|relation|column|function .* does not exist/i.test(m)) return m;

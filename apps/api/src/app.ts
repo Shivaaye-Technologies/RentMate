@@ -15,6 +15,7 @@ import { callsRouter } from "./live/calls.js";
 import { webhookRouter, type WebhookDeps } from "./live/webhook.js";
 import { billingRouter, rtdnRouter, type BillingDeps } from "./billing/routes.js";
 import { pushDevicesRouter } from "./push/routes.js";
+import { verificationWebhookRouter, type VerificationDeps } from "./verification/routes.js";
 import type { PushDeviceStore } from "./push/store.js";
 
 // apps/api/package.json sits one level above both src/ (tests) and dist/ (production).
@@ -165,6 +166,12 @@ export const ROUTES = [
     auth: false,
     description: "LiveKit signed webhooks (signature checked)",
   },
+  {
+    method: "POST",
+    path: "/api/v1/verification/webhook",
+    auth: false,
+    description: "Identity-verification results from the vendor adapter (signature checked)",
+  },
 ] as const;
 
 /** Data access the routes depend on. */
@@ -194,6 +201,8 @@ export interface AppDeps {
   readinessCheck?: () => Promise<boolean>;
   /** Google Places and Routes plus booking meeting places (optional: without it those routes return 503). */
   places?: PlacesDeps;
+  /** Identity-verification webhook (optional: without it the route returns 503). */
+  verification?: VerificationDeps | null;
 }
 
 /** "abc123" for https://abc123.supabase.co; the bare host for a custom domain; null when unset. */
@@ -218,6 +227,7 @@ export function createApp({
   pushStoreFor,
   readinessCheck,
   places,
+  verification,
 }: AppDeps) {
   const app = express();
   app.disable("x-powered-by");
@@ -229,6 +239,8 @@ export function createApp({
     "/api/v1/live/webhook",
     webhookRouter(webhook ?? { providers: live?.providers ?? new Map(), integration: null }),
   );
+  // Signed by the verification vendor adapter over the raw body; not behind requireAuth.
+  app.use("/api/v1/verification/webhook", verificationWebhookRouter(verification ?? null));
   app.use(express.json({ limit: "100kb" }));
 
   // Root: what this service is and how to use it. Never includes configuration values.

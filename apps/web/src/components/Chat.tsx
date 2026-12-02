@@ -5,6 +5,7 @@ import { storyDate } from "../profile";
 import { supabase } from "../supabase";
 import { Icon, VerifiedBadge } from "./Icon";
 import { contactErrorMessage, contactProblem } from "../contactGuard";
+import { verificationErrorMessage } from "../verification";
 import { Photo } from "./Photo";
 import { POLICY_TEXT_BLOCKED } from "../safety";
 import { CallButtons } from "../rtc/CallButtons";
@@ -144,7 +145,8 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
             ],
       );
       setError(
-        contactErrorMessage(error) ??
+        verificationErrorMessage(error) ??
+          contactErrorMessage(error) ??
           (/too fast/i.test(error.message)
             ? error.message
             : /RentMate does not allow/i.test(error.message)

@@ -3,13 +3,16 @@ import { supabase } from "../supabase";
 import { useAction } from "../live/useAction";
 import { FinancialConfigAdmin } from "./FinancialConfigAdmin";
 import { PaymentAccounts } from "./PaymentAccounts";
+import { VerificationAdmin } from "./VerificationAdmin";
 import type { Booking, Review } from "./marketData";
 import { BOOKING_STATUS, COMPANION_STATUS, formatINR, marketError } from "./marketText";
 
-type Section = "overview" | "companions" | "bookings" | "reviews" | "accounts" | "payments" | "pricing";
+type Section =
+  "overview" | "companions" | "verification" | "bookings" | "reviews" | "accounts" | "payments" | "pricing";
 const SECTIONS: { key: Section; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "companions", label: "Companions" },
+  { key: "verification", label: "Verification" },
   { key: "bookings", label: "Bookings & disputes" },
   { key: "reviews", label: "Reviews" },
   { key: "accounts", label: "Suspensions & appeals" },
@@ -81,6 +84,7 @@ export function MarketAdmin({ onExit }: { onExit: () => void }) {
             </nav>
             {section === "overview" && <Overview isAdmin={isAdmin} />}
             {section === "companions" && <Companions />}
+            {section === "verification" && <VerificationAdmin />}
             {section === "bookings" && <Bookings />}
             {section === "reviews" && <Reviews />}
             {section === "accounts" && <Accounts />}

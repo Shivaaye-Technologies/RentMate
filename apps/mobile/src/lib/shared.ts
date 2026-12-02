@@ -34,6 +34,13 @@ export {
   type ProfileDb,
 } from "../../../web/src/shared/profileData";
 export { formatIndianNumber } from "../../../web/src/market/marketText";
+// Verification wording and rules (the database is the authority; these only explain what it says).
+export {
+  companionBlockerText,
+  verificationErrorMessage,
+  verificationSteps,
+  type VerificationStatus,
+} from "../../../web/src/verification";
 export {
   CHILDREN_LABELS,
   detailsFromRow,

@@ -1,5 +1,6 @@
 // Pure helpers and wording for the RentMate companionship marketplace (unit-tested).
 import { contactProblem } from "../contactGuard";
+import { verificationErrorMessage } from "../verification";
 
 export const BOOKING_STATUS: Record<string, string> = {
   requested: "Requested",
@@ -262,7 +263,9 @@ export function normaliseCheckInCode(input: string): string | null {
 }
 
 /** Friendly wording for database refusals (keeps the server's own explanation where it wrote one). */
-export function marketError(e: { code?: string; message?: string }): string {
+export function marketError(e: { code?: string; message?: string; details?: string | null }): string {
+  const v = verificationErrorMessage(e);
+  if (v) return v;
   const m = e.message ?? "";
   if (/RentMate does not allow/i.test(m)) {
     return "RentMate does not allow sexual or adult content, escorting or sexual solicitation. Please rephrase.";

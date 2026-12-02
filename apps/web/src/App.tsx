@@ -7,6 +7,7 @@ import { AuthScreen, NewPasswordScreen } from "./components/AuthScreen";
 import { hasAuthParams, parseAuthRedirect, type AuthProblem } from "./auth";
 import { Chat } from "./components/Chat";
 import { contactErrorMessage, contactProblem } from "./contactGuard";
+import { verificationErrorMessage } from "./verification";
 import { ChatsList } from "./components/ChatsList";
 import { CrushStack } from "./components/CrushStack";
 import { DiscoverHub } from "./components/DiscoverHub";
@@ -475,7 +476,7 @@ function Home({ session }: { session: Session }) {
     // 23505 = already recorded (double tap); anything else is a real problem.
     if (error && error.code !== "23505") {
       setBusy(false);
-      flash(contactErrorMessage(error) ?? error.message);
+      flash(verificationErrorMessage(error) ?? contactErrorMessage(error) ?? error.message);
       return;
     }
 

@@ -13,6 +13,7 @@ import { drainKicks } from "./live/webhook.js";
 import { GooglePlayClient, parseServiceAccount } from "./billing/googlePlay.js";
 import { SupabaseBillingStore } from "./billing/store.js";
 import { SupabasePushDeviceStore } from "./push/store.js";
+import { SupabaseVerificationStore } from "./verification/store.js";
 import { startBookingExpiry, SupabaseBookingJobs } from "./jobs/bookingExpiry.js";
 
 const config = loadConfig();
@@ -74,8 +75,22 @@ const billing =
       }
     : null;
 
+// Identity verification: results arrive signed from the vendor adapter. Fails closed (503) without both secrets.
+const verification =
+  supabaseReady && config.VERIFICATION_WEBHOOK_SECRET && config.VERIFICATION_DB_SECRET
+    ? {
+        webhookSecret: config.VERIFICATION_WEBHOOK_SECRET,
+        store: new SupabaseVerificationStore(
+          SUPABASE_URL!,
+          SUPABASE_ANON_KEY!,
+          config.VERIFICATION_DB_SECRET,
+        ),
+      }
+    : null;
+
 const app = createApp({
   config,
+  verification,
   verifyToken,
   storeFor,
   live,

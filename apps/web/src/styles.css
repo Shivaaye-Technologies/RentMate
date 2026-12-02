@@ -4382,3 +4382,40 @@ li.unread {
   color: #5e5e5e;
   letter-spacing: 0;
 }
+
+/* Profile → Verification (only what the database confirms) */
+.verify-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.verify-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.verify-list li > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.verify-list .verify-mark {
+  color: var(--muted);
+}
+
+.verify-list li.done .verify-mark,
+.verify-list li.done .verify-state {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.verify-state {
+  font-size: 0.85rem;
+  color: var(--muted);
+}

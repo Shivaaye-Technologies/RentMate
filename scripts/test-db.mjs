@@ -63,6 +63,7 @@ for (const test of [
   "api_role_grants.sql",
   "schema_security_audit.sql",
   "push_device_account_switch.sql",
+  "verification_eligibility.sql",
 ]) {
   try {
     await db.exec(read(`supabase/tests/${test}`));

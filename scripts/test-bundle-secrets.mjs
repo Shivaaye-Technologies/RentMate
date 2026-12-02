@@ -18,6 +18,8 @@ const SERVER_ONLY = [
   "BOOKING_JOBS_DB_SECRET",
   "GOOGLE_MAPS_SERVER_KEY",
   "PLACES_DB_SECRET",
+  "VERIFICATION_WEBHOOK_SECRET",
+  "VERIFICATION_DB_SECRET",
   "SUPABASE_SERVICE_ROLE_KEY",
 ];
 const canary = (name) => `canary_${name}_${randomBytes(12).toString("hex")}`;
