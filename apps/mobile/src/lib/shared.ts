@@ -104,16 +104,21 @@ export {
   type ContactKind,
 } from "../../../web/src/contactGuard";
 export {
+  CHAT_AFTER_RPC,
   CHAT_COLUMNS,
   CHAT_PAGE_RPC,
   CHAT_PAGE_SIZE,
   compareMessages,
+  createChatSync,
   loadChatPage,
+  loadNewerPage,
   mergeMessages,
   olderCursor,
   type ChatCursor,
   type ChatMessage,
   type ChatPage,
+  type ChatSync,
+  type ChatSyncState,
 } from "../../../web/src/market/bookingChatHistory";
 // One booking contract for both platforms: the same columns, server functions and status words.
 export {

@@ -16,6 +16,11 @@ const migrations = readdirSync(join(root, "supabase/migrations")).sort();
 /** Newest first. Each step undoes `migrations` with `rollback`; `suites` test those migrations once re-applied. */
 const STEPS = [
   {
+    migrations: ["20261203190000_booking_messages_after.sql"],
+    rollback: "docs/rollback/20261203_booking_messages_after.rollback.sql",
+    suites: ["booking_chat_catchup.sql", "booking_chat_history.sql", "schema_security_audit.sql"],
+  },
+  {
     migrations: ["20261203180000_contact_guard_v5_context.sql"],
     rollback: "docs/rollback/20261203_contact_guard_v5.rollback.sql",
     suites: [

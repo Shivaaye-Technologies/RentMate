@@ -103,3 +103,226 @@ export async function loadChatPage(
   const rows = (Array.isArray(data) ? data : []) as ChatMessage[];
   return { messages: mergeMessages([], rows.slice(0, size)), hasMore: rows.length > size };
 }
+
+// ---------------------------------------------------------------- Catch-up and live sync
+
+export const CHAT_AFTER_RPC = "booking_messages_after";
+/** Catch-up starts this far before the watermark, so a message committed late (its time is its transaction's start)
+ * is still found. Duplicates from the overlap are merged by id. */
+export const CATCH_UP_OVERLAP_MS = 120_000;
+/** More than this many catch-up pages means the app was away too long: it reloads the newest page instead. */
+export const CATCH_UP_MAX_PAGES = 20;
+const MIN_UUID = "00000000-0000-0000-0000-000000000000";
+
+export type ChatAfterCursor = { created_at: string; id: string };
+
+/** Messages strictly newer than `after`, oldest first, from public.booking_messages_after. */
+export async function loadNewerPage(
+  client: ChatRpcClient,
+  bookingId: string,
+  after: ChatAfterCursor,
+  pageSize: number = CHAT_PAGE_SIZE,
+): Promise<ChatPage> {
+  const size = Math.min(Math.max(pageSize, 1), 99);
+  const { data, error } = await client.rpc(CHAT_AFTER_RPC, {
+    p_booking: bookingId,
+    p_after_created_at: after.created_at,
+    p_after_id: after.id,
+    p_limit: size + 1,
+  });
+  if (error)
+    throw Object.assign(new Error(error.message ?? "Couldn't load new messages."), { code: error.code });
+  const rows = (Array.isArray(data) ? data : []) as ChatMessage[];
+  return { messages: mergeMessages([], rows.slice(0, size)), hasMore: rows.length > size };
+}
+
+/** `ts` moved `ms` earlier, as an ISO string (microseconds dropped; the overlap makes that harmless). */
+export function shiftEarlier(ts: string, ms: number): string {
+  const [secs, micros] = timeKey(ts);
+  return new Date(secs * 1000 + Math.floor(micros / 1000) - ms).toISOString();
+}
+
+const newest = (rows: readonly ChatMessage[]): ChatMessage | null =>
+  rows.reduce<ChatMessage | null>((a, b) => (!a || compareMessages(b, a) > 0 ? b : a), null);
+
+const isMissingFunction = (e: unknown) => {
+  const x = e as { code?: string; message?: string } | null;
+  return (
+    x?.code === "42883" || x?.code === "PGRST202" || /could not find the function/i.test(x?.message ?? "")
+  );
+};
+
+export type ChatSyncState = {
+  messages: ChatMessage[];
+  /** The first page has loaded. */
+  ready: boolean;
+  /** Older history exists before the oldest message held. */
+  hasMore: boolean;
+  /** The realtime subscription is joined. */
+  live: boolean;
+  loadingOlder: boolean;
+  error: string | null;
+};
+
+export type ChatSync = {
+  /** Realtime channel status. SUBSCRIBED (first join and every rejoin) triggers a load or catch-up. */
+  status: (status: string) => void;
+  /** A realtime INSERT. */
+  insert: (row: ChatMessage) => void;
+  /** The member's own message, as returned by the insert. */
+  sent: (row: ChatMessage) => void;
+  /** Foreground, page visible again, back online, or "Try again": load or catch up. */
+  resume: () => Promise<void>;
+  loadOlder: () => Promise<void>;
+  state: () => ChatSyncState;
+  dispose: () => void;
+};
+
+/**
+ * One booking conversation kept complete and in order, the same way on the website and Android. The app wires its
+ * realtime channel (status and inserts), its foreground/visibility events and its sends into this; it never decides
+ * what to fetch itself.
+ *
+ * - Nothing is fetched until the channel reports SUBSCRIBED (or the app calls resume(), its fallback when realtime is
+ *   unavailable), so the first page is read after live delivery started and nothing falls between the two.
+ * - Every later SUBSCRIBED (a rejoin after a drop) and every resume() catches up from the WATERMARK: the newest message
+ *   obtained from a server read. Realtime and send results never move it, so a live message that arrives right after a
+ *   gap cannot hide the messages missed before it.
+ * - Runs are serialised; requests that arrive during a run are coalesced into one more run.
+ * - Too far behind (more than CATCH_UP_MAX_PAGES pages), or a server without booking_messages_after: the newest page is
+ *   reloaded instead, and older history is paged in again on demand, so the list never has a hole. Older pages that
+ *   were loading when that happened are discarded for the same reason.
+ */
+export function createChatSync(opts: {
+  client: ChatRpcClient;
+  bookingId: string;
+  onState: (s: ChatSyncState) => void;
+  pageSize?: number;
+  maxCatchUpPages?: number;
+  overlapMs?: number;
+}): ChatSync {
+  const { client, bookingId, onState } = opts;
+  const size = opts.pageSize ?? CHAT_PAGE_SIZE;
+  const maxPages = opts.maxCatchUpPages ?? CATCH_UP_MAX_PAGES;
+  const overlap = opts.overlapMs ?? CATCH_UP_OVERLAP_MS;
+  let state: ChatSyncState = {
+    messages: [],
+    ready: false,
+    hasMore: false,
+    live: false,
+    loadingOlder: false,
+    error: null,
+  };
+  let watermark: ChatMessage | null = null;
+  let epoch = 0;
+  let running: Promise<void> | null = null;
+  let again = false;
+  let disposed = false;
+
+  const emit = (patch: Partial<ChatSyncState>) => {
+    if (disposed) return;
+    state = { ...state, ...patch };
+    onState(state);
+  };
+  const absorb = (rows: readonly ChatMessage[], fromServerRead: boolean) => {
+    if (disposed || !rows.length) return;
+    emit({ messages: mergeMessages(state.messages, rows) });
+    if (fromServerRead) {
+      const n = newest(rows);
+      if (n && (!watermark || compareMessages(n, watermark) > 0)) watermark = n;
+    }
+  };
+
+  async function reloadNewest() {
+    const page = await loadChatPage(client, bookingId, null, size);
+    if (disposed) return;
+    epoch += 1;
+    const top = newest(page.messages);
+    // Keep live messages that arrived after this page was read; drop everything older (it is paged in again).
+    const later = top ? state.messages.filter((m) => compareMessages(m, top) > 0) : state.messages;
+    emit({ messages: mergeMessages(page.messages, later), hasMore: page.hasMore, ready: true });
+    watermark = top ?? watermark;
+  }
+
+  async function syncOnce() {
+    if (!state.ready || !watermark) {
+      const page = await loadChatPage(client, bookingId, null, size);
+      if (disposed) return;
+      absorb(page.messages, true);
+      emit({ ready: true, hasMore: state.ready ? state.hasMore || page.hasMore : page.hasMore });
+      return;
+    }
+    let cursor: ChatAfterCursor = { created_at: shiftEarlier(watermark.created_at, overlap), id: MIN_UUID };
+    for (let i = 0; ; i += 1) {
+      let page: ChatPage;
+      try {
+        page = await loadNewerPage(client, bookingId, cursor, size);
+      } catch (e) {
+        if (isMissingFunction(e)) return reloadNewest();
+        throw e;
+      }
+      if (disposed) return;
+      absorb(page.messages, true);
+      if (!page.hasMore) return;
+      if (i + 1 >= maxPages) return reloadNewest();
+      const last = page.messages[page.messages.length - 1];
+      cursor = { created_at: last.created_at, id: last.id };
+    }
+  }
+
+  function sync(): Promise<void> {
+    if (disposed) return Promise.resolve();
+    if (running) {
+      again = true;
+      return running;
+    }
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          await syncOnce();
+          if (!disposed && state.error) emit({ error: null });
+        } while (again && !disposed);
+      } catch {
+        emit({ error: "Couldn't load the chat. Check your connection and try again." });
+      } finally {
+        running = null;
+      }
+    })();
+    return running;
+  }
+
+  return {
+    status(s) {
+      if (s === "SUBSCRIBED") {
+        emit({ live: true });
+        void sync();
+      } else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED") {
+        emit({ live: false });
+      }
+    },
+    insert: (row) => absorb([row], false),
+    sent: (row) => absorb([row], false),
+    resume: () => sync(),
+    async loadOlder() {
+      if (!state.ready || !state.hasMore || state.loadingOlder || disposed) return;
+      const startedIn = epoch;
+      emit({ loadingOlder: true });
+      try {
+        const page = await loadChatPage(client, bookingId, olderCursor(state.messages), size);
+        // A reload happened meanwhile: this page may not join the new list, so it is dropped.
+        if (disposed || startedIn !== epoch) return;
+        absorb(page.messages, true);
+        emit({ hasMore: page.hasMore });
+      } catch {
+        emit({ error: "Couldn't load older messages. Try again." });
+      } finally {
+        emit({ loadingOlder: false });
+      }
+    },
+    state: () => state,
+    dispose() {
+      disposed = true;
+    },
+  };
+}

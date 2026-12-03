@@ -188,17 +188,25 @@ describe("booking chat history: one contract for web and Android", () => {
     await expect(loadChatPage(broken, "b1", null)).rejects.toMatchObject({ code: "42501" });
   });
 
-  it("both apps use this contract and no longer read a fixed window", () => {
+  it("both apps use the same sync controller, subscription first, with catch-up triggers", () => {
     const web = read("apps/web/src/market/BookingChat.tsx");
     const android = read("apps/mobile/app/(app)/booking/chat/[id].tsx");
     for (const src of [web, android]) {
-      expect(src).toContain("loadChatPage(");
-      expect(src).toContain("mergeMessages(");
-      expect(src).toContain("olderCursor(");
+      expect(src).toContain("createChatSync(");
+      expect(src).toContain(".subscribe((status) => s.status(status))");
+      expect(src).toContain("s.insert(p.new as ChatMessage)");
+      expect(src).toContain(".sent(data as unknown as ChatMessage)");
       expect(src).not.toMatch(/\.limit\(\d+\)/);
       expect(src).not.toMatch(/from\("booking_messages"\)\s*\.select/);
+      expect(src).not.toContain("loadChatPage("); // history is fetched only by the controller
     }
+    expect(web).toContain('addEventListener("visibilitychange"');
+    expect(web).toContain('addEventListener("online"');
+    expect(android).toContain('AppState.addEventListener("change"');
     expect(read("supabase/migrations/20261203160000_booking_messages_page.sql")).toContain(
+      "security invoker",
+    );
+    expect(read("supabase/migrations/20261203190000_booking_messages_after.sql")).toContain(
       "security invoker",
     );
   });
