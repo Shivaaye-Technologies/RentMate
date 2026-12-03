@@ -14,7 +14,9 @@ the host's secret store or the Supabase SQL editor, never into chat or into the 
    - `20261126120000_booking_expiry_job.sql`
    - `20261126130000_revoke_anon_social_reads.sql`
 
-   Use `supabase db push` against the staging project ref, or paste each file into the SQL editor in order.
+   Do not use `supabase db push` (staging's history records apply times, not file versions; see
+   `docs/STAGING_MIGRATION_LEDGER.md`). Apply each file on its own, in one transaction that also records it, as in
+   `docs/DEPLOYMENT_MIGRATION_ORDER.md`.
 
 3. Rollback scripts are in `docs/rollback/`, each named after its migration. Each one refuses to run if running it
    would lose accounting records. The scripts are rehearsed in `npm run test:rollback`.

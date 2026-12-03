@@ -29,7 +29,9 @@ Files in `supabase/migrations/` are named with the **exact version recorded in t
 - Applying through the Supabase MCP tool or dashboard records a new timestamp. After applying, run
   `list_migrations` (or `select version, name from supabase_migrations.schema_migrations`) and name the
   file `<that version>_<name>.sql`.
-- Applying with the CLI: `supabase link --project-ref <ref>` then `supabase db push` (review the diff first).
+- Do not use `supabase db push` against staging or production unless a ledger read from that database the same day shows the
+  CLI's history matches (it does not on staging: see `docs/STAGING_MIGRATION_LEDGER.md`). Apply one migration at a time
+  in a single transaction as described in `docs/DEPLOYMENT_MIGRATION_ORDER.md`.
 - Never edit a migration that has been applied. Never run `supabase db reset` against production.
 
 ### Database permission tests

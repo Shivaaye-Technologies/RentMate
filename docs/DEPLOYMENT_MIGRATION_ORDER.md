@@ -17,13 +17,16 @@ newest page instead of catching up after a gap.
 ## Prerequisites (before any migration below)
 
 1. **Fresh staging backup**, and written approval for the exact list being applied.
-2. **The staging migration ledger** (`docs/STAGING_MIGRATION_LEDGER.md`). This is step 3 of
-   `RENTMATE_MIGRATION_RECONCILIATION.md` and is **not yet written**. It maps each file to its staging row and md5.
-   It must record:
-   - **The `contact_guard_v2` alias.** Staging applied it as `20261128120000_contact_guard_v2`, with the same content
-     as `20261129180000_contact_guard_v2.sql`. **Never re-apply it.** Never rename a staging row by hand.
-   - **The `20261128110000_no_show_respects_meetup_evidence` row.** Staging has it with no file of that name in git, by
-     design. Its body is in `20261201120000_no_show_respects_meetup_evidence_forward.sql`, which is idempotent there.
+2. **The staging migration ledger** (`docs/STAGING_MIGRATION_LEDGER.md`). Written on 2026-12-03 from staging's own
+   `supabase_migrations.schema_migrations` (read-only queries; evidence in
+   `docs/reviews/evidence/staging-schema-migrations-2026-12-03.json`). It is a snapshot: re-run its queries and
+   update it before applying anything. It records:
+   - **The `contact_guard_v2` alias.** Staging row `20261128191534` is named `20261128120000_contact_guard_v2` and has
+     the same content as `20261129180000_contact_guard_v2.sql` (MD5 match). **Never re-apply it.** Never rename or
+     insert a staging row by hand.
+   - **The `20261128110000_no_show_respects_meetup_evidence` row** (staging row `20261128191440`). No repository file
+     has its content; from the `booking_confirm_meetup` signature on, it is identical to
+     `20261201120000_no_show_respects_meetup_evidence_forward.sql`, which is therefore idempotent there.
 3. **The pending pre-existing migrations.** Staging has none of them yet. Apply them in order, one at a time, running
    the suites after each:
 
@@ -65,6 +68,66 @@ After each migration:
 
 Each has a rollback script in `docs/rollback/`. Roll back newest first; `npm run test:rollback` rehearses every
 cumulative rollback locally.
+
+## Applying a migration: verified, one transaction, never `supabase db push`
+
+**`supabase db push` is prohibited against staging** unless a ledger written from staging the same day shows that the
+CLI's view of the history matches. Today it does not: staging's `version` column holds the time each migration was
+applied (for example `20261120213931` for `20261022210236_init`), so `db push` would treat staging's 47 rows as
+unknown remote versions and every repository file as unapplied. It would refuse to run, or with `--include-all` try to
+re-apply migrations, including contact guard v2 under its second name. The same applies to `supabase migration
+repair`, which rewrites the history table.
+
+Apply each migration on its own, in the order above, **as a single transaction that also records it**:
+
+```bash
+f=supabase/migrations/<version>_<name>.sql
+echo "insert into supabase_migrations.schema_migrations (version, name, statements) values (:'v', :'n', array[:'body']);" |
+  psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 --single-transaction \
+    -v v="$(basename "$f" .sql | cut -d_ -f1)" -v n="$(basename "$f" .sql)" -v body="$(cat "$f")" \
+    -f "$f" -f -
+```
+
+`--single-transaction` wraps both inputs: if any statement fails, nothing is applied and no row is recorded. The row
+uses the file's own version and, like staging's existing rows, the full file name as `name`. `STAGING_DB_URL` comes
+from the operator's environment, never from the repository. Afterwards re-run the ledger query and check that the new
+row's MD5 equals the file's.
+
+Exception: **`20261130100000_disable_demo_mode.sql` contains its own `begin;` … `commit;`.** Inside
+`--single-transaction` its `commit` would end the outer transaction early. Apply it without `--single-transaction`
+(its own `begin`/`commit` make it atomic, and `ON_ERROR_STOP` stops at the first error), confirm it committed, then
+record its row in a separate transaction. Migrations are append-only, so the file is not changed.
+
+The Supabase connector's `apply_migration` and the dashboard SQL editor record a new timestamp version instead of the
+file's version; they are not used for these migrations.
+
+## Rollback order (apps and migrations)
+
+Roll back **the apps first, then the database**, and the database **newest migration first**:
+
+1. **Apps.** Before rolling back `20261203190000_booking_messages_after` or `20261203160000_booking_messages_page`,
+   redeploy the website and the API, and stop distributing the staging Android build, at a version from before
+   commit `c6b169b` (the first that reads chat history through `booking_messages_page`). Rolling back the database
+   while the new apps are live breaks the booking chat for every member, the same failure as deploying the apps
+   before the migration.
+2. **Migrations, newest first**, each with its script in `docs/rollback/`, then the suites `scripts/test-rollback.mjs`
+   names for that step:
+   - `20261203200000_contact_guard_v6_attached_exemption` (`20261203_contact_guard_v6.rollback.sql`, restores v5)
+   - `20261203190000_booking_messages_after`
+   - `20261203180000_contact_guard_v5_context` (restores v4)
+   - `20261203170000_contact_guard_v4_serialize`
+   - `20261203160000_booking_messages_page` (only after step 1)
+   - `20261203150000_contact_guard_v4_conversation` (restores v3)
+   - `20261203140000_my_verification_progress` (the apps fall back to the yes/no status)
+     The contact-guard steps are server-only: the apps keep working, though their own pre-send check (which mirrors the
+     newest rules) may let a message through that the older server rules then refuse, or the reverse. Roll the apps
+     back too if that matters.
+3. **Each rollback script runs in its own transaction** (`begin` … `commit` in the file; `psql -v ON_ERROR_STOP=1`,
+   not `--single-transaction`). The scripts do not delete the `schema_migrations` row. After the script commits and
+   its suites pass, delete that one row in a separate transaction and update the ledger. Never delete the alias row
+   `20261128191534` or any row this branch did not add.
+4. Rolling back further (migrations 1–14) uses their own scripts in the same way, newest first; some refuse to run if
+   that would lose accounting records, and that refusal is not overridden.
 
 ## Deployment order
 

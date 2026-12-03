@@ -1,0 +1,340 @@
+{
+  "source": "RentMate-staging Supabase project wgoscvlghavqepaojeao (read-only: list_migrations and SELECT on supabase_migrations.schema_migrations via the Supabase MCP connector)",
+  "queriedAt": "2026-12-03T17:48:45Z",
+  "query": "select version, name, coalesce(array_length(statements,1),0) as n_statements, md5(regexp_replace(array_to_string(statements, ''), '\\s+', '', 'g')) as md5_nows, length(array_to_string(statements, '')) as len from supabase_migrations.schema_migrations order by version",
+  "rows": [
+    {
+      "version": "20261120213931",
+      "name": "20261022210236_init",
+      "statements": 1,
+      "md5NoWhitespace": "6ac28d689412e2b408b27320aaec75a8",
+      "length": 5218
+    },
+    {
+      "version": "20261120213943",
+      "name": "20261022210317_revoke_trigger_function_execute",
+      "statements": 1,
+      "md5NoWhitespace": "3a8992b16016634329b74848a3ae6a7d",
+      "length": 328
+    },
+    {
+      "version": "20261120213946",
+      "name": "20261022210959_discovery_and_realtime",
+      "statements": 1,
+      "md5NoWhitespace": "39ff9c3deeb75f82c6a1b1e99eb4f949",
+      "length": 1399
+    },
+    {
+      "version": "20261120214004",
+      "name": "20261022211449_photos_location_superlikes_meet",
+      "statements": 1,
+      "md5NoWhitespace": "ece79f119688feff6b5d31239d5093cf",
+      "length": 4541
+    },
+    {
+      "version": "20261120214008",
+      "name": "20261022211514_ready_to_meet_invoker",
+      "statements": 1,
+      "md5NoWhitespace": "03b023e6974a3ba6a31355cd1c579c4e",
+      "length": 1354
+    },
+    {
+      "version": "20261120214013",
+      "name": "20261023095502_safety_private_helpers",
+      "statements": 1,
+      "md5NoWhitespace": "31f9277874b4b671614ec6950251b2f0",
+      "length": 1779
+    },
+    {
+      "version": "20261120214036",
+      "name": "20261023101049_safety_policies_reports_limits",
+      "statements": 1,
+      "md5NoWhitespace": "d53b07ed973b03a58355258d273d9e86",
+      "length": 5162
+    },
+    {
+      "version": "20261120214436",
+      "name": "20261023101930_safety_hide_location_private_photos",
+      "statements": 1,
+      "md5NoWhitespace": "9bd0fd1bdd8345812a0ac907e45dff17",
+      "length": 584
+    },
+    {
+      "version": "20261120214439",
+      "name": "20261023103442_fix_write_limits_per_table",
+      "statements": 1,
+      "md5NoWhitespace": "44d3cd4911cbf65b6902b1857fc98203",
+      "length": 1327
+    },
+    {
+      "version": "20261121024502",
+      "name": "20261023101225_safety_profile_functions_delete_account",
+      "statements": 1,
+      "md5NoWhitespace": "78fc3d7c51f0f4e7b0543cb9452315fd",
+      "length": 5338
+    },
+    {
+      "version": "20261121024540",
+      "name": "20261023121400_demo_profiles_testers",
+      "statements": 1,
+      "md5NoWhitespace": "4ac031cef81400d95b5181c87f76881b",
+      "length": 7937
+    },
+    {
+      "version": "20261121024603",
+      "name": "20261023165729_demo_mode_public",
+      "statements": 1,
+      "md5NoWhitespace": "1817b8a0aec9aa31a48905589e27974f",
+      "length": 4808
+    },
+    {
+      "version": "20261121034827",
+      "name": "20261024090000_profile_details",
+      "statements": 1,
+      "md5NoWhitespace": "f3b3f4cc1eba3a012e89e444b5d48984",
+      "length": 12388
+    },
+    {
+      "version": "20261121035103",
+      "name": "20261101090000_live_foundation",
+      "statements": 1,
+      "md5NoWhitespace": "099601fb037e6152621c053e9dd891c4",
+      "length": 62557
+    },
+    {
+      "version": "20261121035119",
+      "name": "20261118090000_no_adult_content",
+      "statements": 1,
+      "md5NoWhitespace": "e072ce479792c6afe618232ec607a9ad",
+      "length": 2341
+    },
+    {
+      "version": "20261121035138",
+      "name": "20261118100000_policy_hardening",
+      "statements": 1,
+      "md5NoWhitespace": "2f74a76b31344c02c601529dc00ce408",
+      "length": 5348
+    },
+    {
+      "version": "20261121035517",
+      "name": "20261119090000_marketplace",
+      "statements": 1,
+      "md5NoWhitespace": "1d71d64598b43ec5dcbad21e6a7998d5",
+      "length": 59792
+    },
+    {
+      "version": "20261121035559",
+      "name": "20261120090000_audit_hardening",
+      "statements": 1,
+      "md5NoWhitespace": "cb8e44a0ac1ab874f74b17135469325c",
+      "length": 13520
+    },
+    {
+      "version": "20261121035628",
+      "name": "20261120100000_token_wallet",
+      "statements": 1,
+      "md5NoWhitespace": "36a22c1845db617373a56e45ce83029e",
+      "length": 8810
+    },
+    {
+      "version": "20261121035821",
+      "name": "20261121090000_calls_and_live_rooms",
+      "statements": 1,
+      "md5NoWhitespace": "d012b42adaa2452b3c850a873d7a9094",
+      "length": 42867
+    },
+    {
+      "version": "20261121035916",
+      "name": "20261121100000_admin_mfa",
+      "statements": 1,
+      "md5NoWhitespace": "388a46908b76dba4fac932c27a25951b",
+      "length": 11870
+    },
+    {
+      "version": "20261121035954",
+      "name": "20261122090000_recovery_codes_and_retention",
+      "statements": 1,
+      "md5NoWhitespace": "4f68a24f094713eba3153e30cafd91c8",
+      "length": 11730
+    },
+    {
+      "version": "20261121040013",
+      "name": "20261123090000_guest_host_mutes",
+      "statements": 1,
+      "md5NoWhitespace": "996c6b7fbaafd56aa280ce88d621ab23",
+      "length": 3605
+    },
+    {
+      "version": "20261121040024",
+      "name": "20261123100000_integration_secret_strength",
+      "statements": 1,
+      "md5NoWhitespace": "20a71fb97e3869efb8d9959ddd811f77",
+      "length": 1732
+    },
+    {
+      "version": "20261121040034",
+      "name": "20261123110000_photo_privacy",
+      "statements": 1,
+      "md5NoWhitespace": "67628ff1d62f9e576a4b848cd5d7a32b",
+      "length": 2527
+    },
+    {
+      "version": "20261121040051",
+      "name": "20261123120000_account_deletion_photos",
+      "statements": 1,
+      "md5NoWhitespace": "17c937bfa3994825a2092766e98bb46a",
+      "length": 2576
+    },
+    {
+      "version": "20261121040109",
+      "name": "20261123130000_age_attestation",
+      "statements": 1,
+      "md5NoWhitespace": "9d62fdb66ba46f7299811afd216206c5",
+      "length": 5109
+    },
+    {
+      "version": "20261121040124",
+      "name": "20261123140000_age_attestation_enforcement",
+      "statements": 1,
+      "md5NoWhitespace": "ccd048721b624212ba0b688eb7e41694",
+      "length": 3902
+    },
+    {
+      "version": "20261128185207",
+      "name": "20261123150000_payment_account_registry",
+      "statements": 1,
+      "md5NoWhitespace": "d79a8d6be38d6d080566448ba4b544a3",
+      "length": 9331
+    },
+    {
+      "version": "20261128185411",
+      "name": "20261123160000_financial_config_versions",
+      "statements": 1,
+      "md5NoWhitespace": "6ddde63ede14113c0e1a312784b02d76",
+      "length": 16523
+    },
+    {
+      "version": "20261128185623",
+      "name": "20261123170000_retry_rejected_livekit_joins",
+      "statements": 1,
+      "md5NoWhitespace": "9665176cb1057fcf9dda211519735b28",
+      "length": 2686
+    },
+    {
+      "version": "20261128185627",
+      "name": "20261124160000_token_subscription_entitlements",
+      "statements": 1,
+      "md5NoWhitespace": "a65d0f60fb548bec21c2ffa8a0cadcad",
+      "length": 8525
+    },
+    {
+      "version": "20261128185631",
+      "name": "20261124173000_rewind_allowance",
+      "statements": 1,
+      "md5NoWhitespace": "f227927d3d60ed6513a9101032d075c2",
+      "length": 2145
+    },
+    {
+      "version": "20261128190047",
+      "name": "20261126090000_booking_token_holds",
+      "statements": 1,
+      "md5NoWhitespace": "faad4f643877f9ced36eea5586e63f72",
+      "length": 36685
+    },
+    {
+      "version": "20261128190342",
+      "name": "20261126100000_play_billing_purchases",
+      "statements": 1,
+      "md5NoWhitespace": "b218f38ed9bc5af102a8ee361134902b",
+      "length": 20662
+    },
+    {
+      "version": "20261128190603",
+      "name": "20261126110000_admin_role_tiers",
+      "statements": 1,
+      "md5NoWhitespace": "1d27f8d91dec73d8820e6d92bd8a4733",
+      "length": 7627
+    },
+    {
+      "version": "20261128190607",
+      "name": "20261126120000_booking_expiry_job",
+      "statements": 1,
+      "md5NoWhitespace": "a8b12cf5a42cfc2bd9e992ef125a59fc",
+      "length": 2718
+    },
+    {
+      "version": "20261128190611",
+      "name": "20261126130000_revoke_anon_social_reads",
+      "statements": 1,
+      "md5NoWhitespace": "6e8dacf2b794c173047f1430a1212819",
+      "length": 428
+    },
+    {
+      "version": "20261128190947",
+      "name": "20261126140000_booking_checkin_and_settlement",
+      "statements": 1,
+      "md5NoWhitespace": "2eaae502dcea52d8210959a4f545430c",
+      "length": 11461
+    },
+    {
+      "version": "20261128191208",
+      "name": "20261126150000_live_room_for_restricted",
+      "statements": 1,
+      "md5NoWhitespace": "fc2943e3ad8086e6b670ee813818e690",
+      "length": 2393
+    },
+    {
+      "version": "20261128191213",
+      "name": "20261126160000_booking_settlement_reversal",
+      "statements": 1,
+      "md5NoWhitespace": "97cc66ab8412d5e525440225819f7e67",
+      "length": 9290
+    },
+    {
+      "version": "20261128191217",
+      "name": "20261126170000_reconciliation_keeps_release_rules",
+      "statements": 1,
+      "md5NoWhitespace": "dfaea45c5195a675d889f228d847288d",
+      "length": 2192
+    },
+    {
+      "version": "20261128191220",
+      "name": "20261127100000_explicit_api_role_grants",
+      "statements": 1,
+      "md5NoWhitespace": "4bb9e7ee23399af04deee7e0470dfbe9",
+      "length": 1953
+    },
+    {
+      "version": "20261128191431",
+      "name": "20261128090000_contact_info_guard",
+      "statements": 1,
+      "md5NoWhitespace": "41395587ca116e101a4d8807db96e569",
+      "length": 5883
+    },
+    {
+      "version": "20261128191435",
+      "name": "20261128100000_booking_otp_release",
+      "statements": 1,
+      "md5NoWhitespace": "14fe3a86e64a5ad746a63635f1bcf0fb",
+      "length": 9747
+    },
+    {
+      "version": "20261128191440",
+      "name": "20261128110000_no_show_respects_meetup_evidence",
+      "statements": 1,
+      "md5NoWhitespace": "8f7e9822d610d277a26265c9f8f0599a",
+      "length": 7037
+    },
+    {
+      "version": "20261128191534",
+      "name": "20261128120000_contact_guard_v2",
+      "statements": 1,
+      "md5NoWhitespace": "43884e1e300265fecb522c30fb22561c",
+      "length": 7727
+    }
+  ],
+  "noShowTail": {
+    "query": "md5 of whitespace-stripped statements text from 'public.booking_confirm_meetup(p_booking uuid)' to the end, row 20261128191440",
+    "md5": "525fc5ab638813cce6887f58204ef645"
+  }
+}
