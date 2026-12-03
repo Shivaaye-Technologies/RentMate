@@ -1,12 +1,7 @@
 import { androidDownload, type AndroidDownload as Download } from "../androidRelease";
 
-function currentDownload(): Download {
-  const origin = typeof window === "undefined" ? undefined : window.location.origin;
-  return androidDownload(import.meta.env, origin);
-}
-
 /** "Download the Android app": the official link when a verified release exists, otherwise "coming soon". */
-export function AndroidDownload({ download = currentDownload() }: { download?: Download }) {
+export function AndroidDownload({ download = androidDownload() }: { download?: Download }) {
   return (
     <section className="panel android-download" aria-labelledby="android-download-title">
       <h2 id="android-download-title" className="display-sm">
@@ -22,8 +17,8 @@ export function AndroidDownload({ download = currentDownload() }: { download?: D
       ) : download.kind === "apk" ? (
         <>
           <p>Same account, same bookings, wallet and chats as the website.</p>
-          <a className="btn" href={download.url} download rel="noopener">
-            Download Android app (v{download.version})
+          <a className="btn" href={download.url} rel="noopener noreferrer">
+            Download Android app (v{download.versionName})
           </a>
           <details>
             <summary className="small">How to install safely</summary>

@@ -9,87 +9,126 @@ import {
   androidDownload,
   isOfficialApkUrl,
   isOfficialPlayUrl,
+  type ReleaseManifest,
+  type TrustFile,
 } from "./androidRelease";
 import { AndroidDownload } from "./components/AndroidDownload";
 
+const CERT = "c".repeat(64);
 const SHA = "a".repeat(64);
-const verified = (url: string) => ({
-  VITE_ANDROID_APK_URL: url,
-  VITE_ANDROID_APK_SHA256: SHA,
-  VITE_ANDROID_APK_VERSION: "1.0.0",
-  VITE_ANDROID_APK_VERIFIED: "true",
+const GH = "https://github.com/Shivaaye-Technologies/RentMate/releases/download/v1.0.0/rentmate-1.0.0.apk";
+const ALL_CHECKS = Object.fromEntries(
+  [
+    "release_metadata",
+    "trust_configured",
+    "apk_present",
+    "apk_sha256",
+    "signature_valid",
+    "signer_trusted",
+    "package_id",
+    "version_name",
+    "version_code",
+    "official_url",
+    "publicly_available",
+  ].map((k) => [k, true]),
+);
+const trust = (certs: string[] = [CERT]): TrustFile => ({
+  package: ANDROID_PACKAGE,
+  trustedCertSha256: certs,
+  neverTrust: { ["e".repeat(64)]: "internal" },
+  github: { owner: "Shivaaye-Technologies", repo: "RentMate" },
+});
+const manifest = (over: Partial<NonNullable<ReleaseManifest["release"]>> = {}): ReleaseManifest => ({
+  schema: 1,
+  release: {
+    channel: "apk",
+    url: GH,
+    package: ANDROID_PACKAGE,
+    versionName: "1.0.0",
+    versionCode: 5,
+    apkSha256: SHA,
+    signingCertSha256: CERT,
+    checks: { ...ALL_CHECKS },
+    ...over,
+  },
 });
 
-describe("Android download link", () => {
+describe("Android download section", () => {
   it("uses the same permanent package id as the Android app", () => {
     const cfg = readFileSync(join(__dirname, "..", "..", "mobile", "app.config.ts"), "utf8");
     expect(cfg).toContain(`export const ANDROID_PACKAGE = "${ANDROID_PACKAGE}";`);
   });
 
-  it("shows 'coming soon' when nothing is configured", () => {
-    expect(androidDownload({})).toEqual({ kind: "soon" });
-    const html = renderToStaticMarkup(createElement(AndroidDownload, { download: androidDownload({}) }));
+  it("shows 'coming soon' with the committed manifest and trust file (no verified release yet)", () => {
+    expect(androidDownload()).toEqual({ kind: "soon" });
+    const html = renderToStaticMarkup(createElement(AndroidDownload, {}));
     expect(html).toContain("Android app coming soon");
     expect(html).not.toMatch(/href=/);
   });
 
-  it("accepts only the official Play listing of RentMate", () => {
-    expect(isOfficialPlayUrl(PLAY_STORE_URL)).toBe(true);
-    expect(isOfficialPlayUrl(`${PLAY_STORE_URL}&hl=en_IN`)).toBe(true);
-    for (const bad of [
-      "http://play.google.com/store/apps/details?id=com.shivaayetechnologies.rentmate",
-      "https://play.google.com/store/apps/details?id=com.other.app",
-      "https://play.google.com.evil.example/store/apps/details?id=com.shivaayetechnologies.rentmate",
-      "https://play.google.com/store/apps/details?id=com.shivaayetechnologies.rentmate&id=x",
-      "https://play.google.com/apps/testing/com.shivaayetechnologies.rentmate",
-      "not a url",
-    ])
-      expect(isOfficialPlayUrl(bad), bad).toBe(false);
-    expect(androidDownload({ VITE_ANDROID_PLAY_URL: PLAY_STORE_URL })).toEqual({
+  it("has no configuration flag that can turn a link on", () => {
+    const src = readFileSync(join(__dirname, "androidRelease.ts"), "utf8");
+    expect(src).not.toMatch(/import\.meta\.env|VITE_ANDROID/);
+    expect(readFileSync(join(__dirname, "vite-env.d.ts"), "utf8")).not.toMatch(/VITE_ANDROID/);
+  });
+
+  it("links a release only when the manifest is fully verified by a trusted signer", () => {
+    expect(androidDownload(manifest(), trust())).toMatchObject({
+      kind: "apk",
+      url: GH,
+      versionName: "1.0.0",
+    });
+    expect(androidDownload(manifest({ channel: "play", url: PLAY_STORE_URL }), trust())).toMatchObject({
       kind: "play",
-      url: PLAY_STORE_URL,
     });
   });
 
-  it("links a direct APK only when verified, hashed, versioned and from an official location", () => {
-    const site = "https://rentmate.example";
-    expect(androidDownload(verified("/downloads/rentmate-1.0.0.apk"), site).kind).toBe("apk");
-    expect(androidDownload(verified(`${site}/downloads/rentmate-1.0.0.apk`), site).kind).toBe("apk");
-    const gh =
-      "https://github.com/Shivaaye-Technologies/RentMate/releases/download/v1.0.0/rentmate-1.0.0.apk";
-    expect(androidDownload(verified(gh), site).kind).toBe("apk");
+  it("stays 'coming soon' for anything short of that", () => {
+    const soon = (m: ReleaseManifest, t: TrustFile = trust()) =>
+      expect(androidDownload(m, t)).toEqual({ kind: "soon" });
+    soon(manifest(), trust([])); // nothing trusted (today)
+    soon(manifest({ signingCertSha256: "d".repeat(64) })); // untrusted signer
+    soon(manifest({ signingCertSha256: "e".repeat(64) }), trust(["e".repeat(64)])); // never-trust key
+    soon(manifest({ package: "com.other.app" }));
+    soon(manifest({ apkSha256: "abc" }));
+    soon(manifest({ versionName: "latest" }));
+    soon(manifest({ versionCode: 0 }));
+    soon(manifest({ checks: { ...ALL_CHECKS, publicly_available: false } }));
+    soon(manifest({ checks: { verified: true } }));
+    soon(manifest({ url: "https://expo.dev/artifacts/eas/abc.apk" }));
+    soon(manifest({ url: GH.replace("v1.0.0", "v0.9.0") }));
+    soon(manifest({ channel: "play", url: "https://play.google.com/store/apps/details?id=com.other.app" }));
+    soon({ schema: 2, release: manifest().release });
+  });
 
-    expect(androidDownload({ ...verified(gh), VITE_ANDROID_APK_VERIFIED: "false" }, site).kind).toBe("soon");
-    expect(androidDownload({ ...verified(gh), VITE_ANDROID_APK_SHA256: "abc" }, site).kind).toBe("soon");
-    expect(androidDownload({ ...verified(gh), VITE_ANDROID_APK_VERSION: "latest" }, site).kind).toBe("soon");
+  it("accepts only official Play and GitHub release URLs", () => {
+    expect(isOfficialPlayUrl(PLAY_STORE_URL)).toBe(true);
     for (const bad of [
-      "https://expo.dev/artifacts/eas/abc.apk",
-      "https://drive.google.com/file/d/abc/view",
-      "/downloads/rentmate-internal.apk",
-      "/downloads/rentmate-preview-1.0.0.apk",
-      "https://github.com/Shivaaye-Technologies/RentMate/releases/download/v1.0.0/rentmate-staging.apk",
-      "https://github.com/someone/RentMate/releases/download/v1.0.0/rentmate.apk",
-      "http://rentmate.example/downloads/rentmate.apk",
-      "https://other.example/downloads/rentmate.apk",
-      `${gh}?x=1`,
+      "http://play.google.com/store/apps/details?id=com.shivaayetechnologies.rentmate",
+      "https://play.google.com.evil.example/store/apps/details?id=com.shivaayetechnologies.rentmate",
+      "https://play.google.com/store/apps/details?id=com.shivaayetechnologies.rentmate&id=x",
+      "https://user@play.google.com/store/apps/details?id=com.shivaayetechnologies.rentmate",
     ])
-      expect(isOfficialApkUrl(bad, site), bad).toBe(false);
+      expect(isOfficialPlayUrl(bad), bad).toBe(false);
+    expect(isOfficialApkUrl(GH, trust(), "1.0.0")).toBe(true);
+    for (const bad of [
+      "https://github.com/someone/RentMate/releases/download/v1.0.0/rentmate.apk",
+      "https://github.com/Shivaaye-Technologies/RentMate/releases/download/v1.0.0/rentmate-staging.apk",
+      `${GH}?x=1`,
+      `${GH}#x`,
+      "/downloads/rentmate-1.0.0.apk",
+      "https://rentmate.example/downloads/rentmate-1.0.0.apk",
+    ])
+      expect(isOfficialApkUrl(bad, trust(), "1.0.0"), bad).toBe(false);
   });
 
   it("shows install guidance and the hash next to a verified APK", () => {
-    const d = androidDownload(verified("/downloads/rentmate-1.0.0.apk"), "https://rentmate.example");
-    const html = renderToStaticMarkup(createElement(AndroidDownload, { download: d }));
-    expect(html).toContain('href="/downloads/rentmate-1.0.0.apk"');
+    const html = renderToStaticMarkup(
+      createElement(AndroidDownload, { download: androidDownload(manifest(), trust()) }),
+    );
+    expect(html).toContain(`href="${GH}"`);
     expect(html).toContain("v1.0.0");
     expect(html).toContain(SHA);
     expect(html).toMatch(/unknown sources/);
-  });
-
-  it("prefers the Play listing over a direct APK", () => {
-    const d = androidDownload({
-      ...verified("/downloads/rentmate-1.0.0.apk"),
-      VITE_ANDROID_PLAY_URL: PLAY_STORE_URL,
-    });
-    expect(d.kind).toBe("play");
   });
 });
