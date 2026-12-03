@@ -105,6 +105,10 @@ const RazorpayEvent = z.object({
       refund: z
         .object({
           entity: z.object({
+            id: z
+              .string()
+              .regex(/^rfnd_[A-Za-z0-9]+$/)
+              .optional(),
             payment_id: z.string().regex(/^pay_[A-Za-z0-9]+$/),
             amount: z.number().int().nonnegative(),
             currency: z.string().regex(/^[A-Z]{3}$/),
@@ -153,10 +157,13 @@ export function razorpayWebhookRouter(deps: Pick<PaymentDeps, "webhookSecret" | 
         const payment = e.payload.payment?.entity;
         const refund = e.payload.refund?.entity;
         const paymentId = refund?.payment_id ?? payment?.id ?? null;
-        // Razorpay sends a unique x-razorpay-event-id; without it, the event type and payment identify it.
+        // Razorpay sends a unique x-razorpay-event-id. Without it, a refund is identified by its own refund id (two
+        // partial refunds of one payment are different events) and anything else by the event type and payment.
         const header = req.header("x-razorpay-event-id");
         const eventId =
-          header && /^[A-Za-z0-9_.:-]{8,200}$/.test(header) ? header : `${e.event}:${paymentId ?? "none"}`;
+          header && /^[A-Za-z0-9_.:-]{8,200}$/.test(header)
+            ? header
+            : `${e.event}:${refund?.id ?? paymentId ?? "none"}`;
         try {
           const outcome = await deps.system.recordEvent({
             eventId,

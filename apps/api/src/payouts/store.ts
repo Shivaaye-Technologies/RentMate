@@ -17,6 +17,8 @@ export interface PayoutEvent {
   reason: string | null;
   creatorId: string | null;
   accountLast4: string | null;
+  /** Our payout key ("payout:<id>"), when the provider echoes it: settles a payout whose submission timed out. */
+  payoutKey?: string | null;
 }
 
 /**
@@ -27,8 +29,13 @@ export interface PayoutEvent {
 export interface PayoutStore {
   claim(limit: number): Promise<ClaimedPayout[]>;
   markSubmitted(id: string, providerRef: string): Promise<void>;
-  /** Returns "retry" or "failed" (gave up after the maximum attempts and released the earnings). */
+  /**
+   * Unknown outcome: returns "retry", or "needs_review" after the maximum attempts (earnings stay reserved; a person
+   * reconciles with the provider). Never releases the earnings.
+   */
   markRetry(id: string, reason: string): Promise<string>;
+  /** Confirmed provider rejection before acceptance: releases the reserved earnings. Returns "failed". */
+  markRejected(id: string, reason: string): Promise<string>;
   /** Returns the outcome ("paid", "failed", "duplicate", "needs_review", ...). */
   recordEvent(e: PayoutEvent): Promise<string>;
 }
@@ -75,6 +82,16 @@ export class SupabasePayoutStore implements PayoutStore {
     return String(data ?? "retry");
   }
 
+  async markRejected(id: string, reason: string) {
+    const { data, error } = await this.db.rpc("payouts_mark_rejected", {
+      p_secret: this.secret,
+      p_id: id,
+      p_reason: reason.slice(0, 300),
+    });
+    if (error) throw new Error(error.message);
+    return String(data ?? "failed");
+  }
+
   async recordEvent(e: PayoutEvent) {
     const { data, error } = await this.db.rpc("payouts_record_event", {
       p_secret: this.secret,
@@ -85,6 +102,7 @@ export class SupabasePayoutStore implements PayoutStore {
       p_reason: e.reason,
       p_creator: e.creatorId,
       p_last4: e.accountLast4,
+      p_payout_key: e.payoutKey ?? null,
     });
     if (error) throw new Error(error.message);
     return String(data ?? "unknown");

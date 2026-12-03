@@ -20,6 +20,12 @@ export const PayoutWebhookEvent = z.discriminatedUnion("kind", [
       reference: z.string().regex(/^[A-Za-z0-9_.:-]{3,120}$/),
       status: z.enum(["paid", "failed", "reversed"]),
       reason: z.string().max(300).nullable().optional(),
+      /** Our payout key, echoed by the provider: lets a delayed result settle a payout whose submission timed out. */
+      payout_key: z
+        .string()
+        .regex(/^payout:[0-9a-f-]{36}$/)
+        .nullable()
+        .optional(),
     })
     .strict(),
   z
@@ -82,6 +88,7 @@ export function payoutWebhookRouter(deps: PayoutWebhookDeps | null) {
             reason: e.kind === "payout" ? (e.reason ?? null) : null,
             creatorId: e.kind === "beneficiary" ? e.creator_id : null,
             accountLast4: e.kind === "beneficiary" ? (e.account_last4 ?? null) : null,
+            payoutKey: e.kind === "payout" ? (e.payout_key ?? null) : null,
           });
           res.json({ ok: true, outcome });
         } catch (err) {

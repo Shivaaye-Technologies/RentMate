@@ -32,7 +32,8 @@ begin
                           -- 20261203090000: vendor verification results; refused without the 'verification' secret.
                           'verification_record_result',
                           -- 20261203110000: payout worker and provider webhook; refused without the 'payouts' secret.
-                          'payouts_claim', 'payouts_mark_retry', 'payouts_mark_submitted', 'payouts_record_event',
+                          'payouts_claim', 'payouts_mark_rejected', 'payouts_mark_retry', 'payouts_mark_submitted',
+                          'payouts_record_event',
                           -- 20261203120000: web payment API and Razorpay events; refused without the 'payments' secret.
                           'payments_attach_provider_order', 'payments_order_for_provider', 'payments_record_event');
   r := r || case when t is null then 'ok anon can execute only the reviewed allowlist; ' else 'FAIL anon executes: ' || t || '; ' end;

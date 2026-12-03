@@ -87,3 +87,17 @@ describe("wallet history labels", () => {
     expect(latest.filter((r) => !(r in REASON))).toEqual([]);
   });
 });
+
+describe("payment review resolutions", () => {
+  it("label exactly the resolutions the database allows", async () => {
+    const { RESOLUTION_LABEL } = await import("./market/PaymentReview");
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync(
+      new URL("../../../supabase/migrations/20261203130000_audit_fixes.sql", import.meta.url),
+      "utf8",
+    );
+    const m = /resolution text not null check \(resolution in \(([^)]*)\)\)/.exec(sql);
+    const allowed = [...(m?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort();
+    expect(allowed).toEqual(Object.keys(RESOLUTION_LABEL).sort());
+  });
+});

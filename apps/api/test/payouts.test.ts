@@ -4,19 +4,29 @@ import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { signPayload } from "../src/signedWebhook.js";
 import type { ClaimedPayout, PayoutEvent, PayoutStore } from "../src/payouts/store.js";
-import { processPayouts, SandboxPayoutProvider, type PayoutProvider } from "../src/payouts/worker.js";
+import {
+  processPayouts,
+  SandboxPayoutProvider,
+  sandboxRef,
+  type PayoutProvider,
+} from "../src/payouts/worker.js";
 import { MemoryProfileStore } from "../src/store.js";
 
 const config = loadConfig({ NODE_ENV: "test" });
 const SECRET = "payout_adapter_secret_0123456789abcdefgh";
 const NOW = 1_800_000_000;
 
-/** Mirrors the database contract: claims are exclusive, events are stored once, retries give up at a limit. */
+/**
+ * Mirrors the database contract: claims are exclusive, events are stored once, an unknown outcome is retried and
+ * then goes to review with the earnings still reserved, and only a confirmed rejection releases them.
+ */
 class FakeStore implements PayoutStore {
   due: ClaimedPayout[] = [];
   submitted = new Map<string, string>();
   events = new Map<string, string>();
   retries = new Map<string, number>();
+  released = new Set<string>();
+  review = new Set<string>();
   maxAttempts = 3;
   async claim(limit: number) {
     const out = this.due.splice(0, limit);
@@ -30,9 +40,19 @@ class FakeStore implements PayoutStore {
   async markRetry(id: string) {
     const n = (this.retries.get(id) ?? 0) + 1;
     this.retries.set(id, n);
-    return n >= this.maxAttempts ? "failed" : "retry";
+    if (n >= this.maxAttempts) {
+      this.review.add(id);
+      return "needs_review";
+    }
+    return "retry";
   }
+  async markRejected(id: string) {
+    this.released.add(id);
+    return "failed";
+  }
+  lastKey: string | null = null;
   async recordEvent(e: PayoutEvent) {
+    this.lastKey = e.payoutKey ?? null;
     if (this.events.has(e.eventId)) return "duplicate";
     const outcome = e.kind === "beneficiary" ? `beneficiary_${e.status}` : e.status;
     this.events.set(e.eventId, outcome);
@@ -54,6 +74,8 @@ describe("sandbox payout provider", () => {
     const a = await p.submit({ idempotencyKey: "payout:1", amountPaise: 1, beneficiaryRef: "ben" });
     const b = await p.submit({ idempotencyKey: "payout:1", amountPaise: 1, beneficiaryRef: "ben" });
     const c = await p.submit({ idempotencyKey: "payout:2", amountPaise: 1, beneficiaryRef: "ben" });
+    expect(a.outcome === "accepted" && b.outcome === "accepted" && c.outcome === "accepted").toBe(true);
+    if (a.outcome !== "accepted" || b.outcome !== "accepted" || c.outcome !== "accepted") return;
     expect(a.ref).toBe(b.ref);
     expect(a.ref).not.toBe(c.ref);
     expect(a.settled).toBe("paid");
@@ -61,12 +83,21 @@ describe("sandbox payout provider", () => {
 
   it("lets testers exercise failures and outages", async () => {
     const p = new SandboxPayoutProvider();
-    expect((await p.submit({ idempotencyKey: "k", amountPaise: 1, beneficiaryRef: "fail_x" })).settled).toBe(
-      "failed",
+    expect(await p.submit({ idempotencyKey: "k", amountPaise: 1, beneficiaryRef: "fail_x" })).toMatchObject({
+      outcome: "accepted",
+      settled: "failed",
+    });
+    expect(await p.submit({ idempotencyKey: "k", amountPaise: 1, beneficiaryRef: "reject_x" })).toMatchObject(
+      {
+        outcome: "rejected",
+      },
     );
     await expect(
       p.submit({ idempotencyKey: "k", amountPaise: 1, beneficiaryRef: "down_x" }),
     ).rejects.toThrow();
+    await expect(p.submit({ idempotencyKey: "k", amountPaise: 1, beneficiaryRef: "lost_x" })).rejects.toThrow(
+      /after the payout was accepted/,
+    );
   });
 });
 
@@ -75,24 +106,53 @@ describe("payout worker", () => {
     const store = new FakeStore();
     store.due = [payout("a"), payout("b", "fail_b")];
     const run = await processPayouts(store, new SandboxPayoutProvider());
-    expect(run).toEqual({ claimed: 2, submitted: 2, paid: 1, failed: 1, retried: 0 });
+    expect(run).toEqual({ claimed: 2, submitted: 2, paid: 1, failed: 1, retried: 0, review: 0 });
     expect(store.submitted.size).toBe(2);
     expect([...store.events.values()].sort()).toEqual(["failed", "paid"]);
   });
 
-  it("schedules a retry when the provider does not accept the payout, then gives up", async () => {
+  it("never releases the earnings on an unknown outcome: retries, then review", async () => {
     const store = new FakeStore();
-    const run1 = await (async () => {
-      store.due = [payout("c", "down_c")];
-      return processPayouts(store, new SandboxPayoutProvider());
-    })();
+    store.due = [payout("c", "down_c")];
+    const run1 = await processPayouts(store, new SandboxPayoutProvider());
     expect(run1).toMatchObject({ claimed: 1, submitted: 0, retried: 1 });
     store.due = [payout("c", "down_c")];
     await processPayouts(store, new SandboxPayoutProvider());
     store.due = [payout("c", "down_c")];
     const run3 = await processPayouts(store, new SandboxPayoutProvider());
-    expect(run3).toMatchObject({ failed: 1, retried: 0 });
-    expect(store.submitted.has("c")).toBe(false);
+    expect(run3).toMatchObject({ review: 1, retried: 0, failed: 0 });
+    expect(store.review.has("c")).toBe(true);
+    expect(store.released.has("c")).toBe(false);
+  });
+
+  it("a timeout after the provider accepted is an unknown outcome, and its delayed success settles it", async () => {
+    const store = new FakeStore();
+    store.maxAttempts = 1;
+    store.due = [payout("e", "lost_e")];
+    const run = await processPayouts(store, new SandboxPayoutProvider());
+    expect(run).toMatchObject({ review: 1, failed: 0, submitted: 0 });
+    expect(store.released.has("e")).toBe(false);
+    // The provider's signed webhook later reports the payout it accepted, naming our payout key.
+    const a = app(store);
+    const late = JSON.stringify({
+      event_id: "evt-late-0001",
+      kind: "payout",
+      reference: sandboxRef("payout:e"),
+      status: "paid",
+      payout_key: "payout:4f6c2d1e-8a9b-4c3d-9e8f-0a1b2c3d4e5f",
+    });
+    const res = await post(a, late, signPayload(SECRET, late, NOW));
+    expect(res.body).toEqual({ ok: true, outcome: "paid" });
+    expect(store.lastKey).toBe("payout:4f6c2d1e-8a9b-4c3d-9e8f-0a1b2c3d4e5f");
+    expect((await post(a, late, signPayload(SECRET, late, NOW))).body.outcome).toBe("duplicate");
+  });
+
+  it("only a confirmed provider rejection releases the earnings", async () => {
+    const store = new FakeStore();
+    store.due = [payout("f", "reject_f")];
+    const run = await processPayouts(store, new SandboxPayoutProvider());
+    expect(run).toMatchObject({ failed: 1, submitted: 0, retried: 0, review: 0 });
+    expect(store.released.has("f")).toBe(true);
   });
 
   it("re-processing the same payout (a lost lease) reuses the provider reference", async () => {

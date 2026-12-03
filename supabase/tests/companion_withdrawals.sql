@@ -4,6 +4,7 @@
 -- Always rolls back. Every result must start with "ok".
 do $$
 declare
+  fixed boolean := to_regprocedure('public.payouts_mark_rejected(text,uuid,text)') is not null;  -- 20261203130000 installed
   sup uuid := gen_random_uuid();
   a1 uuid := gen_random_uuid();
   cm uuid := gen_random_uuid();   -- companion (tester)
@@ -82,8 +83,13 @@ begin
   end;
   perform public.admin_set_payout_rate(100, 'Board approval BA-2026-12 (test)');
   reset role;
-  perform public.verification_record_result(vsecret, 'evt-gid-payout-01', cm, 'government_id', 'verified', 'vendor_x',
+  if fixed then
+    perform public.verification_record_result(vsecret, 'evt-gid-payout-01', cm, 'government_id', 'verified', 'vendor_x',
+                                            'ref-gid', clock_timestamp(), true, 'female', '1111');
+  else
+    perform public.verification_record_result(vsecret, 'evt-gid-payout-01', cm, 'government_id', 'verified', 'vendor_x',
                                             'ref-gid', true, 'female', '1111');
+  end if;
   begin
     perform public.payouts_record_event('wrong-secret', 'evt-ben-000001', 'beneficiary', 'ben_cm_1', 'verified', null, cm, '4321');
     r := r || 'FAIL webhook without secret; ';
@@ -221,7 +227,8 @@ begin
   select status into t from public.withdrawal_requests where id = w2;
   r := r || case when t = 'failed' then 'ok review resolution closes the payout; ' else 'FAIL resolve ' || t || '; ' end;
 
-  -- Giving up after the maximum attempts releases the reservation.
+  -- After the last attempt with an unknown outcome the payout goes to review and the earnings STAY reserved (the
+  -- provider may have paid); a person then confirms with the provider (20261203130000).
   update public.payout_settings set max_attempts = 1;
   set local role authenticated;
   perform set_config('request.jwt.claims', json_build_object('sub', cm, 'role', 'authenticated')::text, true);
@@ -232,8 +239,24 @@ begin
   perform public.payouts_claim(psecret, 10);
   t := public.payouts_mark_retry(psecret, w3, 'Provider down');
   select available, reserved into e from public.creator_earnings_accounts where creator_id = cm;
-  r := r || case when t = 'failed' and e.available = 4000 and e.reserved = 0
-                 then 'ok after the last attempt the payout fails and the earnings return; ' else 'FAIL give up ' || t || '; ' end;
+  if fixed then
+    r := r || case when t = 'needs_review' and e.available = 3300 and e.reserved = 700
+                   then 'ok after the last unknown attempt the payout goes to review and the earnings stay reserved; '
+                   else 'FAIL give up ' || t || '; ' end;
+    set local role authenticated;
+    perform set_config('request.jwt.claims', json_build_object('sub', a1, 'role', 'authenticated')::text, true);
+    perform public.admin_resolve_withdrawal(w3, 'released', 'Provider confirms it never paid this payout');
+    reset role;
+    select available, reserved into e from public.creator_earnings_accounts where creator_id = cm;
+    r := r || case when e.available = 4000 and e.reserved = 0
+                   then 'ok the earnings return only after a person confirms nothing was paid; '
+                   else 'FAIL resolve unknown; ' end;
+  else
+    -- Before 20261203130000 the last attempt released the earnings (the audit's finding H2).
+    r := r || case when t = 'failed' and e.available = 4000 and e.reserved = 0
+                   then 'ok (pre-fix version) after the last attempt the payout fails and the earnings return; '
+                   else 'FAIL give up ' || t || '; ' end;
+  end if;
 
   -- Rejection and cancellation release too.
   set local role authenticated;

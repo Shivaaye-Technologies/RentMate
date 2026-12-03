@@ -4,6 +4,7 @@
 -- Always rolls back. Every result must start with "ok".
 do $$
 declare
+  fixed boolean := to_regprocedure('public.payouts_mark_rejected(text,uuid,text)') is not null;  -- 20261203130000 installed
   a1 uuid := gen_random_uuid();
   a2 uuid := gen_random_uuid();
   mb uuid := gen_random_uuid();   -- member (tester)
@@ -138,9 +139,10 @@ begin
   r := r || case when t = 'ignored_paid' then 'ok a late failure cannot undo a paid order; ' else 'FAIL late failure ' || t || '; ' end;
 
   -- ===== Refunds =====
-  t := public.payments_record_event(psecret, 'evt_ref_part_0002', 'refund.processed', 'pay_TEST0002', null, 5000, 'INR');
-  r := r || case when t = 'needs_review' then 'ok a partial refund goes to a person; ' else 'FAIL partial ' || t || '; ' end;
-  update public.payment_orders set status = 'paid' where id = o2;  -- staff decided; test the full refund next
+  -- A partial refund (here on the order already under review) is recorded and left to a person.
+  t := public.payments_record_event(psecret, 'evt_ref_part_0001', 'refund.processed', 'pay_WRONG0001', null, 50, 'INR');
+  r := r || case when t = case when fixed then 'needs_review' else 'ignored_needs_review' end
+                 then 'ok a partial refund goes to a person; ' else 'FAIL partial ' || t || '; ' end;
   t := public.payments_record_event(psecret, 'evt_ref_0002', 'refund.processed', 'pay_TEST0002', null, 11682, 'INR');
   select balance into bal from public.token_wallets where user_id = mb;
   r := r || case when t = 'refunded' and bal = bal0 then 'ok a full refund takes the tokens back; ' else 'FAIL refund ' || t || '; ' end;

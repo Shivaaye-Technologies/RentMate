@@ -39,6 +39,7 @@ const MESSAGES: Record<string, string> = {
   creator_not_verified: "This creator isn't verified.",
   creator_country_not_allowed: "Private sessions aren't available for this creator.",
   account_suspended: "Your account is suspended. You can appeal from your account settings.",
+  verification_required: "Verify your phone number, email address and selfie first (Profile → Verification).",
   participant_suspended: "This session isn't available right now.",
   stream_full: "This stream is full right now. Please try again in a moment.",
   call_not_found: "This call doesn't exist.",

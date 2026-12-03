@@ -105,7 +105,9 @@ begin
       'request_withdrawal', 'cancel_withdrawal', 'my_withdrawal_status', 'admin_decide_withdrawal',
       'admin_list_withdrawals', 'admin_resolve_withdrawal', 'admin_withdrawal_reconciliation', 'admin_payout_settings',
       'admin_set_payout_sandbox', 'admin_set_payout_rate', 'payouts_claim', 'payouts_mark_submitted',
-      'payouts_mark_retry', 'payouts_record_event');
+      'payouts_mark_retry', 'payouts_record_event',
+      -- 20261203130000: a confirmed provider rejection returns the reserved earnings (never tokens).
+      'payouts_mark_rejected');
   r := r || case when t is null then 'ok no unreviewed public function moves tokens between members or out; '
                  else 'FAIL unreviewed money functions: ' || t || '; ' end;
   select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace

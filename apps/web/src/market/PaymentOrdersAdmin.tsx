@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { rupeesFromPaise } from "../withdrawals";
 import { supabase } from "../supabase";
 import { marketError } from "./marketText";
+import { PaymentReview } from "./PaymentReview";
 
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -109,6 +110,9 @@ export function PaymentOrdersAdmin() {
                 <td>
                   {o.status}
                   {o.note && <small className="muted"> · {o.note}</small>}
+                  {o.status === "needs_review" && (
+                    <PaymentReview orderId={o.id} paymentId={o.payment_id} onDone={() => void load()} />
+                  )}
                 </td>
               </tr>
             ))}

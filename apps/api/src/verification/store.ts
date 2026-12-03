@@ -12,18 +12,28 @@ export interface VerificationResult {
   gender: "female" | "male" | "other" | null;
   idLast4: string | null;
   expiresAt: string | null;
+  /** When the vendor made this decision (inside the signed payload). Only newer decisions change anything. */
+  decidedAt: string;
 }
 
 /**
  * Database side of verification. Presents the 'verification' integration secret to a security-definer function; the
  * database decides what is stored (a government ID that does not prove 18+ is stored as failed) and keeps each event
- * id once. Returns the stored status, or "duplicate" for a replay.
+ * id once and applies only decisions newer than the one stored. Returns the stored status, or "duplicate" (replay),
+ * "stale" (an older decision) or "contradictory" (conflicts with what is stored; never applied).
  */
 export interface VerificationStore {
   record(result: VerificationResult): Promise<string>;
 }
 
-export class VerificationStoreError extends Error {}
+export class VerificationStoreError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
 
 export class SupabaseVerificationStore implements VerificationStore {
   private db: SupabaseClient;
@@ -45,12 +55,13 @@ export class SupabaseVerificationStore implements VerificationStore {
       p_status: v.status,
       p_provider: v.provider,
       p_ref: v.reference,
+      p_decided_at: v.decidedAt,
       p_adult: v.adult,
       p_gender: v.gender,
       p_last4: v.idLast4,
       p_expires: v.expiresAt,
     });
-    if (error) throw new VerificationStoreError(error.message ?? "Database error");
+    if (error) throw new VerificationStoreError(error.message ?? "Database error", error.code);
     return String(data ?? "unknown");
   }
 }

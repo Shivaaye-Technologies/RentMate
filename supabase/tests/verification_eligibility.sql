@@ -4,6 +4,7 @@
 -- Always rolls back. Every result must start with "ok".
 do $$
 declare
+  fixed boolean := to_regprocedure('public.payouts_mark_rejected(text,uuid,text)') is not null;  -- 20261203130000 installed
   sup uuid := gen_random_uuid();  -- super admin
   adm uuid := gen_random_uuid();  -- admin
   cf uuid := gen_random_uuid();   -- companion, KYC female
@@ -76,24 +77,59 @@ begin
 
   -- ===== Vendor results (secret-guarded, idempotent) =====
   begin
-    perform public.verification_record_result('wrong-secret', 'evt-selfie-mb-0001', mb, 'selfie', 'verified', 'vendor_x', 'ref-1');
+    if fixed then
+      perform public.verification_record_result('wrong-secret', 'evt-selfie-mb-0001', mb, 'selfie', 'verified', 'vendor_x', 'ref-1', clock_timestamp());
+    else
+      perform public.verification_record_result('wrong-secret', 'evt-selfie-mb-0001', mb, 'selfie', 'verified', 'vendor_x', 'ref-1');
+    end if;
     r := r || 'FAIL wrong secret accepted; ';
   exception when insufficient_privilege then r := r || 'ok a wrong webhook secret is refused; ';
   end;
-  t := public.verification_record_result(secret, 'evt-selfie-mb-0001', mb, 'selfie', 'verified', 'vendor_x', 'ref-1');
+  if fixed then
+    t := public.verification_record_result(secret, 'evt-selfie-mb-0001', mb, 'selfie', 'verified', 'vendor_x', 'ref-1', clock_timestamp());
+  else
+    t := public.verification_record_result(secret, 'evt-selfie-mb-0001', mb, 'selfie', 'verified', 'vendor_x', 'ref-1');
+  end if;
   r := r || case when t = 'verified' then 'ok a signed selfie result is recorded; ' else 'FAIL selfie ' || t || '; ' end;
-  t := public.verification_record_result(secret, 'evt-selfie-mb-0001', mb, 'selfie', 'failed', 'vendor_x', 'ref-1');
+  if fixed then
+    t := public.verification_record_result(secret, 'evt-selfie-mb-0001', mb, 'selfie', 'failed', 'vendor_x', 'ref-1', clock_timestamp());
+  else
+    t := public.verification_record_result(secret, 'evt-selfie-mb-0001', mb, 'selfie', 'failed', 'vendor_x', 'ref-1');
+  end if;
   select * into st from public.my_verification_status();
   r := r || case when t = 'duplicate' and st.selfie then 'ok a replayed event changes nothing; ' else 'FAIL replay ' || t || '; ' end;
-  t := public.verification_record_result(secret, 'evt-gid-cmale-0001', cmale, 'government_id', 'verified', 'vendor_x',
+  if fixed then
+    t := public.verification_record_result(secret, 'evt-gid-cmale-0001', cmale, 'government_id', 'verified', 'vendor_x',
+                                         'ref-2', clock_timestamp(), false, 'male', '1234');
+  else
+    t := public.verification_record_result(secret, 'evt-gid-cmale-0001', cmale, 'government_id', 'verified', 'vendor_x',
                                          'ref-2', false, 'male', '1234');
+  end if;
   r := r || case when t = 'failed' then 'ok an ID that does not prove 18+ is stored as failed; ' else 'FAIL minor ID ' || t || '; ' end;
-  t := public.verification_record_result(secret, 'evt-gid-cmale-0002', cmale, 'government_id', 'verified', 'vendor_x',
+  if fixed then
+    t := public.verification_record_result(secret, 'evt-gid-cmale-0002', cmale, 'government_id', 'verified', 'vendor_x',
+                                         'ref-3', clock_timestamp(), true, 'male', 'ab12');
+  else
+    t := public.verification_record_result(secret, 'evt-gid-cmale-0002', cmale, 'government_id', 'verified', 'vendor_x',
                                          'ref-3', true, 'male', 'ab12');
-  t := public.verification_record_result(secret, 'evt-gid-cf-0001', cf, 'government_id', 'verified', 'vendor_x',
+  end if;
+  if fixed then
+    t := public.verification_record_result(secret, 'evt-gid-cf-0001', cf, 'government_id', 'verified', 'vendor_x',
+                                         'ref-4', clock_timestamp(), true, 'female', '9876');
+  else
+    t := public.verification_record_result(secret, 'evt-gid-cf-0001', cf, 'government_id', 'verified', 'vendor_x',
                                          'ref-4', true, 'female', '9876');
-  perform public.verification_record_result(secret, 'evt-selfie-cf-0001', cf, 'selfie', 'verified', 'vendor_x', 'ref-5');
-  perform public.verification_record_result(secret, 'evt-selfie-cm-0001', cmale, 'selfie', 'verified', 'vendor_x', 'ref-6');
+  end if;
+  if fixed then
+    perform public.verification_record_result(secret, 'evt-selfie-cf-0001', cf, 'selfie', 'verified', 'vendor_x', 'ref-5', clock_timestamp());
+  else
+    perform public.verification_record_result(secret, 'evt-selfie-cf-0001', cf, 'selfie', 'verified', 'vendor_x', 'ref-5');
+  end if;
+  if fixed then
+    perform public.verification_record_result(secret, 'evt-selfie-cm-0001', cmale, 'selfie', 'verified', 'vendor_x', 'ref-6', clock_timestamp());
+  else
+    perform public.verification_record_result(secret, 'evt-selfie-cm-0001', cmale, 'selfie', 'verified', 'vendor_x', 'ref-6');
+  end if;
   reset role;
   select id_last4 into t from private.user_verifications where user_id = cmale and kind = 'government_id';
   r := r || case when t = 'AB12' then 'ok only the last four ID characters are kept; ' else 'FAIL last4 ' || coalesce(t, 'null') || '; ' end;

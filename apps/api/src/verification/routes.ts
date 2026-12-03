@@ -2,7 +2,7 @@ import express, { type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { SIGNATURE_HEADER, verifySignature } from "../signedWebhook.js";
-import type { VerificationStore } from "./store.js";
+import { VerificationStoreError, type VerificationStore } from "./store.js";
 
 export interface VerificationDeps {
   /** Shared with the vendor adapter (VERIFICATION_WEBHOOK_SECRET). */
@@ -30,6 +30,8 @@ export const VerificationEvent = z
       .nullable()
       .optional(),
     expires_at: z.string().datetime({ offset: true }).nullable().optional(),
+    /** The vendor's decision time. Required: results apply only in decision order. */
+    decided_at: z.string().datetime({ offset: true }),
   })
   .strict()
   .refine((e) => e.kind === "government_id" || (e.adult == null && e.gender == null && e.id_last4 == null), {
@@ -84,9 +86,20 @@ export function verificationWebhookRouter(deps: VerificationDeps | null) {
             gender: e.gender ?? null,
             idLast4: e.id_last4 ?? null,
             expiresAt: e.expires_at ?? null,
+            decidedAt: e.decided_at,
           });
-          res.json({ ok: true, duplicate: status === "duplicate", status });
+          // "stale" and "contradictory" are answered 200 so the adapter stops retrying; nothing changed.
+          res.json({
+            ok: true,
+            duplicate: status === "duplicate",
+            applied: !["duplicate", "stale", "contradictory"].includes(status),
+            status,
+          });
         } catch (err) {
+          if (err instanceof VerificationStoreError && err.code === "22023") {
+            res.status(400).json({ error: "Invalid verification event" });
+            return;
+          }
           console.error("[api] verification record failed:", err instanceof Error ? err.message : err);
           res.status(500).json({ error: "Could not record the result" });
         }

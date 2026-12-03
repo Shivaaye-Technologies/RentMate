@@ -215,4 +215,26 @@ describe("POST /api/v1/payments/razorpay/webhook", () => {
       .send(body);
     expect(res.status).toBe(400);
   });
+
+  it("treats two partial refunds of one payment as two events when the event id header is missing", async () => {
+    const { app, db } = setup();
+    const refund = (id: string) =>
+      JSON.stringify({
+        event: "refund.processed",
+        payload: { refund: { entity: { id, payment_id: "pay_TEST0009", amount: 2500, currency: "INR" } } },
+      });
+    for (const id of ["rfnd_PART0001", "rfnd_PART0002"]) {
+      const body = refund(id);
+      const res = await request(app)
+        .post("/api/v1/payments/razorpay/webhook")
+        .set("content-type", "application/json")
+        .set("x-razorpay-signature", sign(body))
+        .send(body);
+      expect(res.body.outcome).not.toBe("duplicate");
+    }
+    expect([...db.events.keys()]).toEqual([
+      "refund.processed:rfnd_PART0001",
+      "refund.processed:rfnd_PART0002",
+    ]);
+  });
 });

@@ -304,7 +304,7 @@ select private.set_integration_secret('verification', '$VSEC');
 update public.payout_settings set sandbox_enabled = true, hold_days = 0, min_withdrawal_tokens = 100,
   paise_per_token = 100, rate_approval = 'Concurrency test rate (not a real rate)';
 select public.verification_record_result('$VSEC', 'race-gid-0001', '$CM', 'government_id', 'verified', 'vendor_x',
-  'race-ref', true, 'female', '1111');
+  'race-ref', clock_timestamp(), true, 'female', '1111');
 select public.payouts_record_event('$PSEC', 'race-ben-0001', 'beneficiary', 'ben_race_1', 'verified', null, '$CM', '4321');
 select private.earnings_post('$CM', 5000, 0, 0, 'gift_earning', 'gift', 'seed', 'race-seed-0001');
 SQL
