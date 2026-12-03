@@ -14,71 +14,98 @@ import { bookingErrorMessage } from "../../../../src/lib/bookings";
 import { supabase } from "../../../../src/lib/supabase";
 import { Button, Notice, usePalette } from "../../../../src/ui";
 import { dbFailure } from "../../../../src/lib/diagnostics";
-import { CONTACT_BLOCKED_MESSAGE, findContactInfo } from "../../../../src/lib/shared";
+import {
+  CHAT_COLUMNS,
+  CONTACT_MESSAGES,
+  chatSendErrorMessage,
+  contactProblem,
+  findSplitContactInfo,
+  loadChatPage,
+  mergeMessages,
+  olderCursor,
+  type ChatMessage,
+} from "../../../../src/lib/shared";
 
-type Msg = {
-  id: string;
-  sender_id: string | null;
-  kind: "text" | "system";
-  body: string;
-  created_at: string;
-};
-
-/** Chat for one booking. Only its two participants can read or write (enforced by the database). */
+/**
+ * Chat for one booking. Only its two participants can read or write (enforced by the database). Same history pages,
+ * order and duplicate handling as the website (apps/web/src/market/bookingChatHistory.ts): it opens on the newest
+ * messages and loads older ones as the member scrolls up.
+ */
 export default function BookingChat() {
   const c = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [me, setMe] = useState<string | null>(null);
-  const [msgs, setMsgs] = useState<Msg[] | null>(null);
+  const [msgs, setMsgs] = useState<ChatMessage[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const list = useRef<FlatList<Msg>>(null);
+  const current = useRef(id);
+  current.current = id;
 
-  const load = useCallback(async () => {
-    if (!supabase || !id) return;
-    // Any failure (offline, timeout, permission) ends the spinner with a message; it never spins forever.
-    try {
-      const { data: auth } = await supabase.auth.getUser();
-      setMe(auth.user?.id ?? null);
-      const { data, error: e } = await supabase
-        .from("booking_messages")
-        .select("id, sender_id, kind, body, created_at")
-        .eq("booking_id", id)
-        .order("created_at", { ascending: true })
-        .limit(500);
-      if (e) {
-        dbFailure("booking_messages", e);
-        return setError(bookingErrorMessage(e));
-      }
-      setMsgs((data ?? []) as Msg[]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load this booking chat.");
-    }
-  }, [id]);
+  const merge = useCallback(
+    (incoming: ChatMessage[]) => setMsgs((m) => mergeMessages(m ?? [], incoming)),
+    [],
+  );
 
   useEffect(() => {
-    void load();
     const client = supabase;
     if (!client || !id) return;
+    setMsgs(null);
+    setHasMore(false);
+    // Subscribe before loading, so a message sent meanwhile is not missed; merging by id removes any overlap.
     const channel = client
       .channel(`booking-chat-${id}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "booking_messages", filter: `booking_id=eq.${id}` },
-        (p) => setMsgs((m) => (m && !m.some((x) => x.id === (p.new as Msg).id) ? [...m, p.new as Msg] : m)),
+        (p) => merge([p.new as ChatMessage]),
       )
       .subscribe();
+    // Any failure (offline, timeout, permission) ends the spinner with a message; it never spins forever.
+    void (async () => {
+      try {
+        const { data: auth } = await client.auth.getUser();
+        setMe(auth.user?.id ?? null);
+        const page = await loadChatPage(client, id, null);
+        if (current.current !== id) return;
+        merge(page.messages);
+        setHasMore(page.hasMore);
+      } catch (e) {
+        dbFailure("booking_messages_page", e as { code?: string; message?: string });
+        setMsgs((m) => m ?? []);
+        setError(bookingErrorMessage(e as { code?: string; message?: string }));
+      }
+    })();
     return () => {
       void client.removeChannel(channel);
     };
-  }, [id, load]);
+  }, [id, merge]);
+
+  async function loadOlder() {
+    if (!supabase || !id || loadingOlder || !hasMore || !msgs) return;
+    setLoadingOlder(true);
+    try {
+      const page = await loadChatPage(supabase, id, olderCursor(msgs));
+      if (current.current !== id) return;
+      merge(page.messages);
+      setHasMore(page.hasMore);
+    } catch {
+      setError("Couldn't load older messages. Try again.");
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   async function send() {
     const body = text.trim();
     if (!supabase || !id || !body || busy) return;
-    if (findContactInfo(body)) {
-      setError(CONTACT_BLOCKED_MESSAGE);
+    const own = (msgs ?? []).filter((m) => m.sender_id === me && m.kind === "text");
+    const split = findSplitContactInfo(own, body);
+    const local = contactProblem(body) ?? (split ? CONTACT_MESSAGES[split] : null);
+    if (local) {
+      setError(local);
       return;
     }
     setBusy(true);
@@ -86,24 +113,31 @@ export default function BookingChat() {
     const { data, error: e } = await supabase
       .from("booking_messages")
       .insert({ booking_id: id, body })
-      .select("id, sender_id, kind, body, created_at")
+      .select(CHAT_COLUMNS)
       .single();
     setBusy(false);
-    if (e) return setError(bookingErrorMessage(e));
+    if (e) return setError(chatSendErrorMessage(e));
     setText("");
-    setMsgs((m) => (m && !m.some((x) => x.id === (data as Msg).id) ? [...m, data as Msg] : m));
+    merge([data as unknown as ChatMessage]);
   }
+
+  // Inverted list: index 0 is the newest message, drawn at the bottom; reaching the "end" means the top.
+  const newestFirst = (msgs ?? []).slice().reverse();
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }} edges={["bottom", "left", "right"]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         {!msgs && !error ? <ActivityIndicator style={{ marginTop: 24 }} color={c.accent} /> : null}
         <FlatList
-          ref={list}
-          data={msgs ?? []}
+          inverted
+          data={newestFirst}
           keyExtractor={(m) => m.id}
           contentContainerStyle={{ padding: 16, gap: 8 }}
-          onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+          onEndReached={() => void loadOlder()}
+          onEndReachedThreshold={0.3}
+          ListFooterComponent={
+            loadingOlder ? <ActivityIndicator style={{ marginVertical: 8 }} color={c.accent} /> : undefined
+          }
           renderItem={({ item }) =>
             item.kind === "system" ? (
               <Text style={{ color: c.muted, textAlign: "center", fontSize: 13 }}>{item.body}</Text>

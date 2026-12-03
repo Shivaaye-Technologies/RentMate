@@ -1,39 +1,46 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { CONTACT_BLOCKED_MESSAGE, findContactInfo } from "../contactGuard";
+import {
+  chatSendErrorMessage,
+  contactProblem,
+  findSplitContactInfo,
+  CONTACT_MESSAGES,
+} from "../contactGuard";
 import { supabase } from "../supabase";
-
-type Msg = { id: string; sender_id: string | null; kind: string; body: string; created_at: string };
+import {
+  CHAT_COLUMNS,
+  loadChatPage,
+  mergeMessages,
+  olderCursor,
+  type ChatMessage,
+} from "./bookingChatHistory";
 
 /**
- * Booking chat on the website: the same booking_messages rows the Android app reads and writes. Participants only
- * (RLS); contact details are refused by the database, and checked here first so the member sees why.
+ * Booking chat on the website: the same booking_messages rows, history pages and order as the Android app
+ * (bookingChatHistory.ts). Participants only (RLS). Contact details are refused by the database, alone or split across
+ * messages; the same rules run here first so the member sees why.
  */
 export function BookingChat({ bookingId, me, open }: { bookingId: string; me: string; open: boolean }) {
-  const [msgs, setMsgs] = useState<Msg[] | null>(null);
+  const [msgs, setMsgs] = useState<ChatMessage[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const stickToBottom = useRef(true);
+  const current = useRef(bookingId);
+  current.current = bookingId;
 
-  const load = useCallback(async () => {
-    const { data, error: e } = await supabase
-      .from("booking_messages")
-      .select("id, sender_id, kind, body, created_at")
-      .eq("booking_id", bookingId)
-      .order("created_at", { ascending: true })
-      .limit(300);
-    if (e) {
-      setError("Couldn't load the booking chat. Try again.");
-      setMsgs((m) => m ?? []);
-      return;
-    }
-    setError(null);
-    setMsgs((data as Msg[] | null) ?? []);
-  }, [bookingId]);
+  const merge = useCallback(
+    (incoming: ChatMessage[]) => setMsgs((m) => mergeMessages(m ?? [], incoming)),
+    [],
+  );
 
   useEffect(() => {
     if (!open) return;
-    void load();
+    setMsgs(null);
+    setHasMore(false);
+    // Subscribe before loading, so a message sent meanwhile is not missed; merging by id removes any overlap.
     const channel = supabase
       .channel(`booking-chat-${bookingId}`)
       .on(
@@ -44,47 +51,101 @@ export function BookingChat({ bookingId, me, open }: { bookingId: string; me: st
           table: "booking_messages",
           filter: `booking_id=eq.${bookingId}`,
         },
-        (p) => {
-          const m = p.new as Msg;
-          setMsgs((list) => (list && !list.some((x) => x.id === m.id) ? [...list, m] : list));
-        },
+        (p) => merge([p.new as ChatMessage]),
       )
       .subscribe();
+    void loadChatPage(supabase, bookingId, null)
+      .then((page) => {
+        if (current.current !== bookingId) return;
+        stickToBottom.current = true;
+        merge(page.messages);
+        setHasMore(page.hasMore);
+        setError(null);
+      })
+      .catch(() => {
+        setMsgs((m) => m ?? []);
+        setError("Couldn't load the booking chat. Try again.");
+      });
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [open, bookingId, load]);
+  }, [open, bookingId, merge]);
+
+  async function loadOlder() {
+    if (loadingOlder || !hasMore || !msgs) return;
+    const el = list.current;
+    const before = el ? el.scrollHeight - el.scrollTop : 0;
+    setLoadingOlder(true);
+    try {
+      const page = await loadChatPage(supabase, bookingId, olderCursor(msgs));
+      if (current.current !== bookingId) return;
+      stickToBottom.current = false;
+      merge(page.messages);
+      setHasMore(page.hasMore);
+      // Keep the member's place: the view stays on the same message after older ones are added above it.
+      requestAnimationFrame(() => {
+        if (el) el.scrollTop = el.scrollHeight - before;
+      });
+    } catch {
+      setError("Couldn't load older messages. Try again.");
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   useEffect(() => {
-    end.current?.scrollIntoView?.({ block: "nearest" });
+    const el = list.current;
+    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [msgs]);
 
   async function send(e: FormEvent) {
     e.preventDefault();
     const body = text.trim();
     if (!body) return;
-    if (findContactInfo(body)) return setError(CONTACT_BLOCKED_MESSAGE);
+    const own = (msgs ?? []).filter((m) => m.sender_id === me && m.kind === "text");
+    const split = findSplitContactInfo(own, body);
+    const local = contactProblem(body) ?? (split ? CONTACT_MESSAGES[split] : null);
+    if (local) return setError(local);
     setBusy(true);
     setError(null);
     const { data, error: err } = await supabase
       .from("booking_messages")
       .insert({ booking_id: bookingId, body })
-      .select("id, sender_id, kind, body, created_at")
+      .select(CHAT_COLUMNS)
       .single();
     setBusy(false);
-    if (err) return setError(err.code === "23514" ? CONTACT_BLOCKED_MESSAGE : "Message not sent. Try again.");
+    if (err) return setError(chatSendErrorMessage(err));
     setText("");
-    setMsgs((m) => (m && !m.some((x) => x.id === (data as Msg).id) ? [...m, data as Msg] : m));
+    stickToBottom.current = true;
+    merge([data as unknown as ChatMessage]);
   }
 
   if (!open) return null;
   return (
     <section className="booking-chat" aria-label="Booking chat">
       {msgs === null ? <p className="muted">Loading messages…</p> : null}
+      {msgs && hasMore ? (
+        <button
+          type="button"
+          className="btn ghost small"
+          onClick={() => void loadOlder()}
+          disabled={loadingOlder}
+        >
+          {loadingOlder ? "Loading…" : "Load older messages"}
+        </button>
+      ) : null}
       {msgs && msgs.length === 0 ? (
         <p className="muted">No messages yet. Agree details here; never share numbers.</p>
       ) : null}
-      <ol className="booking-chat-list">
+      <ol
+        className="booking-chat-list"
+        ref={list}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          if (el.scrollTop < 40) void loadOlder();
+        }}
+      >
         {(msgs ?? []).map((m) => (
           <li key={m.id} className={m.kind === "system" ? "sys" : m.sender_id === me ? "mine" : "theirs"}>
             <span>{m.body}</span>
@@ -99,7 +160,6 @@ export function BookingChat({ bookingId, me, open }: { bookingId: string; me: st
           </li>
         ))}
       </ol>
-      <div ref={end} />
       {error ? <p className="notice error">{error}</p> : null}
       <form className="booking-chat-form" onSubmit={send}>
         <input

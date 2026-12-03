@@ -92,7 +92,29 @@ export {
   type StrengthItem,
 } from "../../../web/src/profile";
 export { INTEREST_CATEGORIES, interestKey, STANDARD_INTERESTS } from "../../../web/src/interests";
-export { CONTACT_BLOCKED_MESSAGE, findContactInfo, type ContactKind } from "../../../web/src/contactGuard";
+export {
+  ADULT_CONTENT_MESSAGE,
+  CONTACT_BLOCKED_MESSAGE,
+  CONTACT_MESSAGES,
+  SPLIT_WINDOW,
+  chatSendErrorMessage,
+  contactProblem,
+  findContactInfo,
+  findSplitContactInfo,
+  type ContactKind,
+} from "../../../web/src/contactGuard";
+export {
+  CHAT_COLUMNS,
+  CHAT_PAGE_RPC,
+  CHAT_PAGE_SIZE,
+  compareMessages,
+  loadChatPage,
+  mergeMessages,
+  olderCursor,
+  type ChatCursor,
+  type ChatMessage,
+  type ChatPage,
+} from "../../../web/src/market/bookingChatHistory";
 // One booking contract for both platforms: the same columns, server functions and status words.
 export {
   BOOKING_COLUMNS,

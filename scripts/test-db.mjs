@@ -71,6 +71,7 @@ for (const test of [
   "audit_fixes.sql",
   "cross_client_parity.sql",
   "contact_guard_v4.sql",
+  "booking_chat_history.sql",
 ]) {
   try {
     await db.exec(read(`supabase/tests/${test}`));
