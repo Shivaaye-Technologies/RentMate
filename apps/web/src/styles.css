@@ -4470,3 +4470,7 @@ li.unread {
 .booking-chat-list li.sys { justify-self: center; background: transparent; font-style: italic; font-size: 0.85em; color: var(--muted, #666); }
 .booking-chat-form { display: flex; gap: 0.5rem; }
 .booking-chat-form input { flex: 1; min-width: 0; }
+
+/* Android download section (official verified release only; otherwise "coming soon"). */
+.android-download { display: grid; gap: 0.5rem; justify-items: start; }
+.android-download .hash { word-break: break-all; font-size: 0.8em; }
