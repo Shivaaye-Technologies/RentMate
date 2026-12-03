@@ -318,7 +318,7 @@ function Home({ session }: { session: Session }) {
     // Free hosting sleeps when idle; explain if waking takes a while.
     const timer = setTimeout(() => setSlow(true), 4000);
     try {
-      const result = await fetchDiscover(session.access_token);
+      const result = await fetchDiscover(session.access_token, fetch, undefined, session.expires_at);
       setPeople(result.people);
       setSummary(result.summary);
       setStatus("ready");
@@ -330,7 +330,7 @@ function Home({ session }: { session: Session }) {
     } finally {
       clearTimeout(timer);
     }
-  }, [session.access_token]);
+  }, [session.access_token, session.expires_at]);
 
   useEffect(() => {
     if (hasProfile) void loadPeople();

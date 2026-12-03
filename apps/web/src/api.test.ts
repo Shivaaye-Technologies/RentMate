@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { apiBaseUrl, checkHealth, discoverEmptyState, DiscoverError, fetchDiscover } from "./api";
+import {
+  apiBaseUrl,
+  checkHealth,
+  discoverEmptyState,
+  DiscoverError,
+  fetchDiscover,
+  unauthorizedError,
+} from "./api";
 
 const fakeFetch = (status: number, body: unknown): typeof fetch =>
   (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
@@ -69,6 +76,38 @@ describe("fetchDiscover", () => {
     expect(await run(reply(200, { nope: true }))).toMatchObject({
       message: expect.stringMatching(/unexpected response/),
     });
+  });
+});
+
+describe("401 from the API", () => {
+  const reply = (status: number, body: unknown) =>
+    (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  it("says the server could not confirm a still-valid sign-in, and offers retry instead of sign-out", async () => {
+    const now = Date.now();
+    const valid = Math.floor(now / 1000) + 3600;
+    const err = await fetchDiscover("t", reply(401, { error: "Invalid or expired token" }), "x", valid).catch(
+      (e: Error & { status: number }) => e,
+    );
+    expect(err).toMatchObject({
+      status: 503,
+      message: expect.stringMatching(/couldn't confirm your sign-in/),
+    });
+    expect((err as Error).message).not.toMatch(/expired/);
+  });
+  it("still asks for a new sign-in when the token really expired", () => {
+    const now = Date.now();
+    expect(unauthorizedError(Math.floor(now / 1000) - 10, now)).toMatchObject({ status: 401 });
+    expect(unauthorizedError(Math.floor(now / 1000) + 10, now)).toMatchObject({ status: 401 });
+    expect(unauthorizedError(null, now)).toMatchObject({ status: 401 });
+  });
+  it("never refreshes or retries on its own (no loop)", async () => {
+    let calls = 0;
+    const f = (async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: "Invalid" }), { status: 401 });
+    }) as typeof fetch;
+    await fetchDiscover("t", f, "x", Math.floor(Date.now() / 1000) + 3600).catch(() => null);
+    expect(calls).toBe(1);
   });
 });
 
