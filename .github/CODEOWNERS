@@ -1,0 +1,26 @@
+# Code owners for RentMate's release trust data. GitHub requests a review from these owners on any pull request that
+# touches the paths below, and a branch ruleset with "Require review from Code Owners" makes that review mandatory
+# (docs/RELEASE_PROTECTION.md).
+#
+# NOT VERIFIED: this file only has an effect if the owner below has write access to Shivaaye-Technologies/RentMate and
+# the ruleset in docs/RELEASE_PROTECTION.md is enabled on main. Neither could be checked from the session that wrote
+# this file (the GitHub API answered 403). An owner without write access is ignored by GitHub.
+#
+# The owner handle is the GitHub account that authored this repository's commits. There is no catch-all rule: when
+# several rules match a path, the last one wins, so every protected path is listed explicitly.
+
+# Public Android release trust: signer certificates, approved releases, EAS project and profiles.
+/release/                                         @souravsingh80000-design
+# The website's release manifest (the only source of a download link) and the gate that reads it.
+/apps/web/src/androidRelease.manifest.json        @souravsingh80000-design
+/apps/web/src/androidRelease.ts                   @souravsingh80000-design
+/apps/web/src/components/AndroidDownload.tsx      @souravsingh80000-design
+# The verifier, the EAS evidence check and the build-time re-check.
+/scripts/android-release/                         @souravsingh80000-design
+# EAS build configuration and signing workflows.
+/apps/mobile/eas.json                             @souravsingh80000-design
+/.github/workflows/                               @souravsingh80000-design
+# This file and the protection documentation.
+/.github/CODEOWNERS                               @souravsingh80000-design
+/docs/RELEASE_PROTECTION.md                       @souravsingh80000-design
+/docs/ANDROID_RELEASE_VERIFICATION.md             @souravsingh80000-design

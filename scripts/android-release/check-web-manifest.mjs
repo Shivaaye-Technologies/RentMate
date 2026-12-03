@@ -6,11 +6,15 @@
 //   release null                      -> ok, the site shows "Android app coming soon"
 //   release present, any check fails -> the build fails (nothing is published)
 //
-// The release must be a GitHub release asset whose version is approved in the current trust file with the same SHA-256;
-// the file is downloaded again and fully re-verified (hash, v2/v3 signature, trusted signer, package, version). Google
-// Play links are refused (PLAY_DISABLED): what Play distributes cannot be compared with the verified file.
+// The release must be a GitHub release asset whose version is approved in the current trust file with the same SHA-256,
+// EAS build ID, source commit and signing certificate; EAS's own build record and artifact are fetched again and must
+// still match the approval (EXPO_TOKEN from the environment; without it a manifest with a release fails the build); and
+// the published file is downloaded again and fully re-verified (hash, v2/v3 signature, trusted signer, package,
+// version). Google Play links are refused (PLAY_DISABLED): what Play distributes cannot be compared with the verified
+// file.
 import { readFileSync } from "node:fs";
 import { inspectApk } from "./apk.mjs";
+import { easBuildEvidence, easClient } from "./eas.mjs";
 import {
   approvedReleaseProblem,
   loadTrust,
@@ -39,9 +43,20 @@ export function manifestProblems(manifest, trust, trustSha256) {
   const never = Object.keys(trust.neverTrust ?? {});
   if (!trusted.includes(r.signingCertSha256) || never.includes(r.signingCertSha256))
     p.push("signer is not trusted");
-  const approval = approvedReleaseProblem(trust, r.versionName, r.versionCode, r.url);
+  const approval = approvedReleaseProblem(trust, r.versionName, r.versionCode);
   if (approval.problem) p.push(`approval: ${approval.problem}`);
-  else if (approval.approved.apkSha256 !== r.apkSha256) p.push("apkSha256 is not the approved release hash");
+  else {
+    const a = approval.approved;
+    if (a.apkSha256 !== r.apkSha256) p.push("apkSha256 is not the approved release hash");
+    if (a.signingCertSha256 !== r.signingCertSha256)
+      p.push("signingCertSha256 is not the approved certificate");
+    if (a.easBuildId !== r.easBuildId) p.push("easBuildId is not the approved EAS build");
+    if (a.gitCommit !== r.gitCommit) p.push("gitCommit is not the approved source commit");
+    if (r.easArtifactSha256 !== a.apkSha256)
+      p.push("the recorded EAS artifact hash is not the approved hash");
+  }
+  if (!Array.isArray(trust.eas?.allowedProfiles) || trust.eas.allowedProfiles.length === 0)
+    p.push("no EAS build profile is approved for public release");
   if (r.trustFileSha256 !== trustSha256)
     p.push("trust file changed since verification; verify the release again");
   const urlProblem = officialUrlProblem(r.channel, r.url ?? "", trust, r.versionName);
@@ -60,15 +75,26 @@ export function manifestProblems(manifest, trust, trustSha256) {
     "version_code",
     "official_url",
     "publicly_available",
+    "eas_build_record",
+    "source_commit",
   ];
   if (!required.every((k) => r.checks?.[k] === true)) p.push("not every verification check passed");
   return p;
 }
 
-export async function checkWebManifest({ manifest, trust, trustSha256, fetchFn }) {
+export async function checkWebManifest({ manifest, trust, trustSha256, fetchFn, eas }) {
   const problems = manifestProblems(manifest, trust, trustSha256);
   if (problems.length || manifest.release === null) return problems;
   const r = manifest.release;
+  const approval = approvedReleaseProblem(trust, r.versionName, r.versionCode).approved;
+  const evidence = await easBuildEvidence({
+    approval,
+    trust,
+    versionName: r.versionName,
+    versionCode: r.versionCode,
+    client: eas,
+  });
+  if (evidence.problems.length) return evidence.problems.map((x) => `EAS: ${x}`);
   try {
     const res = await fetchFn(r.url, { redirect: "follow" });
     if (!res.ok) return [`release asset is not publicly downloadable (HTTP ${res.status})`];
@@ -89,7 +115,13 @@ export async function checkWebManifest({ manifest, trust, trustSha256, fetchFn }
 async function main() {
   const manifest = JSON.parse(readFileSync(WEB_MANIFEST_PATH, "utf8"));
   const { trust, trustSha256 } = loadTrust();
-  const problems = await checkWebManifest({ manifest, trust, trustSha256, fetchFn: globalThis.fetch });
+  const problems = await checkWebManifest({
+    manifest,
+    trust,
+    trustSha256,
+    fetchFn: globalThis.fetch,
+    eas: easClient({ token: process.env.EXPO_TOKEN }),
+  });
   if (problems.length) {
     console.error(
       "Android release manifest failed verification; refusing to build a site with a download link:",

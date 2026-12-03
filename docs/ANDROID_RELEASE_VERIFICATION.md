@@ -12,12 +12,21 @@ Reviewed like code. It holds only public data:
 - `package`: `com.shivaayetechnologies.rentmate`.
 - `trustedCertSha256`: the SHA-256 of the approved **public release** signer certificate. **Empty until the founder
   approves one.**
-- `approvedReleases`: one entry per approved release, with `versionName`, `versionCode`, `channel` (`apk`),
-  `apkSha256`, `approvedBy`, `approvedAt` and `hashSource`. **Empty until the founder approves a release.**
-  - The hash must be recorded from a trusted build record, for example the CI or EAS build output for that exact
-    build. `hashSource` says where it came from.
-  - A hash taken from the GitHub release asset is refused: the asset cannot vouch for itself.
-  - The entry is added in a reviewed commit, separate from the release upload.
+- `approvedReleases`: one entry per approved release, with exactly these fields: `package`, `versionName`,
+  `versionCode`, `channel` (`apk`), `easBuildId` (the EAS build UUID), `gitCommit` (the 40-hex commit EAS built),
+  `apkSha256` (SHA-256 of EAS's artifact), `signingCertSha256`, `approvedBy` and `approvedAt` (ISO date). **Empty
+  until the founder approves a release.**
+  - These values are not trusted on their own. `verify.mjs` fetches EAS's own record of `easBuildId` and EAS's own
+    copy of the artifact, and every value must match (see `eas_build_record` below).
+  - Free-text evidence (the old `hashSource` field, or any other extra field) is refused.
+  - The entry is added in a reviewed, signed commit, separate from the release upload (CODEOWNERS and
+    `docs/RELEASE_PROTECTION.md`).
+- `eas`: RentMate's EAS project (`accountName` `shivaaye-technologies`, `projectId`
+  `8b134aa5-6f2c-4741-90d9-05d03dae3662`, `projectSlug` `rentmate`; a test pins these to `apps/mobile/app.config.ts`),
+  `allowedProfiles` (the EAS build profiles that may produce a public release) and `neverTrustProfiles`
+  (`development`, `preview`, `staging` and their capitalised forms, refused even if listed as allowed).
+  **`allowedProfiles` is empty:** no profile in `apps/mobile/eas.json` builds a releasable APK today (`production`
+  builds an app bundle, the others are internal). Adding a dedicated release-APK profile is a reviewed change.
 - `neverTrust`: certificates that may never sign a public release. These are the EAS keystore used for internal
   development, staging and preview builds, and React Native's public debug key.
 - `github`: the only repository whose release assets may be linked.
@@ -33,8 +42,32 @@ npm run release:verify-android -- --apk app-release.apk --version-name 1.0.0 --v
   --out apps/web/src/androidRelease.manifest.json
 ```
 
-The approved hash (trust file), the operator's `--expect-sha256` and the file's actual SHA-256 must all be equal. A
-computed hash alone proves nothing: it only says which file this is, not that it is the approved release.
+The approved hash (trust file), the operator's `--expect-sha256`, the file's actual SHA-256 and the SHA-256 of EAS's
+own artifact for the approved build must all be equal. A computed hash alone proves nothing: it only says which file
+this is, not that it is the approved release.
+
+### Independent EAS evidence
+
+`EXPO_TOKEN` must be set in the environment (never in the repository; it is sent only as an `Authorization` header to
+`https://api.expo.dev/graphql` and never printed). `scripts/android-release/eas.mjs` asks EAS for the build named by
+`easBuildId` and requires:
+
+- the record's `id` is that build ID, `status` is `FINISHED` and `platform` is `ANDROID`;
+- the build belongs to the EAS project, slug and owner named in the trust file;
+- `buildProfile` is in `eas.allowedProfiles` and not in `eas.neverTrustProfiles`;
+- `appVersion` and `appBuildVersion` equal the release's versionName and versionCode;
+- `gitCommitHash` equals the approval's `gitCommit`;
+- EAS's artifact URL is on `expo.dev`, and the downloaded artifact has the approved SHA-256, the approved signing
+  certificate and the release's version.
+
+No token, a refused token (401/403), a GraphQL error, an unknown build, an unreachable API, an endpoint other than
+`https://api.expo.dev`, or any mismatch fails the check. The GraphQL field names follow the public EAS schema used by
+`.github/workflows/android-eas-signed-apk.yml`; **they have not been exercised against the live API from this
+repository's tests** (the API was not reachable from the environment where this was written). Before the first public
+release, run the tool once with a real token and confirm the record is read.
+
+The source commit must also exist in the local checkout and be an ancestor of `HEAD` (`git merge-base --is-ancestor`),
+so a commit from an unmerged branch or a fork is refused. Run the tool from an up-to-date checkout of `main`.
 
 ### Google Play links are disabled
 
@@ -49,23 +82,24 @@ Every check must pass, otherwise nothing is written (fails closed):
 
 | Check                  | What it verifies                                                                                                                                                               |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Check                  | What it verifies                                                                                                                                                               |
-| ---                    | ---                                                                                                                                                                            |
 | `release_metadata`     | versionName (x.y.z), versionCode, channel and URL are given.                                                                                                                   |
 | `channel_supported`    | The channel is `apk`. Google Play is refused (see above).                                                                                                                      |
 | `trust_configured`     | The trust file names at least one approved certificate, and none of them is in `neverTrust`.                                                                                   |
-| `approved_release`     | Exactly one complete approval for this versionName and versionCode, with a well-formed hash, an approver, and a hash source that is not the release asset.                     |
+| `approved_release`     | Exactly one complete approval for this versionName and versionCode, with only the structured fields listed above, all well formed.                                             |
 | `apk_present`          | The exact APK file was supplied.                                                                                                                                               |
 | `apk_sha256`           | `--expect-sha256` is given and well formed, equals the approved hash, and the file's actual SHA-256 equals both. Missing, malformed or different: fail.                        |
 | `signature_valid`      | A full APK Signature Scheme v3/v2 check: the signature, every content digest recomputed over the whole file, exactly one signer, and the certificate bound to the signing key. |
-| `signer_trusted`       | The signer certificate SHA-256 is in `trustedCertSha256` and not in `neverTrust`.                                                                                              |
+| `signer_trusted`       | The signer certificate SHA-256 is in `trustedCertSha256`, not in `neverTrust`, and equals the approval's `signingCertSha256`.                                                  |
 | `package_id`           | The binary AndroidManifest package is exactly `com.shivaayetechnologies.rentmate`.                                                                                             |
 | `version_name`/`_code` | Both equal the intended release.                                                                                                                                               |
 | `official_url`         | A release asset of the trusted GitHub repo tagged `v<versionName>`. Internal-looking names are refused.                                                                        |
 | `publicly_available`   | The asset is downloaded anonymously and must be byte-identical to the verified APK.                                                                                            |
+| `eas_build_record`     | EAS's own record and artifact for `easBuildId` match the approval (see "Independent EAS evidence"). Missing or unauthenticated evidence: fail.                                 |
+| `source_commit`        | The approved commit exists in the local repository and is in the checked-out history.                                                                                          |
 
 The manifest records the APK SHA-256 and size, the signer certificate, the signature scheme, the versions, the URL,
-the SHA-256 of the trust file and the check results. Anyone can re-run the tool on the same APK to reproduce it.
+the EAS build ID and profile, the source commit, the SHA-256 of EAS's artifact, the approver and approval date, the
+SHA-256 of the trust file and the check results. Anyone can re-run the tool on the same APK to reproduce it.
 
 ## Build-time re-check
 
@@ -76,7 +110,10 @@ The website build (`apps/web` `npm run build`) first runs `scripts/android-relea
   - the manifest still matches the current trust file;
   - the signer is still trusted;
   - every check passed;
-  - the release is still approved in the trust file with the same SHA-256;
+  - the release is still approved in the trust file with the same SHA-256, EAS build ID, source commit and signing
+    certificate, and at least one EAS profile is approved;
+  - EAS's record and artifact for that build still match the approval. This needs `EXPO_TOKEN` in the website build
+    environment **only when a release is in the manifest**; without it the build fails;
   - the channel is `apk` (Play manifests are refused);
   - the live URL still serves the same verified APK (the GitHub asset is downloaded and fully re-verified).
 
@@ -107,7 +144,15 @@ A hand-edited manifest, a changed trust file, or a file swapped at the URL there
 - unsigned, multi-signer and duplicate-entry APKs;
 - an unreachable, missing or different published file;
 - unofficial URLs;
-- the build-gate re-checks.
+- the build-gate re-checks;
+- EAS evidence: missing client, no or empty token, 401/403/500, GraphQL errors, unknown build, network failure,
+  endpoints other than `https://api.expo.dev`, artifact hosts other than `expo.dev`; wrong build ID (unknown, or a
+  record of another build); wrong commit (EAS built another, not in the repository, not in the checked-out history,
+  no git); wrong artifact (another file, another signer, none, not downloadable, approval naming another
+  certificate); unfinished, iOS, other-project, other-owner and non-approved-profile builds, internal profiles listed
+  as allowed, and an empty `allowedProfiles`; missing approvals and each missing approval field;
+- modified trust files (hash change, edited build ID or commit, free-text fields, emptied lists) and altered manifests
+  (build ID, commit, EAS artifact hash, certificate, missing or failed checks), and the build-time EAS re-check.
 
 The test APKs are built and signed in memory, with keys created by `openssl` at test time. The ZIP, manifest and
 signing-block layout of the fixtures was cross-checked with Androguard 4.1.4.

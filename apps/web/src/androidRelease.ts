@@ -1,7 +1,8 @@
 /**
  * The website's "RentMate for Android" section. A download link comes ONLY from a release manifest written by
  * scripts/android-release/verify.mjs after it verified the exact APK (SHA-256 equal to the release approved in the
- * reviewed trust file, full v2/v3 signature, trusted signer certificate, package id, version and versionCode) and
+ * reviewed trust file, full v2/v3 signature, trusted signer certificate, package id, version and versionCode),
+ * checked the approval against EAS's own build record and artifact (build ID, source commit, hash, certificate) and
  * confirmed the official GitHub release asset is publicly serving that file. Google Play links are disabled: what Play
  * distributes cannot be compared with the verified file.
  * The website build re-runs that check (scripts/android-release/check-web-manifest.mjs) and fails on any mismatch.
@@ -30,6 +31,8 @@ const REQUIRED_CHECKS = [
   "version_code",
   "official_url",
   "publicly_available",
+  "eas_build_record",
+  "source_commit",
 ] as const;
 
 export type ReleaseManifest = {
@@ -42,6 +45,9 @@ export type ReleaseManifest = {
     versionCode: number;
     apkSha256: string;
     signingCertSha256: string;
+    easBuildId?: string;
+    gitCommit?: string;
+    easArtifactSha256?: string;
     checks?: Record<string, boolean>;
   };
 };
@@ -50,13 +56,18 @@ export type TrustFile = {
   trustedCertSha256: string[];
   neverTrust?: Record<string, string>;
   github?: { owner: string; repo: string };
+  eas?: { accountName?: string; projectId?: string; projectSlug?: string; allowedProfiles?: string[] };
   approvedReleases?: {
+    package: string;
     versionName: string;
     versionCode: number;
     channel: string;
+    easBuildId: string;
+    gitCommit: string;
     apkSha256: string;
+    signingCertSha256: string;
     approvedBy: string;
-    hashSource: string;
+    approvedAt: string;
   }[];
 };
 
@@ -64,6 +75,8 @@ export type AndroidDownload =
   { kind: "apk"; url: string; sha256: string; versionName: string; versionCode: number } | { kind: "soon" };
 
 const HEX64 = /^[0-9a-f]{64}$/;
+const HEX40 = /^[0-9a-f]{40}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** The official Play listing of RentMate's package (no other host, path, id or credentials). */
 export function isOfficialPlayUrl(raw: string | undefined): boolean {
@@ -130,9 +143,17 @@ export function androidDownload(
     HEX64.test(r.signingCertSha256) &&
     trusted.includes(r.signingCertSha256) &&
     !never.includes(r.signingCertSha256) &&
+    (trust.eas?.allowedProfiles?.length ?? 0) > 0 &&
     approved.length === 1 &&
+    approved[0].package === ANDROID_PACKAGE &&
     approved[0].channel === "apk" &&
+    UUID.test(approved[0].easBuildId ?? "") &&
+    HEX40.test(approved[0].gitCommit ?? "") &&
     approved[0].apkSha256 === r.apkSha256 &&
+    approved[0].signingCertSha256 === r.signingCertSha256 &&
+    approved[0].easBuildId === r.easBuildId &&
+    approved[0].gitCommit === r.gitCommit &&
+    r.easArtifactSha256 === r.apkSha256 &&
     REQUIRED_CHECKS.every((k) => r.checks?.[k] === true);
   if (!verified) return { kind: "soon" };
   // Google Play links are disabled (see scripts/android-release/verify.mjs PLAY_DISABLED).

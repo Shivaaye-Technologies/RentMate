@@ -5,8 +5,18 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { inspectApk } from "./apk.mjs";
 import { checkWebManifest, manifestProblems } from "./check-web-manifest.mjs";
+import { EAS_GRAPHQL_URL, EasError, easBuildEvidence, easClient } from "./eas.mjs";
 import { buildApk, buildZip, buildManifestXml, hasOpenssl, makeSigner, signZip } from "./testkit.mjs";
-import { loadTrust, PACKAGE, PLAY_DISABLED, PLAY_URL, verifyRelease, WEB_MANIFEST_PATH } from "./verify.mjs";
+import {
+  gitCommitProblem,
+  loadTrust,
+  localGit,
+  PACKAGE,
+  PLAY_DISABLED,
+  PLAY_URL,
+  verifyRelease,
+  WEB_MANIFEST_PATH,
+} from "./verify.mjs";
 
 const skip = hasOpenssl() ? false : "openssl is needed to create throwaway test keys";
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -16,12 +26,70 @@ const signer = skip ? null : makeSigner("rsa", "RentMate Release Test");
 const other = skip ? null : makeSigner("rsa", "Someone Else");
 const ec = skip ? null : makeSigner("ec", "RentMate EC Test");
 
+const PROJECT = "8b134aa5-6f2c-4741-90d9-05d03dae3662";
+const BUILD = "3f1c2b8e-1d2a-4c5b-9e7f-0a1b2c3d4e5f";
+const OTHER_BUILD = "00000000-0000-4000-8000-000000000000";
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const OTHER_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
+const ART = (id) => `https://expo.dev/artifacts/eas/${id}.apk`;
+
 const trustFor = (...certs) => ({
   package: PACKAGE,
   trustedCertSha256: certs,
+  eas: {
+    accountName: "shivaaye-technologies",
+    projectId: PROJECT,
+    projectSlug: "rentmate",
+    allowedProfiles: ["release-apk"],
+    neverTrustProfiles: ["development", "Development", "preview", "staging", "Staging"],
+  },
   neverTrust: { "60a12fd8cee760c3c4fa61accf3ff0af44a2f8c9ceb491391df97111eaabdc44": "internal" },
   github: { owner: "Shivaaye-Technologies", repo: "RentMate" },
 });
+const certOf = (apk) => {
+  try {
+    return inspectApk(apk).signature.certSha256;
+  } catch {
+    return signer.certSha256;
+  }
+};
+/** EAS's record of a build, as the GraphQL API returns it, plus EAS's own copy of the artifact. */
+const easRecord = ({ apk, artifact = apk, ...over } = {}) => ({
+  build: {
+    id: BUILD,
+    status: "FINISHED",
+    platform: "ANDROID",
+    buildProfile: "release-apk",
+    distribution: "STORE",
+    appVersion: "1.0.0",
+    appBuildVersion: "5",
+    gitCommitHash: COMMIT,
+    artifacts: { buildUrl: ART(over.id ?? BUILD) },
+    project: {
+      __typename: "App",
+      id: PROJECT,
+      slug: "rentmate",
+      ownerAccount: { name: "shivaaye-technologies" },
+    },
+    ...over,
+  },
+  artifact,
+});
+/** A stand-in for the authenticated EAS client: serves the given records by build ID and nothing else. */
+const fakeEas = (...records) => ({
+  async getBuild(id) {
+    const r = records.find((x) => x.build.id === id) ?? records.find((x) => x.lookupAs === id);
+    if (!r) throw new EasError("not_found", `EAS has no build ${id}`);
+    return r.build;
+  },
+  async downloadArtifact(url) {
+    const r = records.find((x) => x.build.artifacts?.buildUrl === url);
+    if (!r || !Buffer.isBuffer(r.artifact)) throw new EasError("http", "HTTP 404");
+    return r.artifact;
+  },
+});
+const easFor = (apk, over = {}) => fakeEas(easRecord({ apk, ...over }));
+const gitOk = (c) => ({ exists: c === COMMIT, reachable: c === COMMIT });
 /** A fetch that serves `files` (url -> Buffer | string | status number) and fails for anything else. */
 const fakeFetch = (files) => async (url) => {
   const v = files[url];
@@ -40,10 +108,13 @@ const approve = (trust, apk, over = {}) => ({
       versionName: "1.0.0",
       versionCode: 5,
       channel: "apk",
+      package: PACKAGE,
+      easBuildId: BUILD,
+      gitCommit: COMMIT,
       apkSha256: sha(apk),
+      signingCertSha256: certOf(apk),
       approvedBy: "Release Approver",
       approvedAt: "2026-12-03",
-      hashSource: "CI build record 123: artifact SHA-256",
       ...over,
     },
   ],
@@ -52,7 +123,7 @@ const approve = (trust, apk, over = {}) => ({
  * verifyRelease with the release approved in the trust file and the operator's expected hash both taken from the
  * genuine build (the normal, correct procedure), unless a test overrides them.
  */
-const verify = ({ apk, trust, expected: e = expected(), approved = true, ...rest }) =>
+const verify = ({ apk, trust, expected: e = expected(), approved = true, eas, gitFn = gitOk, ...rest }) =>
   verifyRelease({
     apk,
     trust:
@@ -60,6 +131,10 @@ const verify = ({ apk, trust, expected: e = expected(), approved = true, ...rest
         ? approve(trust, apk, { versionName: e.versionName, versionCode: e.versionCode })
         : trust,
     expected: { apkSha256: apk ? sha(apk) : undefined, ...e },
+    eas:
+      eas ??
+      (apk ? easFor(apk, { appVersion: e.versionName, appBuildVersion: String(e.versionCode) }) : undefined),
+    gitFn,
     ...rest,
   });
 
@@ -204,7 +279,8 @@ describe("APK release verification", { skip }, () => {
       expected: expected(),
       fetchFn: fakeFetch({ [GH]: apk }),
     });
-    assert.deepEqual(failed(r), ["version_name", "version_code"]);
+    // EAS's artifact (the same file) also carries the wrong version.
+    assert.deepEqual(failed(r), ["version_name", "version_code", "eas_build_record"]);
   });
 
   it("rejects an incorrect expected hash", async () => {
@@ -306,7 +382,14 @@ describe("APK release verification", { skip }, () => {
 
 describe("the APK hash must come from a trusted, independent record", { skip }, () => {
   const run = (apk, opts) =>
-    verifyRelease({ apk, expected: expected(), fetchFn: fakeFetch({ [GH]: apk }), ...opts });
+    verifyRelease({
+      apk,
+      expected: expected(),
+      fetchFn: fakeFetch({ [GH]: apk }),
+      eas: easFor(apk),
+      gitFn: gitOk,
+      ...opts,
+    });
 
   it("fails when the operator gives no expected hash, or a malformed one", async () => {
     const apk = buildApk({ signers: [{ signer }] });
@@ -324,7 +407,13 @@ describe("the APK hash must come from a trusted, independent record", { skip }, 
       trust: trustFor(signer.certSha256),
       expected: expected({ apkSha256: sha(apk) }),
     });
-    assert.deepEqual(failed(r), ["approved_release", "apk_sha256"]);
+    assert.deepEqual(failed(r), [
+      "approved_release",
+      "apk_sha256",
+      "signer_trusted",
+      "eas_build_record",
+      "source_commit",
+    ]);
   });
 
   it("fails when the file is not the approved release, even if the operator's hash agrees with the approval", async () => {
@@ -336,7 +425,11 @@ describe("the APK hash must come from a trusted, independent record", { skip }, 
     });
     assert.notEqual(sha(apk), sha(genuineBuild));
     const trust = approve(trustFor(signer.certSha256), genuineBuild);
-    const r = await run(apk, { trust, expected: expected({ apkSha256: sha(genuineBuild) }) });
+    const r = await run(apk, {
+      trust,
+      expected: expected({ apkSha256: sha(genuineBuild) }),
+      eas: easFor(genuineBuild),
+    });
     assert.deepEqual(failed(r), ["apk_sha256"]);
     assert.match(r.checks.find((c) => c.id === "apk_sha256").detail, /is not the approved release/);
   });
@@ -348,15 +441,20 @@ describe("the APK hash must come from a trusted, independent record", { skip }, 
     assert.deepEqual(failed(r), ["apk_sha256"]);
   });
 
-  it("refuses an approved hash taken from the release asset itself", async () => {
+  it("refuses free-text evidence: an operator's claim about where the hash came from is not accepted", async () => {
     const apk = buildApk({ signers: [{ signer }] });
-    for (const hashSource of [
-      `sha256sum of ${GH}`,
-      "https://github.com/Shivaaye-Technologies/RentMate/releases/download/v1.0.0/x.apk",
-    ]) {
+    for (const hashSource of [`sha256sum of ${GH}`, "EAS build 123 artifact SHA-256"]) {
       const trust = approve(trustFor(signer.certSha256), apk, { hashSource });
       const r = await run(apk, { trust, expected: expected({ apkSha256: sha(apk) }) });
-      assert.deepEqual(failed(r), ["approved_release", "apk_sha256"], hashSource);
+      assert.deepEqual(
+        failed(r),
+        ["approved_release", "apk_sha256", "signer_trusted", "eas_build_record", "source_commit"],
+        hashSource,
+      );
+      assert.match(
+        r.checks.find((c) => c.id === "approved_release").detail,
+        /unsupported fields: hashSource/,
+      );
     }
   });
 
@@ -365,7 +463,15 @@ describe("the APK hash must come from a trusted, independent record", { skip }, 
     const base = trustFor(signer.certSha256);
     for (const over of [
       { approvedBy: "" },
-      { hashSource: " " },
+      { approvedBy: undefined },
+      { approvedAt: "yesterday" },
+      { approvedAt: undefined },
+      { easBuildId: "build 123" },
+      { easBuildId: undefined },
+      { gitCommit: "main" },
+      { gitCommit: COMMIT.toUpperCase() },
+      { signingCertSha256: "not-a-cert" },
+      { package: "com.shivaayetechnologies.rentmate.debug" },
       { apkSha256: "not-a-hash" },
       { channel: "play" },
       { versionCode: 6 },
@@ -430,8 +536,11 @@ describe("website build gate", { skip }, () => {
       trustSha256: "a".repeat(64),
       expected: expected({ apkSha256: sha(apk) }),
       fetchFn: fakeFetch({ [GH]: apk }),
+      eas: easFor(apk),
+      gitFn: gitOk,
     });
-    return { apk, trust, manifest: r.manifest };
+    assert.ok(r.ok, JSON.stringify(failed(r)));
+    return { apk, trust, manifest: r.manifest, eas: easFor(apk) };
   };
 
   it("the committed manifest has no release, so the site shows 'coming soon'", async () => {
@@ -442,20 +551,21 @@ describe("website build gate", { skip }, () => {
   });
 
   it("re-verifies a genuine release from the live URL", async () => {
-    const { apk, trust, manifest } = await genuine();
+    const { apk, trust, manifest, eas } = await genuine();
     assert.deepEqual(
       await checkWebManifest({
         manifest,
         trust,
         trustSha256: "a".repeat(64),
         fetchFn: fakeFetch({ [GH]: apk }),
+        eas,
       }),
       [],
     );
   });
 
   it("refuses hand-edited manifests, changed trust files and swapped files", async () => {
-    const { apk, trust, manifest } = await genuine();
+    const { apk, trust, manifest, eas } = await genuine();
     const tA = "a".repeat(64);
     // A flag alone is not enough: a manifest naming an untrusted signer fails.
     const forged = structuredClone(manifest);
@@ -474,12 +584,13 @@ describe("website build gate", { skip }, () => {
       trust,
       trustSha256: tA,
       fetchFn: fakeFetch({ [GH]: swapped }),
+      eas,
     });
     assert.ok(p.includes("published file differs from the verified APK"));
     // The URL is gone.
     assert.ok(
       (
-        await checkWebManifest({ manifest, trust, trustSha256: tA, fetchFn: fakeFetch({ [GH]: 404 }) })
+        await checkWebManifest({ manifest, trust, trustSha256: tA, fetchFn: fakeFetch({ [GH]: 404 }), eas })
       )[0].match(/not publicly downloadable/),
     );
     void apk;
@@ -500,5 +611,382 @@ describe("website build gate", { skip }, () => {
     play.release.channel = "play";
     play.release.url = PLAY_URL;
     assert.ok(manifestProblems(play, trust, tA).includes(PLAY_DISABLED));
+  });
+});
+
+describe("release trust: independent EAS build evidence", { skip }, () => {
+  const base = () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    return { apk, trust: approve(trustFor(signer.certSha256), apk) };
+  };
+  const run = (apk, trust, opts = {}) =>
+    verifyRelease({
+      apk,
+      trust,
+      trustSha256: "a".repeat(64),
+      expected: expected({ apkSha256: sha(apk) }),
+      fetchFn: fakeFetch({ [GH]: apk }),
+      eas: easFor(apk),
+      gitFn: gitOk,
+      ...opts,
+    });
+
+  it("records the EAS build ID, source commit, profile and EAS artifact hash in the manifest", async () => {
+    const { apk, trust } = base();
+    const r = await run(apk, trust);
+    assert.deepEqual(failed(r), []);
+    assert.equal(r.manifest.release.easBuildId, BUILD);
+    assert.equal(r.manifest.release.gitCommit, COMMIT);
+    assert.equal(r.manifest.release.easBuildProfile, "release-apk");
+    assert.equal(r.manifest.release.easArtifactSha256, sha(apk));
+    assert.equal(r.manifest.release.signingCertSha256, signer.certSha256);
+    assert.equal(r.manifest.release.checks.eas_build_record, true);
+    assert.equal(r.manifest.release.checks.source_commit, true);
+  });
+
+  it("fails closed when EAS evidence is missing or cannot be authenticated", async () => {
+    const { apk, trust } = base();
+    const graphql = (status, body) => async () => new Response(JSON.stringify(body), { status });
+    const clients = {
+      none: undefined,
+      "no token": easClient({ token: undefined, fetchFn: graphql(200, {}) }),
+      "empty token": easClient({ token: "", fetchFn: graphql(200, {}) }),
+      401: easClient({ token: "t", fetchFn: graphql(401, { error: "unauthorized" }) }),
+      403: easClient({ token: "t", fetchFn: graphql(403, {}) }),
+      500: easClient({ token: "t", fetchFn: graphql(500, {}) }),
+      "graphql error": easClient({ token: "t", fetchFn: graphql(200, { errors: [{ message: "denied" }] }) }),
+      "no build": easClient({ token: "t", fetchFn: graphql(200, { data: { builds: { byId: null } } }) }),
+      "network down": easClient({
+        token: "t",
+        fetchFn: async () => {
+          throw new Error("CONNECT tunnel failed, response 403");
+        },
+      }),
+      "not api.expo.dev": easClient({
+        token: "t",
+        url: "https://evil.example/graphql",
+        fetchFn: graphql(200, { data: { builds: { byId: easRecord({ apk }).build } } }),
+      }),
+      "http endpoint": easClient({
+        token: "t",
+        url: "http://api.expo.dev/graphql",
+        fetchFn: graphql(200, { data: { builds: { byId: easRecord({ apk }).build } } }),
+      }),
+    };
+    for (const [name, eas] of Object.entries(clients)) {
+      const r = await run(apk, trust, { eas });
+      assert.deepEqual(failed(r), ["eas_build_record"], name);
+      assert.equal(r.manifest, null, name);
+    }
+  });
+
+  it("asks api.expo.dev for the build with the token in a header, and fetches the artifact only from expo.dev", async () => {
+    const { apk, trust } = base();
+    const calls = [];
+    const fetchFn = async (url, init) => {
+      calls.push({ url, init });
+      if (url === EAS_GRAPHQL_URL)
+        return new Response(JSON.stringify({ data: { builds: { byId: easRecord({ apk }).build } } }));
+      if (url === ART(BUILD)) return new Response(apk);
+      return new Response("no", { status: 404 });
+    };
+    const r = await run(apk, trust, { eas: easClient({ token: "secret-token", fetchFn }) });
+    assert.deepEqual(failed(r), []);
+    const q = calls.find((c) => c.url === EAS_GRAPHQL_URL);
+    assert.equal(q.init.method, "POST");
+    assert.equal(q.init.headers.authorization, "Bearer secret-token");
+    assert.deepEqual(JSON.parse(q.init.body).variables, { id: BUILD });
+    assert.ok(!q.init.body.includes("secret-token"));
+    // An artifact URL on another host is refused before any download.
+    const offHost = fakeEas(easRecord({ apk, artifacts: { buildUrl: "https://evil.example/app.apk" } }));
+    const r2 = await run(apk, trust, { eas: offHost });
+    assert.deepEqual(failed(r2), ["eas_build_record"]);
+    assert.match(r2.checks.find((c) => c.id === "eas_build_record").detail, /not on expo\.dev/);
+    await assert.rejects(
+      easClient({ token: "t", fetchFn }).downloadArtifact("https://evil.example/app.apk"),
+      (e) => e.code === "bad_artifact_host",
+    );
+  });
+
+  it("rejects a wrong build ID", async () => {
+    const { apk } = base();
+    // The approval names a build EAS does not have.
+    const t1 = approve(trustFor(signer.certSha256), apk, { easBuildId: OTHER_BUILD });
+    const r1 = await run(apk, t1);
+    assert.deepEqual(failed(r1), ["eas_build_record"]);
+    assert.match(r1.checks.find((c) => c.id === "eas_build_record").detail, /not_found/);
+    // EAS answers for the approved ID with a record of another build.
+    const t2 = approve(trustFor(signer.certSha256), apk);
+    const liar = fakeEas({ ...easRecord({ apk, id: OTHER_BUILD }), lookupAs: BUILD });
+    assert.deepEqual(failed(await run(apk, t2, { eas: liar })), ["eas_build_record"]);
+  });
+
+  it("rejects a wrong source commit", async () => {
+    const { apk, trust } = base();
+    // The approval says one commit, EAS built another.
+    const r1 = await run(apk, trust, { eas: easFor(apk, { gitCommitHash: OTHER_COMMIT }) });
+    assert.deepEqual(failed(r1), ["eas_build_record"]);
+    // Approval and EAS agree, but the commit is not in this repository's history.
+    const t2 = approve(trustFor(signer.certSha256), apk, { gitCommit: OTHER_COMMIT });
+    const r2 = await run(apk, t2, { eas: easFor(apk, { gitCommitHash: OTHER_COMMIT }) });
+    assert.deepEqual(failed(r2), ["source_commit"]);
+    // It exists (for example on an unmerged branch) but is not in the checked-out history.
+    const r3 = await run(apk, trust, { gitFn: () => ({ exists: true, reachable: false }) });
+    assert.deepEqual(failed(r3), ["source_commit"]);
+    // No git available: fail closed.
+    assert.deepEqual(failed(await run(apk, trust, { gitFn: undefined })), ["source_commit"]);
+    assert.match(gitCommitProblem("main", gitOk), /no valid source commit/);
+  });
+
+  it("rejects a wrong artifact: EAS's file is not the approved and published one", async () => {
+    const { apk, trust } = base();
+    const otherBuild = buildApk({
+      signers: [{ signer }],
+      extraFiles: [{ name: "assets/build.txt", data: Buffer.from("another build") }],
+    });
+    // Approval, operator, local file and GitHub asset agree with each other, but EAS built something else.
+    const r1 = await run(apk, trust, { eas: easFor(otherBuild) });
+    assert.deepEqual(failed(r1), ["eas_build_record"]);
+    assert.match(r1.checks.find((c) => c.id === "eas_build_record").detail, /not the approved hash/);
+    // EAS's artifact is signed by someone else.
+    const r2 = await run(apk, trust, { eas: easFor(buildApk({ signers: [{ signer: other }] })) });
+    assert.deepEqual(failed(r2), ["eas_build_record"]);
+    // EAS has no artifact, or it cannot be downloaded.
+    assert.deepEqual(failed(await run(apk, trust, { eas: easFor(apk, { artifacts: {} }) })), [
+      "eas_build_record",
+    ]);
+    assert.deepEqual(failed(await run(apk, trust, { eas: easFor(apk, { artifact: 404 }) })), [
+      "eas_build_record",
+    ]);
+    // The approval records another certificate than the APK's.
+    const t3 = approve(trustFor(signer.certSha256, other.certSha256), apk, {
+      signingCertSha256: other.certSha256,
+    });
+    assert.deepEqual(failed(await run(apk, t3)), ["signer_trusted", "eas_build_record"]);
+  });
+
+  it("rejects builds that are unfinished, for another platform, project or owner, or from a profile not approved", async () => {
+    const { apk, trust } = base();
+    for (const over of [
+      { status: "ERRORED" },
+      { status: "IN_PROGRESS" },
+      { platform: "IOS" },
+      { appVersion: "1.0.1" },
+      { appBuildVersion: "6" },
+      { buildProfile: "preview" },
+      { buildProfile: "staging" },
+      { buildProfile: "production" },
+      { project: { id: OTHER_BUILD, slug: "rentmate", ownerAccount: { name: "shivaaye-technologies" } } },
+      { project: { id: PROJECT, slug: "rentmate", ownerAccount: { name: "someone-else" } } },
+      { project: null },
+    ]) {
+      const r = await run(apk, trust, { eas: easFor(apk, over) });
+      assert.deepEqual(failed(r), ["eas_build_record"], JSON.stringify(over));
+    }
+    // A profile listed as allowed is still refused when it is one of the internal profiles.
+    const internal = structuredClone(trust);
+    internal.eas.allowedProfiles = ["preview"];
+    assert.deepEqual(failed(await run(apk, internal, { eas: easFor(apk, { buildProfile: "preview" }) })), [
+      "eas_build_record",
+    ]);
+    // No profile approved at all (today's configuration).
+    const none = structuredClone(trust);
+    none.eas.allowedProfiles = [];
+    assert.deepEqual(failed(await run(apk, none)), ["eas_build_record"]);
+    // The trust file does not name the EAS project.
+    const noProject = structuredClone(trust);
+    delete noProject.eas;
+    assert.deepEqual(failed(await run(apk, noProject)), ["eas_build_record"]);
+  });
+
+  it("rejects missing approvals", async () => {
+    const { apk } = base();
+    const unapproved = trustFor(signer.certSha256);
+    const r = await run(apk, unapproved);
+    for (const id of [
+      "approved_release",
+      "apk_sha256",
+      "signer_trusted",
+      "eas_build_record",
+      "source_commit",
+    ])
+      assert.ok(failed(r).includes(id), id);
+    for (const drop of [
+      "approvedBy",
+      "approvedAt",
+      "easBuildId",
+      "gitCommit",
+      "signingCertSha256",
+      "apkSha256",
+    ]) {
+      const t = approve(trustFor(signer.certSha256), apk);
+      delete t.approvedReleases[0][drop];
+      const r2 = await run(apk, t);
+      assert.ok(failed(r2).includes("approved_release"), drop);
+      assert.equal(r2.manifest, null, drop);
+    }
+    const e = await easBuildEvidence({
+      approval: null,
+      trust: trustFor(),
+      versionName: "1.0.0",
+      versionCode: 5,
+      client: easFor(apk),
+    });
+    assert.deepEqual(e.problems, ["no approved release to check against EAS"]);
+  });
+
+  it("the committed trust file names RentMate's EAS project, approves no profile, and fails closed", async () => {
+    const { trust } = loadTrust();
+    assert.deepEqual(trust.eas.allowedProfiles, []);
+    assert.equal(trust.eas.projectId, PROJECT);
+    assert.equal(trust.eas.accountName, "shivaaye-technologies");
+    assert.equal(trust.eas.projectSlug, "rentmate");
+    for (const p of ["development", "preview", "staging"])
+      assert.ok(trust.eas.neverTrustProfiles.includes(p));
+    assert.ok(!JSON.stringify(trust).includes("hashSource"));
+    const cfg = readFileSync(new URL("../../apps/mobile/app.config.ts", import.meta.url), "utf8");
+    assert.ok(cfg.includes(`EAS_PROJECT_ID = "${trust.eas.projectId}"`));
+    assert.ok(cfg.includes(`EXPO_OWNER = "${trust.eas.accountName}"`));
+    const apk = buildApk({ signers: [{ signer }] });
+    const r = await run(apk, trust);
+    assert.equal(r.ok, false);
+    assert.ok(failed(r).includes("eas_build_record"));
+  });
+
+  it("the local git check finds this repository's HEAD and refuses an unknown commit", () => {
+    const head = localGit("HEAD").exists;
+    assert.equal(head, true);
+    const unknown = localGit("0".repeat(40));
+    assert.deepEqual(unknown, { exists: false, reachable: false });
+  });
+});
+
+describe("website build gate: modified trust files and altered manifests", { skip }, () => {
+  const genuine = async () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    const trust = approve(trustFor(signer.certSha256), apk);
+    const r = await verifyRelease({
+      apk,
+      trust,
+      trustSha256: "a".repeat(64),
+      expected: expected({ apkSha256: sha(apk) }),
+      fetchFn: fakeFetch({ [GH]: apk }),
+      eas: easFor(apk),
+      gitFn: gitOk,
+    });
+    assert.ok(r.ok);
+    return { apk, trust, manifest: r.manifest, tA: "a".repeat(64) };
+  };
+
+  it("refuses altered manifests", async () => {
+    const { trust, manifest, tA } = await genuine();
+    const alter = (f) => {
+      const m = structuredClone(manifest);
+      f(m.release);
+      return manifestProblems(m, trust, tA);
+    };
+    assert.ok(
+      alter((r) => (r.easBuildId = OTHER_BUILD)).includes("easBuildId is not the approved EAS build"),
+    );
+    assert.ok(alter((r) => delete r.easBuildId).includes("easBuildId is not the approved EAS build"));
+    assert.ok(
+      alter((r) => (r.gitCommit = OTHER_COMMIT)).includes("gitCommit is not the approved source commit"),
+    );
+    assert.ok(
+      alter((r) => (r.easArtifactSha256 = "d".repeat(64))).includes(
+        "the recorded EAS artifact hash is not the approved hash",
+      ),
+    );
+    assert.ok(
+      alter((r) => (r.signingCertSha256 = other.certSha256)).includes(
+        "signingCertSha256 is not the approved certificate",
+      ),
+    );
+    for (const k of ["eas_build_record", "source_commit"]) {
+      assert.ok(alter((r) => delete r.checks[k]).includes("not every verification check passed"), k);
+      assert.ok(alter((r) => (r.checks[k] = false)).includes("not every verification check passed"), k);
+    }
+  });
+
+  it("refuses a modified trust file", async () => {
+    const { trust, manifest, tA } = await genuine();
+    // Any change at all is caught by the trust file hash recorded at verification time.
+    assert.ok(manifestProblems(manifest, trust, "b".repeat(64)).some((p) => /trust file changed/.test(p)));
+    // Even with a matching hash, the content is re-checked against the manifest.
+    const edit = (f) => {
+      const t = structuredClone(trust);
+      f(t);
+      return manifestProblems(manifest, t, tA);
+    };
+    assert.ok(
+      edit((t) => (t.approvedReleases[0].easBuildId = OTHER_BUILD)).includes(
+        "easBuildId is not the approved EAS build",
+      ),
+    );
+    assert.ok(
+      edit((t) => (t.approvedReleases[0].gitCommit = OTHER_COMMIT)).includes(
+        "gitCommit is not the approved source commit",
+      ),
+    );
+    assert.ok(
+      edit((t) => (t.approvedReleases[0].hashSource = "trust me")).some((p) => /unsupported fields/.test(p)),
+    );
+    assert.ok(
+      edit((t) => (t.eas.allowedProfiles = [])).includes(
+        "no EAS build profile is approved for public release",
+      ),
+    );
+    assert.ok(edit((t) => (t.trustedCertSha256 = [])).includes("signer is not trusted"));
+    assert.ok(edit((t) => (t.approvedReleases = [])).some((p) => /no approved release/.test(p)));
+  });
+
+  it("re-checks EAS at build time and fails closed without EAS evidence", async () => {
+    const { apk, trust, manifest, tA } = await genuine();
+    const ok = { manifest, trust, trustSha256: tA, fetchFn: fakeFetch({ [GH]: apk }) };
+    assert.deepEqual(await checkWebManifest({ ...ok, eas: easFor(apk) }), []);
+    const noEas = await checkWebManifest({ ...ok, eas: undefined });
+    assert.ok(noEas.length > 0 && noEas.every((p) => p.startsWith("EAS: ")), JSON.stringify(noEas));
+    const noToken = await checkWebManifest({ ...ok, eas: easClient({ token: undefined }) });
+    assert.match(noToken[0], /EXPO_TOKEN is not set/);
+    const otherArtifact = buildApk({
+      signers: [{ signer }],
+      extraFiles: [{ name: "assets/build.txt", data: Buffer.from("rebuilt") }],
+    });
+    const changed = await checkWebManifest({ ...ok, eas: easFor(otherArtifact) });
+    assert.ok(changed.some((p) => /not the approved hash/.test(p)));
+    const wrongCommit = await checkWebManifest({ ...ok, eas: easFor(apk, { gitCommitHash: OTHER_COMMIT }) });
+    assert.ok(wrongCommit.some((p) => /source commit/.test(p)));
+  });
+});
+
+describe("release trust files have code owners", () => {
+  const root = new URL("../../", import.meta.url);
+  const owners = readFileSync(new URL(".github/CODEOWNERS", root), "utf8")
+    .split("\n")
+    .filter((l) => l.trim() && !l.startsWith("#"))
+    .map((l) => l.trim().split(/\s+/));
+
+  it("names an owner for the trust data, the website manifest, the verifier and CODEOWNERS itself", () => {
+    const owned = new Map(owners.map(([path, ...who]) => [path, who]));
+    for (const path of [
+      "/release/",
+      "/apps/web/src/androidRelease.manifest.json",
+      "/apps/web/src/androidRelease.ts",
+      "/scripts/android-release/",
+      "/.github/CODEOWNERS",
+      "/docs/RELEASE_PROTECTION.md",
+    ]) {
+      assert.ok(owned.get(path)?.length, path);
+      assert.ok(
+        owned.get(path).every((o) => /^@[A-Za-z0-9-]+(\/[A-Za-z0-9._-]+)?$/.test(o)),
+        path,
+      );
+    }
+  });
+
+  it("the protection document does not claim the rulesets are active", () => {
+    const doc = readFileSync(new URL("docs/RELEASE_PROTECTION.md", root), "utf8");
+    assert.match(doc, /Status: NOT VERIFIED/);
+    assert.doesNotMatch(doc, /Status: (VERIFIED|ACTIVE)/);
   });
 });
