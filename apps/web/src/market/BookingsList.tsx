@@ -1,3 +1,4 @@
+import { GiftButton } from "../components/GiftButton";
 import { BookingMeetingMap } from "../maps/BookingMeetingMap";
 import { useEffect, useState } from "react";
 import { useAction } from "../live/useAction";
@@ -193,6 +194,14 @@ export function BookingCard({
 
       {mode === null && (
         <div className="row-wrap">
+          {b.member_id === me && b.companion_id && (b.status === "accepted" || b.status === "completed") && (
+            <GiftButton
+              recipientId={b.companion_id}
+              name={names[b.companion_id] ?? "your companion"}
+              contextType="booking"
+              contextId={b.id}
+            />
+          )}
           {can.respond && b.status === "requested" && (
             <button
               className="btn small"

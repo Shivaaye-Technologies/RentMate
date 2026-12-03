@@ -34,6 +34,32 @@ export {
   type ProfileDb,
 } from "../../../web/src/shared/profileData";
 export { formatIndianNumber } from "../../../web/src/market/marketText";
+// Verification wording and rules (the database is the authority; these only explain what it says).
+export {
+  companionBlockerText,
+  verificationErrorMessage,
+  verificationSteps,
+  type VerificationStatus,
+} from "../../../web/src/verification";
+// Gifts and companion earnings (the database is the authority).
+export {
+  clawbackNotice,
+  earningsLines,
+  newGiftRequestKey,
+  type EarningsSummary,
+  type GiftItem,
+} from "../../../web/src/gifts";
+// Withdrawals from earnings (sandbox only; the database decides eligibility).
+export {
+  WITHDRAWAL_STATUS,
+  canCancelWithdrawal,
+  newWithdrawalRequestKey,
+  rupeesFromPaise,
+  withdrawalAmount,
+  withdrawalBlockerText,
+  type Withdrawal,
+  type WithdrawalStatus,
+} from "../../../web/src/withdrawals";
 export {
   CHILDREN_LABELS,
   detailsFromRow,

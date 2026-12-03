@@ -16,6 +16,15 @@ const SERVER_ONLY = [
   "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON",
   "GOOGLE_PLAY_RTDN_TOKEN",
   "BOOKING_JOBS_DB_SECRET",
+  "GOOGLE_MAPS_SERVER_KEY",
+  "PLACES_DB_SECRET",
+  "VERIFICATION_WEBHOOK_SECRET",
+  "VERIFICATION_DB_SECRET",
+  "PAYOUTS_DB_SECRET",
+  "PAYOUT_WEBHOOK_SECRET",
+  "RAZORPAY_KEY_SECRET",
+  "RAZORPAY_WEBHOOK_SECRET",
+  "PAYMENTS_DB_SECRET",
   "SUPABASE_SERVICE_ROLE_KEY",
   "SUPABASE_JWT_SECRET",
 ];
@@ -24,7 +33,10 @@ const values = Object.fromEntries(SERVER_ONLY.map((n) => [n, canary(n)]));
 const control = `https://${randomBytes(6).toString("hex")}-control.onrender.com`;
 
 rmSync("dist", { recursive: true, force: true });
-execFileSync("npx", ["expo", "export", "--platform", "android", "--output-dir", "dist"], {
+// MOBILE_SCAN_NO_BYTECODE=1 skips Hermes compilation on hosts whose hermesc cannot run (the scanned JavaScript is the
+// same bundle Hermes would compile); CI runs the default, with bytecode.
+const bytecode = process.env.MOBILE_SCAN_NO_BYTECODE === "1" ? ["--no-bytecode"] : [];
+execFileSync("npx", ["expo", "export", "--platform", "android", ...bytecode, "--output-dir", "dist"], {
   stdio: "inherit",
   env: {
     ...process.env,

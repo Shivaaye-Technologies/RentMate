@@ -4382,3 +4382,82 @@ li.unread {
   color: #5e5e5e;
   letter-spacing: 0;
 }
+
+/* Profile → Verification (only what the database confirms) */
+.verify-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.verify-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.verify-list li > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.verify-list .verify-mark {
+  color: var(--muted);
+}
+
+.verify-list li.done .verify-mark,
+.verify-list li.done .verify-state {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.verify-state {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Gifts (catalogue purchases for companions) */
+.gift-wrap {
+  position: relative;
+}
+
+.gift-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  width: min(300px, 86vw);
+  padding: 12px;
+}
+
+.gift-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Companion earnings */
+.earnings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.earnings-grid dt {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.earnings-grid dd {
+  margin: 2px 0;
+  font-size: 1.4rem;
+  font-weight: 600;
+}

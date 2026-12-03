@@ -81,6 +81,9 @@ Not yet applied on staging:
 - `20261201100000_booking_meeting_place`;
 - `20261201110000_meeting_place_coordinate_retention`;
 - `20261202100000_contact_guard_v3_false_positives` (added 2026-12-02; replaces only `private.contact_info`).
+- `20261203090000_verification_and_companion_eligibility`, `20261203100000_earnings_ledgers_and_gifts`,
+  `20261203110000_companion_withdrawals`, `20261203112000_concurrency_hardening`, `20261203120000_web_token_payments`
+  (added 2026-12-03 on `feat/platform-completion`; every new switch ships off).
 
 ## 3. Reconciliation plan (staging only, after a backup)
 
@@ -107,6 +110,12 @@ Not yet applied on staging:
    6. `20261201110000_meeting_place_coordinate_retention`;
    7. `20261202100000_contact_guard_v3_false_positives` (needs contact guard v2, which staging already has under
       `20261128120000_contact_guard_v2`). Then run `contact_guard_v2.sql` and `contact_guard_v3.sql`.
+   8. `20261203090000_verification_and_companion_eligibility`;
+   9. `20261203100000_earnings_ledgers_and_gifts` (copies existing settlements into the new ledgers once; then check
+      `admin_ledger_reconciliation()` is all `ok`);
+   10. `20261203110000_companion_withdrawals`;
+   11. `20261203112000_concurrency_hardening`;
+   12. `20261203120000_web_token_payments`. See `docs/RENTMATE_STAGING_ANDROID_ACCEPTANCE.md` for the tests after each.
 
    After each one, check `select name from supabase_migrations.schema_migrations order by version desc limit 1` and
    compare the md5 of its statements with the file.

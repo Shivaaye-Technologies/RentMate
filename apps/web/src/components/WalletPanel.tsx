@@ -1,3 +1,4 @@
+import { BuyTokens } from "./BuyTokens";
 import { useEffect, useState } from "react";
 import { formatIndianNumber } from "../market/marketText";
 import { supabase } from "../supabase";
@@ -12,7 +13,7 @@ type Rates = {
   call_metering_enabled: boolean;
 };
 
-const REASON: Record<string, string> = {
+export const REASON: Record<string, string> = {
   registration_bonus: "Welcome bonus",
   like: "Like",
   message: "Message",
@@ -20,17 +21,26 @@ const REASON: Record<string, string> = {
   video_call: "Video call",
   admin_adjustment: "Adjustment by RentMate",
   refund: "Refund",
+  booking_hold: "Reserved for a booking",
+  booking_refund: "Returned from a booking",
+  sandbox_grant: "Test tokens (sandbox)",
+  token_purchase: "Token pack",
+  purchase_reversal: "Token pack refunded",
+  gift_purchase: "Gift sent",
+  gift_refund: "Gift refunded",
 };
 
 /**
- * Read-only token wallet. Balances and entries come from the server (RLS: own rows only); nothing here can change
- * them. There is deliberately no buy, send or withdraw control: those do not exist (locked in the database).
+ * Token wallet. Balances and entries come from the server (RLS: own rows only); nothing here can change them. Test
+ * accounts can buy tokens in test mode (the server prices and credits them); there is no send or withdraw control for
+ * tokens (member-to-member transfers and cash-out are locked in the database).
  */
 export function WalletPanel({ me }: { me: string }) {
   const [balance, setBalance] = useState<number | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [rates, setRates] = useState<Rates | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -56,7 +66,7 @@ export function WalletPanel({ me }: { me: string }) {
     return () => {
       live = false;
     };
-  }, [me]);
+  }, [me, refresh]);
 
   return (
     <div className="panel wallet-panel">
@@ -71,8 +81,8 @@ export function WalletPanel({ me }: { me: string }) {
             <strong>{formatIndianNumber(balance)}</strong> tokens
           </p>
           <p className="muted small">
-            Tokens are an in-app allowance with no cash value. They can&apos;t be bought, sent to other
-            members, withdrawn or exchanged for money.
+            Tokens are an in-app allowance with no cash value. They can&apos;t be sent to other members,
+            withdrawn or exchanged for money. Buying tokens is in testing.
             {rates && !rates.call_metering_enabled && !rates.allowances_enforced
               ? " Nothing is charged yet."
               : ""}
@@ -84,6 +94,7 @@ export function WalletPanel({ me }: { me: string }) {
               {rates.free_messages_per_24h} messages free every 24 hours.
             </p>
           )}
+          <BuyTokens onPaid={() => setRefresh((n) => n + 1)} />
           {entries.length > 0 && (
             <ul className="plain-list wallet-ledger" aria-label="Recent token activity">
               {entries.map((e) => (

@@ -97,6 +97,14 @@ describe("wording", () => {
   it("shows server messages but hides internal errors", () => {
     expect(bookingErrorMessage({ message: "Not enough tokens." })).toBe("Not enough tokens.");
     expect(bookingErrorMessage({ message: 'relation "x" does not exist' })).toMatch(/Something went wrong/);
+    // Verification and companion-eligibility refusals use the same wording as the web (shared module).
+    expect(
+      bookingErrorMessage({
+        message: "Verify your phone, selfie before ...",
+        details: "verification:phone,selfie",
+      }),
+    ).toBe("Verify your phone number and selfie first. Open Profile → Verification to finish.");
+    expect(bookingErrorMessage({ message: "x", details: "companion:premium" })).toMatch(/Premium membership/);
     expect(bookingErrorMessage({ message: "Failed to fetch" })).toMatch(/not confirmed/);
   });
 });
@@ -135,5 +143,20 @@ describe("meetup check-in", () => {
     expect(normaliseCheckInCode("12345")).toBeNull();
     expect(normaliseCheckInCode("12345a")).toBeNull();
     expect(normaliseCheckInCode("1234567")).toBeNull();
+  });
+});
+
+describe("wallet history labels", () => {
+  it("label every reason the database allows in the token ledger (newest constraint)", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const dir = new URL("../../../../supabase/migrations/", import.meta.url);
+    let latest: string[] = [];
+    for (const f of readdirSync(dir).sort()) {
+      const sql = readFileSync(new URL(f, dir), "utf8");
+      const m = /add constraint token_ledger_reason_check check \(reason in \(([^)]*)\)\)/.exec(sql);
+      if (m) latest = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+    }
+    expect(latest).toContain("gift_purchase");
+    expect(latest.filter((r) => !(r in LEDGER_LABEL))).toEqual([]);
   });
 });

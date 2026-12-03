@@ -28,7 +28,14 @@ begin
   where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
     and p.proname not in ('billing_mark_completed', 'billing_purchase_by_fingerprint', 'billing_record_play_purchase',
                           'billing_revoke_play_purchase', 'billing_rtdn_first_seen', 'booking_jobs_expire', 'booking_jobs_no_show', 'booking_jobs_purge_place_coordinates', 'booking_jobs_settle',
-                          'live_kicks_claim', 'live_kicks_done', 'live_webhook_ingest');
+                          'live_kicks_claim', 'live_kicks_done', 'live_webhook_ingest',
+                          -- 20261203090000: vendor verification results; refused without the 'verification' secret.
+                          'verification_record_result',
+                          -- 20261203110000: payout worker and provider webhook; refused without the 'payouts' secret.
+                          'payouts_claim', 'payouts_mark_rejected', 'payouts_mark_retry', 'payouts_mark_submitted',
+                          'payouts_record_event',
+                          -- 20261203120000: web payment API and Razorpay events; refused without the 'payments' secret.
+                          'payments_attach_provider_order', 'payments_order_for_provider', 'payments_record_event');
   r := r || case when t is null then 'ok anon can execute only the reviewed allowlist; ' else 'FAIL anon executes: ' || t || '; ' end;
 
   -- The ledger cannot be written by members or signed-out callers.

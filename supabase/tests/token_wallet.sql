@@ -5,7 +5,7 @@ declare
   a uuid := gen_random_uuid();
   b uuid := gen_random_uuid();
   d uuid := gen_random_uuid();   -- demo profile
-  r text := ''; n bigint; e1 bigint; e2 bigint; bal bigint;
+  r text := ''; n bigint; e1 bigint; e2 bigint; bal bigint; t text;
 begin
   insert into auth.users (id, email, aud, role)
   select u, u::text || '@wallet.test', 'authenticated', 'authenticated' from unnest(array[a, b, d]) u;
@@ -92,9 +92,28 @@ begin
     r := r || 'FAIL purchases enabled; ';
   exception when check_violation then r := r || 'ok token purchases cannot be switched on; ';
   end;
+  -- Any public function named like a money movement must be on this reviewed list (F-10). Gifts never credit a
+  -- wallet (they credit companion earnings; earnings_and_gifts.sql proves it) and no listed function transfers tokens
+  -- between members. Adding a name here needs the same review as the function itself.
+  select string_agg(p.proname, ',' order by p.proname) into t from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+  where s.nspname = 'public' and p.proname ~ '(transfer|withdraw|redeem|payout|send_tokens|gift)'
+    and p.proname not in (
+      -- 20261203100000: gifts as catalogue purchases (wallet -> companion earnings + commission), sandbox only.
+      'send_gift', 'gift_catalog', 'admin_set_gift_sandbox', 'admin_propose_gift', 'admin_decide_gift',
+      'admin_list_gift_versions', 'admin_reverse_gift',
+      -- 20261203110000: companion withdrawals from earnings (never from tokens), sandbox provider only, live locked off.
+      'request_withdrawal', 'cancel_withdrawal', 'my_withdrawal_status', 'admin_decide_withdrawal',
+      'admin_list_withdrawals', 'admin_resolve_withdrawal', 'admin_withdrawal_reconciliation', 'admin_payout_settings',
+      'admin_set_payout_sandbox', 'admin_set_payout_rate', 'payouts_claim', 'payouts_mark_submitted',
+      'payouts_mark_retry', 'payouts_record_event',
+      -- 20261203130000: a confirmed provider rejection returns the reserved earnings (never tokens).
+      'payouts_mark_rejected');
+  r := r || case when t is null then 'ok no unreviewed public function moves tokens between members or out; '
+                 else 'FAIL unreviewed money functions: ' || t || '; ' end;
   select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
-  where s.nspname = 'public' and p.proname ~ '(transfer|withdraw|redeem|payout|send_tokens|gift)';
-  r := r || case when n = 0 then 'ok no public function moves tokens between members or out; ' else 'FAIL ' || n || ' money functions; ' end;
+  where s.nspname = 'public' and p.proname ~ '(transfer_tokens|send_tokens|redeem)';
+  r := r || case when n = 0 then 'ok there is no member-to-member token transfer or redemption at all; '
+                 else 'FAIL ' || n || ' transfer functions; ' end;
 
   -- ===== Clients =====
   set local role authenticated;

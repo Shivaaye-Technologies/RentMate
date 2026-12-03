@@ -10,14 +10,16 @@ import { PhotoManager } from "./PhotoManager";
 import { ProfileEditor, SECTION_TITLES, type EditSection } from "./ProfileEditor";
 import { BlockedList, HelpSafety, NotificationSettings, PrivacySettings } from "./Settings";
 import { ThemeToggle } from "./ThemeToggle";
+import { VerificationPanel } from "./VerificationPanel";
 import { WalletPanel } from "./WalletPanel";
 
 export type DashboardPage =
-  EditSection | "photos" | "notifications" | "privacy" | "blocked" | "help" | "account";
+  EditSection | "photos" | "verification" | "notifications" | "privacy" | "blocked" | "help" | "account";
 
 const PAGE_TITLES: Record<DashboardPage, string> = {
   ...SECTION_TITLES,
   photos: "Photos",
+  verification: "Verification",
   notifications: "Notifications",
   privacy: "Location and visibility",
   blocked: "Blocked people",
@@ -47,6 +49,7 @@ const MENU: { page: DashboardPage; icon: IconName; hint: string }[][] = [
   ],
   [
     { page: "preferences", icon: "users", hint: "Who you'd like to meet and ages" },
+    { page: "verification", icon: "check", hint: "Phone, email, selfie and ID checks" },
     { page: "notifications", icon: "bell", hint: "Likes, matches, messages" },
     { page: "privacy", icon: "lock", hint: "Distance and pausing your profile" },
     { page: "blocked", icon: "x", hint: "Unblock people" },
@@ -158,6 +161,7 @@ export function ProfileDashboard({
           />
         )}
         {page === "photos" && <PhotoManager profile={profile} onChange={onChange} />}
+        {page === "verification" && <VerificationPanel me={profile.id} />}
         {page === "notifications" && <NotificationSettings profile={profile} onChange={onChange} />}
         {page === "privacy" && <PrivacySettings profile={profile} onChange={onChange} />}
         {page === "blocked" && <BlockedList me={profile.id} />}

@@ -3,17 +3,34 @@ import { supabase } from "../supabase";
 import { useAction } from "../live/useAction";
 import { FinancialConfigAdmin } from "./FinancialConfigAdmin";
 import { PaymentAccounts } from "./PaymentAccounts";
+import { VerificationAdmin } from "./VerificationAdmin";
+import { GiftAdmin } from "./GiftAdmin";
+import { WithdrawalAdmin } from "./WithdrawalAdmin";
+import { PaymentOrdersAdmin } from "./PaymentOrdersAdmin";
 import type { Booking, Review } from "./marketData";
 import { BOOKING_STATUS, COMPANION_STATUS, formatINR, marketError } from "./marketText";
 
-type Section = "overview" | "companions" | "bookings" | "reviews" | "accounts" | "payments" | "pricing";
+type Section =
+  | "overview"
+  | "companions"
+  | "verification"
+  | "bookings"
+  | "reviews"
+  | "accounts"
+  | "payments"
+  | "gifts"
+  | "withdrawals"
+  | "pricing";
 const SECTIONS: { key: Section; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "companions", label: "Companions" },
+  { key: "verification", label: "Verification" },
   { key: "bookings", label: "Bookings & disputes" },
   { key: "reviews", label: "Reviews" },
   { key: "accounts", label: "Suspensions & appeals" },
   { key: "payments", label: "Payment accounts" },
+  { key: "gifts", label: "Gifts & ledgers" },
+  { key: "withdrawals", label: "Withdrawals" },
   { key: "pricing", label: "Token pricing & tax" },
 ];
 
@@ -81,13 +98,21 @@ export function MarketAdmin({ onExit }: { onExit: () => void }) {
             </nav>
             {section === "overview" && <Overview isAdmin={isAdmin} />}
             {section === "companions" && <Companions />}
+            {section === "verification" && <VerificationAdmin />}
             {section === "bookings" && <Bookings />}
             {section === "reviews" && <Reviews />}
             {section === "accounts" && <Accounts />}
-            {section === "payments" && isAdmin && <PaymentAccounts />}
+            {section === "payments" && isAdmin && (
+              <>
+                <PaymentOrdersAdmin />
+                <PaymentAccounts />
+              </>
+            )}
             {section === "payments" && !isAdmin && (
               <p className="alert error">Payment configuration is restricted to administrators.</p>
             )}
+            {section === "gifts" && <GiftAdmin />}
+            {section === "withdrawals" && <WithdrawalAdmin />}
             {section === "pricing" && isAdmin && <FinancialConfigAdmin />}
             {section === "pricing" && !isAdmin && (
               <p className="alert error">Financial configuration is restricted to administrators.</p>

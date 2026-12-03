@@ -13,6 +13,11 @@ import { drainKicks } from "./live/webhook.js";
 import { GooglePlayClient, parseServiceAccount } from "./billing/googlePlay.js";
 import { SupabaseBillingStore } from "./billing/store.js";
 import { SupabasePushDeviceStore } from "./push/store.js";
+import { SupabaseVerificationStore } from "./verification/store.js";
+import { SupabasePayoutStore } from "./payouts/store.js";
+import { SandboxPayoutProvider, startPayoutWorker } from "./payouts/worker.js";
+import { RazorpayClient } from "./payments/razorpay.js";
+import { SupabaseMemberPaymentStore, SupabaseSystemPaymentStore } from "./payments/store.js";
 import { startBookingExpiry, SupabaseBookingJobs } from "./jobs/bookingExpiry.js";
 
 const config = loadConfig();
@@ -74,8 +79,53 @@ const billing =
       }
     : null;
 
+// Identity verification: results arrive signed from the vendor adapter. Fails closed (503) without both secrets.
+const verification =
+  supabaseReady && config.VERIFICATION_WEBHOOK_SECRET && config.VERIFICATION_DB_SECRET
+    ? {
+        webhookSecret: config.VERIFICATION_WEBHOOK_SECRET,
+        store: new SupabaseVerificationStore(
+          SUPABASE_URL!,
+          SUPABASE_ANON_KEY!,
+          config.VERIFICATION_DB_SECRET,
+        ),
+      }
+    : null;
+
+// Payouts: the database holds every rule; the only provider is the sandbox (no money moves).
+const payoutStore =
+  supabaseReady && config.PAYOUTS_DB_SECRET
+    ? new SupabasePayoutStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, config.PAYOUTS_DB_SECRET)
+    : null;
+const payoutWebhook =
+  payoutStore && config.PAYOUT_WEBHOOK_SECRET
+    ? { webhookSecret: config.PAYOUT_WEBHOOK_SECRET, store: payoutStore }
+    : null;
+
+// Web token purchases: Razorpay TEST keys only (config refuses live keys); the database sets every amount.
+const payments =
+  supabaseReady &&
+  config.RAZORPAY_KEY_ID &&
+  config.RAZORPAY_KEY_SECRET &&
+  config.RAZORPAY_WEBHOOK_SECRET &&
+  config.PAYMENTS_DB_SECRET
+    ? {
+        razorpay: new RazorpayClient(config.RAZORPAY_KEY_ID, config.RAZORPAY_KEY_SECRET),
+        keyId: config.RAZORPAY_KEY_ID,
+        webhookSecret: config.RAZORPAY_WEBHOOK_SECRET,
+        system: new SupabaseSystemPaymentStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, config.PAYMENTS_DB_SECRET),
+        memberStoreFor: (req: Request) =>
+          req.accessToken
+            ? new SupabaseMemberPaymentStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, req.accessToken)
+            : null,
+      }
+    : null;
+
 const app = createApp({
   config,
+  verification,
+  payoutWebhook,
+  payments,
   verifyToken,
   storeFor,
   live,
@@ -134,6 +184,10 @@ if (supabaseReady && config.BOOKING_JOBS_DB_SECRET) {
   startBookingExpiry(
     new SupabaseBookingJobs(SUPABASE_URL!, SUPABASE_ANON_KEY!, config.BOOKING_JOBS_DB_SECRET),
   );
+}
+
+if (payoutStore && config.PAYOUT_PROVIDER === "sandbox") {
+  startPayoutWorker(payoutStore, new SandboxPayoutProvider());
 }
 
 const server = app.listen(config.PORT, () => {

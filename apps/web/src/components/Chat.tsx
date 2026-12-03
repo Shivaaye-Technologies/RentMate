@@ -5,9 +5,11 @@ import { storyDate } from "../profile";
 import { supabase } from "../supabase";
 import { Icon, VerifiedBadge } from "./Icon";
 import { contactErrorMessage, contactProblem } from "../contactGuard";
+import { verificationErrorMessage } from "../verification";
 import { Photo } from "./Photo";
 import { POLICY_TEXT_BLOCKED } from "../safety";
 import { CallButtons } from "../rtc/CallButtons";
+import { GiftButton } from "./GiftButton";
 
 interface Message {
   id: string;
@@ -144,7 +146,8 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
             ],
       );
       setError(
-        contactErrorMessage(error) ??
+        verificationErrorMessage(error) ??
+          contactErrorMessage(error) ??
           (/too fast/i.test(error.message)
             ? error.message
             : /RentMate does not allow/i.test(error.message)
@@ -198,6 +201,12 @@ export function Chat({ me, myProfile, matchId, person, onBack, onProfile, onSafe
           </span>
         </button>
         <CallButtons personId={person.id} name={person.displayName} />
+        <GiftButton
+          recipientId={person.id}
+          name={person.displayName}
+          contextType="match"
+          contextId={matchId}
+        />
         <button
           className="icon-btn more"
           aria-label={`Safety options for ${person.displayName}`}

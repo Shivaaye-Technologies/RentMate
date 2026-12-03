@@ -133,6 +133,7 @@ export default function ProfileHub() {
 
       <View style={{ gap: 14 }}>
         <MenuRow glyph="☰" label="Dating preferences" onPress={() => go("/preferences")} />
+        <MenuRow glyph="✅" label="Verification" onPress={() => go("/verification")} />
         <MenuRow glyph="🔔" label="Notifications" onPress={() => go("/notifications")} />
         {isCompanion ? (
           <MenuRow glyph="🗓️" label="My availability" onPress={() => go("/availability")} />
