@@ -1,4 +1,4 @@
-import { BOOKING_RPC, BOOKING_SELECT } from "../../../src/lib/shared";
+import { BOOKING_LIST_LIMIT, BOOKING_RPC, BOOKING_SELECT } from "../../../src/lib/shared";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Text } from "react-native";
@@ -35,7 +35,7 @@ export default function MyBookings() {
         .from("bookings")
         .select(BOOKING_SELECT)
         .order("starts_at", { ascending: false })
-        .limit(100);
+        .limit(BOOKING_LIST_LIMIT);
       if (e) {
         dbFailure("bookings", e);
         return setError(bookingErrorMessage(e));

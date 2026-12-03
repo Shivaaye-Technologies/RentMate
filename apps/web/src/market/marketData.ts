@@ -1,4 +1,4 @@
-import { BOOKING_RPC, BOOKING_SELECT } from "./bookingContract";
+import { BOOKING_LIST_LIMIT, BOOKING_RPC, BOOKING_SELECT } from "./bookingContract";
 import { supabase } from "../supabase";
 import { marketError } from "./marketText";
 
@@ -347,14 +347,18 @@ export const marketApi = {
     const rows = await rpc<BookingTokenState[]>(BOOKING_RPC.tokens, { p_booking: booking });
     return rows[0] ?? null;
   },
-  myBookings: async () =>
-    list(
+  myBookings: async () => {
+    // Same as Android: unanswered requests whose time has passed expire on the server (the same rule as the server's
+    // per-minute job) and return their tokens, before the list is read. Best effort: the job is the backstop.
+    await supabase.rpc(BOOKING_RPC.expireStale);
+    return list(
       (await supabase
         .from("bookings")
         .select(BOOKING_SELECT)
         .order("starts_at", { ascending: false })
-        .limit(300)) as Result<Booking[]>,
-    ),
+        .limit(BOOKING_LIST_LIMIT)) as Result<Booking[]>,
+    );
+  },
   respond: (id: string, action: "pending" | "accept" | "reject", note?: string) =>
     rpc<void>(BOOKING_RPC.respond, { p_booking: id, p_action: action, p_note: note ?? null }),
   cancel: (id: string, reason: string) =>

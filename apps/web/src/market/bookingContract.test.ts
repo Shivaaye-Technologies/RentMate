@@ -50,9 +50,28 @@ describe("web and Android use the same contract", () => {
     expect(mobile[1]).toContain(".select(BOOKING_SELECT)");
   });
 
-  it("neither client hard-codes a booking RPC name", () => {
-    for (const src of [web, ...mobile])
-      for (const fn of Object.values(BOOKING_RPC)) expect(src).not.toContain(`rpc("${fn}"`);
+  it("no source file in either app hard-codes a booking RPC name", () => {
+    const files = (dir: string): string[] =>
+      readdirSync(join(root, dir), { withFileTypes: true }).flatMap((d) =>
+        d.isDirectory()
+          ? d.name === "node_modules"
+            ? []
+            : files(join(dir, d.name))
+          : /\.(ts|tsx)$/.test(d.name) && !/\.test\.tsx?$/.test(d.name)
+            ? [join(dir, d.name)]
+            : [],
+      );
+    const all = [...files("apps/web/src"), ...files("apps/mobile/app"), ...files("apps/mobile/src")];
+    expect(all.length).toBeGreaterThan(50);
+    for (const f of all)
+      for (const fn of Object.values(BOOKING_RPC)) expect(read(f), f).not.toContain(`rpc("${fn}"`);
+  });
+
+  it("both apps expire stale requests on the server before listing, with the same list size", () => {
+    expect(web).toContain("rpc(BOOKING_RPC.expireStale)");
+    expect(mobile[1]).toContain("rpc(BOOKING_RPC.expireStale)");
+    expect(web).toContain(".limit(BOOKING_LIST_LIMIT)");
+    expect(mobile[1]).toContain(".limit(BOOKING_LIST_LIMIT)");
   });
 
   it("Android re-exports the shared contract and companion converters", () => {

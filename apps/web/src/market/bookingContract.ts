@@ -39,6 +39,9 @@ export const BOOKING_COLUMNS = [
 export const BOOKING_SELECT = BOOKING_COLUMNS.join(", ");
 
 /** Every booking state change goes through one of these server functions (never a direct table write). */
+/** How many bookings both apps list (newest by start time first). One number, so both show the same bookings. */
+export const BOOKING_LIST_LIMIT = 300;
+
 export const BOOKING_RPC = {
   request: "booking_request",
   requestWithTokens: "booking_request_with_tokens",

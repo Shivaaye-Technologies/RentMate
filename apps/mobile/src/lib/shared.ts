@@ -118,6 +118,7 @@ export {
 // One booking contract for both platforms: the same columns, server functions and status words.
 export {
   BOOKING_COLUMNS,
+  BOOKING_LIST_LIMIT,
   BOOKING_RPC,
   BOOKING_SELECT,
   BOOKING_STATUS_LABEL,
