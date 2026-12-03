@@ -7,6 +7,7 @@ import {
   CONTACT_EXAMPLES_V2,
   CONTACT_EXAMPLES_V3,
   CONTACT_EXAMPLES_V4,
+  CONTACT_EXAMPLES_V5,
   CONTACT_MESSAGES,
   SPLIT_WINDOW,
   chatSendErrorMessage,
@@ -15,7 +16,13 @@ import {
 } from "./contactGuard";
 
 const root = join(__dirname, "..", "..", "..");
-const ALL = [...CONTACT_EXAMPLES, ...CONTACT_EXAMPLES_V2, ...CONTACT_EXAMPLES_V3, ...CONTACT_EXAMPLES_V4];
+const ALL = [
+  ...CONTACT_EXAMPLES,
+  ...CONTACT_EXAMPLES_V2,
+  ...CONTACT_EXAMPLES_V3,
+  ...CONTACT_EXAMPLES_V4,
+  ...CONTACT_EXAMPLES_V5,
+];
 
 describe("contact guard version 4", () => {
   it("agrees with every shared example, old and new", () => {
@@ -120,5 +127,90 @@ describe("chat send errors", () => {
       "Message not sent. Try again.",
     );
     expect(chatSendErrorMessage(null)).toBe("Message not sent. Try again.");
+  });
+});
+
+describe("contact guard version 5: context, not keywords", () => {
+  const REVIEW = [
+    "Is direct payment through the app safe?",
+    "Can I do a direct booking through the app?",
+    "add me on the booking please",
+    "follow me on the map, I'm at gate 3",
+    "Saw it on tele last night",
+    "snap me a photo of the menu",
+    "This is a personal chat",
+  ];
+
+  it("sends the seven messages the independent review found blocked", () => {
+    for (const t of REVIEW) expect(findContactInfo(t), t).toBeNull();
+    for (const t of REVIEW) expect(CONTACT_EXAMPLES_V5).toContainEqual([t, null]);
+  });
+
+  it("still refuses moving the chat or payment off the platform", () => {
+    for (const t of [
+      "pay me directly, not through the app",
+      "direct payment please, skip the app",
+      "direct booking is better",
+      "let's move to personal chat",
+      "what's your personal number",
+      "follow me on my page",
+      "meet outside the app",
+    ])
+      expect(findContactInfo(t), t).toBe("phrase");
+    for (const t of [
+      "follow me on the gram",
+      "message me on tele",
+      "snap me tonight",
+      "tg me after 9",
+      "on snap",
+    ])
+      expect(findContactInfo(t), t).toBe("app");
+  });
+
+  it("keeps catching obfuscation, punctuation and shorthand", () => {
+    for (const t of [
+      "9 8 7 6 5 - 4 3 2 1 0",
+      "98765.432l0",
+      "nine eight seven six five, four three two one zero",
+    ])
+      expect(findContactInfo(t), t).toBe("phone");
+    for (const t of ["tg asha_r", "insta: asha.reads", "snap asha92", "telegrm", "whatsaap pe"])
+      expect(findContactInfo(t), t).toBe("app");
+  });
+
+  it("an in-app mention does not excuse other contact details in the same message", () => {
+    expect(findContactInfo("direct payment through the app or gpay me")).toBe("app");
+    expect(findContactInfo("pay me directly in the app, or call 98765 43210")).toBe("phone");
+  });
+
+  it("splitting still works with the new rules, and ordinary splits still send", () => {
+    const now = Date.parse("2026-12-03T12:00:00Z");
+    const at = (m: number) => new Date(now - m * 60_000).toISOString();
+    // Each half passes alone; together they are refused.
+    for (const [first, second, kind] of [
+      ["follow me", "on my page", "phrase"],
+      ["message me", "on tele", "app"],
+      ["let's move to", "personal chat", "phrase"],
+      ["pay me", "directly, skip the app", "phrase"],
+      ["98765", "43210", "phone"],
+    ] as const) {
+      expect(findContactInfo(first), first).toBeNull();
+      expect(findContactInfo(second), second).toBeNull();
+      expect(
+        findSplitContactInfo([{ body: first, created_at: at(1) }], second, now),
+        `${first} | ${second}`,
+      ).toBe(kind);
+    }
+    expect(
+      findSplitContactInfo([{ body: "follow me", created_at: at(1) }], "on the map, gate 3", now),
+    ).toBeNull();
+    expect(
+      findSplitContactInfo([{ body: "Can I pay you", created_at: at(1) }], "directly in the app?", now),
+    ).toBeNull();
+  });
+
+  it("documents the policy for ambiguous messages", () => {
+    const doc = readFileSync(join(root, "docs", "CONTACT_FILTER_POLICY.md"), "utf8").toLowerCase();
+    for (const word of ["direct", "tele", "snap me", "personal", "trade-off"]) expect(doc).toContain(word);
   });
 });

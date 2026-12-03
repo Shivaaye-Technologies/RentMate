@@ -6,8 +6,8 @@
  */
 export type ContactKind = "phone" | "email" | "handle" | "link" | "app" | "phrase";
 
-// Version 4 (supabase/migrations/20261203150000_contact_guard_v4_conversation.sql, on top of versions 3 and 2).
-// Same steps, same order as the SQL.
+// Version 5 (supabase/migrations/20261203180000_contact_guard_v5_context.sql, on top of versions 4, 3 and 2).
+// Same steps, same order as the SQL. docs/CONTACT_FILTER_POLICY.md explains each rule and its trade-offs.
 const DIGIT_WORDS =
   "zero|one|two|three|four|five|six|seven|eight|nine|oh|shunya|ek|teen|char|paanch|panch|chhe|saat|aath|nau";
 /** Devanagari, full-width, Arabic-Indic and Bengali digits, full-width @ and dot. */
@@ -54,10 +54,14 @@ const APPS = new RegExp(
     // v4: misspellings and more apps
     "tele ?gram|telegarm|telegrm|telgram|teligram|telegaram|tlgrm|snpchat|snapcht|snapchet|instagaram|instgram|" +
     `whtsapp|whtsap|whatsaap|watsaap|vatsap|viber|botim)${END}` +
-    // v4: shorthands only with a handle ("tg asha_r"), after on/pe/via ("on snap") or as a verb ("snap me")
+    // v4: shorthands only with a handle ("tg asha_r", "ig: asha.reads")
     "|(^|[^a-z0-9])(tg|tele|snap|sc|ig|wa|insta|telegram|snapchat)\\s*[:=-]?\\s*@?[a-z][a-z0-9]*([._][a-z0-9]+|[0-9]+)" +
-    `|(^|[^a-z0-9])(on|pe|par|via) (tg|tele|snap|ig|wa)${END}` +
-    `|(^|[^a-z0-9])(snap|tg) (me|kar|karo|karna|kardo)${END}`,
+    // v5: after on/pe/par/via: tg, snap, ig, wa and "the gram"; "tele" only after a contact verb ("tele" is TV)
+    `|(^|[^a-z0-9])(on|pe|par|via) (tg|snap|ig|wa|the ?gram)${END}` +
+    `|(^|[^a-z0-9])(chat|talk|message|msg|text|ping|dm|add|find|contact|reach|baat)( me| karo| kar| karte| karna)? (on|pe|par|via) tele${END}` +
+    // v5: "snap me" / "tg me" as a verb, but not "snap me a photo of the menu"
+    `|(^|[^a-z0-9])(snap|tg) (me|kar|karo|karna|kardo)${END}` +
+    `(?! (a |an |the |this |that |some |your |ur |my )?(photo|pic|picture|selfie|image|menu|video|view|shot)s?(?![a-z0-9]))`,
 );
 const ASK = "do|dedo|de do|de|bhejo|bhej do|batao|bata do|send|share|please|pls|plz|milega|chahiye|dena";
 const PHRASES = new RegExp(
@@ -66,15 +70,35 @@ const PHRASES = new RegExp(
     `|(my|mera|meri|mere|apna|apni|your|tera|tumhara|aapka|apka) no\\.? ?(${ASK}|kya hai|hai kya|kya|\\?)` +
     `|number ?(${ASK})${END}|contact (karo|karna|kar lo|details|info)${END}` +
     `|(call|text|msg|message|ping) me (on|at)${END}` +
-    // v4: moving the conversation or the payment off the platform
+    // v5: "add/follow/reach me on ..." unless it is something in the app ("follow me on the map")
     `|(add|follow|reach) me (on|via|pe|par)${END}` +
+    "(?! (the |this |that |a |an )?(in-app |in app )?(map|maps|booking|bookings|app|rentmate|platform|chat|call|video|list|calendar|location|route|way)(?![a-z0-9]))" +
+    // v5: moving the chat off the platform, but not "outside the app store" or "without the app glitches"
     "|(talk|chat|baat|continue|deal|pay|payment|book|booking|meet|contact|connect|move)( directly| direct)? " +
     `(outside|off|without|bina) (the |this |of the )?(app|platform|rentmate)${END}` +
+    "(?! ?(store|stores|glitch|glitches|issue|issues|bug|bugs|update|updates|crash|crashes|problem|problems|error|errors|notification|notifications|ui|design)(?![a-z0-9]))" +
     `|(app|rentmate|platform) (ke|se) bahar${END}` +
-    `|(pay|paying) (me|you) (direct|directly|outside)${END}` +
-    `|direct (payment|deal|booking|contact)${END}` +
-    `|personal (chat|id|contact)${END})` +
+    // v5: "personal" only with possession or a move ("my personal number", "move to personal chat")
+    `|(my|your|ur|mera|meri|apna|apni|tera|tumhara|aapka|apka) personal (chat|id|contact|number|no|account|dm)${END}` +
+    `|(to|on|in|into|pe|par) (a |my |your )?personal (chat|dm|id)${END}` +
+    `|personal (id|contact|number)${END})` +
     "|नंबर|नम्बर|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|इंस्टा|टेलीग्राम|ईमेल|ई-मेल",
+);
+
+// v5: direct payment or booking, and "pay me directly", count as moving off the platform unless the same message keeps
+// it in the app ("Is direct payment through the app safe?"). A negation ("not through the app", "skip the app")
+// removes that exemption.
+const DIRECT = new RegExp(
+  `(^|[^a-z0-9])((pay|paying) (me|you) (direct|directly|outside)|direct (payment|deal|booking|contact))${END}`,
+);
+const IN_APP = new RegExp(
+  `(^|[^a-z0-9])((through|thru|via|in|on|using|inside|within) (the |this )?(app|rentmate|platform)${END}` +
+    "|in-app|in app (payment|wallet|chat|booking))",
+);
+const NOT_IN_APP = new RegExp(
+  "(^|[^a-z0-9])(not|never|without|outside|instead of|rather than|bypass|skip|avoid|no need for)" +
+    `( [a-z']+){0,3} (the |this )?(app|rentmate|platform)${END}` +
+    `|n't( [a-z']+){0,3} (the |this )?(app|rentmate|platform)${END}`,
 );
 
 function normalise(text: string): string {
@@ -124,6 +148,7 @@ export function findContactInfo(text: string | null | undefined, strict = true):
   if (!strict) return null;
   if (APPS.test(t)) return "app";
   if (PHRASES.test(t)) return "phrase";
+  if (DIRECT.test(t) && !(IN_APP.test(t) && !NOT_IN_APP.test(t))) return "phrase";
   return null;
 }
 
@@ -355,4 +380,58 @@ export const CONTACT_EXAMPLES_V4: [string, ContactKind | null][] = [
   ["See you at 7.30 pm at gate 2", null],
   ["Can we chat here about the plan?", null],
   ["Room 204 on floor 3", null],
+];
+
+/**
+ * Version 5 examples. The first seven are the false positives found by the independent review of 95abcb3; then
+ * ordinary in-app conversation that must send; then real contact-sharing attempts that must stay refused.
+ */
+export const CONTACT_EXAMPLES_V5: [string, ContactKind | null][] = [
+  // The independent review's seven false positives.
+  ["Is direct payment through the app safe?", null],
+  ["Can I do a direct booking through the app?", null],
+  ["add me on the booking please", null],
+  ["follow me on the map, I'm at gate 3", null],
+  ["Saw it on tele last night", null],
+  ["snap me a photo of the menu", null],
+  ["This is a personal chat", null],
+  // Ordinary conversation about direct bookings, in-app payments, maps, photos and personal chats.
+  ["Direct booking through RentMate is easy", null],
+  ["Can I pay you directly in the app?", null],
+  ["Is the in-app wallet the only way to pay?", null],
+  ["Direct payment in-app works for me", null],
+  ["Add me on the booking for Saturday", null],
+  ["Follow me on the route, I'm walking ahead", null],
+  ["Reach me on the in-app call when you arrive", null],
+  ["snap me the menu please", null],
+  ["Snap me a pic of the entrance", null],
+  ["Let's keep this personal chat respectful", null],
+  ["Please keep personal chats kind", null],
+  ["We met outside the app store at Phoenix mall", null],
+  ["We can continue without the app glitches now", null],
+  ["I watched the match on tele", null],
+  ["The tele serial starts at 9", null],
+  ["Oh snap, my phone died", null],
+  // Real attempts that stay refused.
+  ["pay me directly, not through the app", "phrase"],
+  ["direct payment please, skip the app", "phrase"],
+  ["direct payment through the app? no, cash is better, don't use the app", "phrase"],
+  ["Pay me direct, it's cheaper", "phrase"],
+  ["let's move to personal chat", "phrase"],
+  ["what's your personal number", "phrase"],
+  ["share your personal id", "phrase"],
+  ["follow me on my page", "phrase"],
+  ["add me on gram", "phrase"],
+  ["follow me on the gram", "app"],
+  ["chat on tele?", "app"],
+  ["message me on tele", "app"],
+  ["snap me tonight", "app"],
+  ["snap me your id", "app"],
+  ["tg me after 9", "app"],
+  ["Not the app store, I mean let's talk outside the app", "phrase"],
+  ["meet outside the app", "phrase"],
+  ["t g: asha_r", null],
+  ["9 8 7 6 5 - 4 3 2 1 0", "phone"],
+  ["nine eight seven six five, four three two one zero", "phone"],
+  ["insta: asha.reads", "app"],
 ];

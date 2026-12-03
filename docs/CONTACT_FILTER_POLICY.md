@@ -1,0 +1,59 @@
+# Contact-detail filter policy
+
+RentMate keeps conversations and payments inside the app, so members stay protected (in-app calls, token holds,
+reports and SOS). The filter refuses contact details and attempts to move off the platform, on the **server**
+(`private.contact_info`, `private.reject_split_contact`) for the booking chat and the dating chat on both apps. The
+apps run the same rules first (`apps/web/src/contactGuard.ts`) only to explain a refusal before sending.
+
+## What is always refused
+
+| Kind                    | Examples                                                                                                                                                                                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phone numbers           | `98765 43210`, `9 8 7 6 5 - 4 3 2 1 0`, `98765 432l0`, spelled-out digits, invisible characters between digits                                                                                                                                              |
+| Emails and UPI IDs      | `asha@gmail.com`, `asha at gmail dot com`, `asha@okaxis`                                                                                                                                                                                                    |
+| Handles and links       | `@asha_r`, `asha.in`, `wa.me/...`                                                                                                                                                                                                                           |
+| Outside apps            | WhatsApp, Telegram, Instagram, Snapchat and payment apps, with common misspellings (`telegrm`, `snapchet`) and shorthands with a handle (`tg asha_r`, `ig: asha.reads`)                                                                                     |
+| Moving off the platform | "let's talk outside the app", "pay me directly", "direct payment please", "move to personal chat"                                                                                                                                                           |
+| Split messages          | The sender's own last 5 text messages from the last 15 minutes in the same conversation are read together with the new one: "98765" then "43210" is refused. A per-sender, per-conversation lock means two halves sent at the same moment cannot both pass. |
+
+## Context rules (version 5)
+
+Version 4 matched some words regardless of context and refused ordinary messages. Version 5 classifies by context:
+
+| Rule                                         | Refused                                                                                          | Allowed                                                                         | Why                                                                                                                                                                                |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Direct payment or booking, "pay me directly" | "direct booking is better", "pay me direct, it's cheaper", "direct payment please, skip the app" | "Is direct payment through the app safe?", "Can I pay you directly in the app?" | Allowed only when the same message keeps it in the app ("through/in/via the app", "in-app"). A negation ("not through the app", "skip the app", "don't use the app") cancels that. |
+| "add/follow/reach me on ..."                 | "follow me on my page", "add me on gram"                                                         | "follow me on the map", "add me on the booking", "reach me on the in-app call"  | Allowed when the next words name something inside the app (map, booking, app, chat, call, route, location, calendar).                                                              |
+| "tele"                                       | "message me on tele", "chat on tele?"                                                            | "Saw it on tele last night", "The tele serial starts at 9"                      | In Indian English "tele" means television; it counts as Telegram only after a contact verb (chat, message, text, ping, add, find, reach, contact).                                 |
+| "snap me ..."                                | "snap me tonight", "snap me your id"                                                             | "snap me a photo of the menu", "snap me the menu please"                        | Allowed when it asks for a photo, picture, selfie, menu or view.                                                                                                                   |
+| "personal chat/id"                           | "let's move to personal chat", "what's your personal number"                                     | "This is a personal chat", "Please keep personal chats kind"                    | Refused with possession ("my/your personal ...") or a move ("to/on personal chat"), not as a description.                                                                          |
+| "outside/without the app"                    | "meet outside the app", "continue without rentmate"                                              | "We met outside the app store", "We can continue without the app glitches now"  | Not triggered when the app word is part of another noun (app store, app glitches, app update, app issues).                                                                         |
+
+An in-app mention never excuses other contact details: "direct payment through the app or gpay me" is still
+refused for the payment app, and a phone number is refused wherever it appears.
+
+## Ambiguous messages and trade-offs
+
+Some messages cannot be classified safely from text alone. The chosen policy:
+
+- **Refuse when the only reading that makes sense is off-platform.** "direct booking is better" is refused, though a
+  member may simply mean booking without a long chat. The member is told why and can rephrase ("I'll book through
+  the app"). A wrongly refused message costs a rephrase; a missed contact exchange can expose a member to an
+  unprotected meeting or payment.
+- **Allow when the in-app reading is explicit.** "Is direct payment through the app safe?" is allowed: the in-app
+  context is stated and nothing in the message is a contact detail.
+- **Evasion through vague wording stays possible**, for example "find me where the birds are blue". No text filter can
+  close this without blocking ordinary speech. Reports, blocking and moderator review are the backstop.
+- **The split check only reads the sender's own recent messages in that conversation.** It never reads the other
+  person's messages, stores nothing, and never changes or deletes earlier messages. A split spread over more than 5
+  messages or 15 minutes is not joined, by design, to keep the check bounded.
+- **Historical messages are never re-checked or altered** when the rules change.
+
+## Tests
+
+- 165 shared examples (`CONTACT_EXAMPLES` through `CONTACT_EXAMPLES_V5`) are checked against both the database
+  (`supabase/tests/contact_guard_v4.sql`, generated by `scripts/gen-contact-guard-v4-test.mjs`) and the apps
+  (`apps/web/src/contactGuardV4.test.ts`). They include the review's seven false positives, ordinary in-app
+  conversation, and real attempts with punctuation, obfuscation, shorthand and misspellings.
+- The split check and the "earlier messages unchanged" guarantee: `supabase/tests/contact_guard_v4.sql`.
+- Simultaneous split messages: `scripts/test-db-concurrency.sh`, case 16.

@@ -1,4 +1,4 @@
-// Writes supabase/tests/contact_guard_v4.sql from CONTACT_EXAMPLES..._V4 in apps/web/src/contactGuard.ts, so the
+// Writes supabase/tests/contact_guard_v4.sql from CONTACT_EXAMPLES..._V5 in apps/web/src/contactGuard.ts, so the
 // database and the apps are tested on exactly the same examples.  node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -24,6 +24,7 @@ export function examples() {
     "CONTACT_EXAMPLES_V2",
     "CONTACT_EXAMPLES_V3",
     "CONTACT_EXAMPLES_V4",
+    "CONTACT_EXAMPLES_V5",
   ]) {
     const start = src.indexOf(`export const ${name}:`);
     const block = src.slice(start, src.indexOf("];", start));
