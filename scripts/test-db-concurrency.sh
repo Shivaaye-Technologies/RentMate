@@ -394,6 +394,19 @@ else
   bad "gift retry race: gifts=$gifts before=$before after=$after first=[$ga] second=[$gb] $(tr '\n' ' ' </tmp/race_pay_h.$$)"
 fi
 
-rm -f /tmp/race_pay_[a-h].$$
+# 16. A phone number split across two messages sent at the same moment: the rolling contact check must still see the
+# first half, so exactly one of the two is refused (contact guard v4).
+as_user "$M1" "insert into public.messages (match_id, sender_id, body) values ('$MATCH', '$M1', '98765');" 3 >/tmp/race_pay_i.$$ 2>&1 &
+sleep 1
+as_user "$M1" "insert into public.messages (match_id, sender_id, body) values ('$MATCH', '$M1', '43210');" 0 >/tmp/race_pay_j.$$ 2>&1 || true
+wait
+sent=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.messages where match_id = '$MATCH' and body in ('98765', '43210')")
+if [ "$sent" = "1" ] && grep -qi "phone" /tmp/race_pay_j.$$; then
+  ok "a number split across two simultaneous messages: one is refused, so the halves never both arrive"
+else
+  bad "split-message race: $sent of 2 halves stored; second session said: $(tr '\n' ' ' </tmp/race_pay_j.$$)"
+fi
+
+rm -f /tmp/race_pay_[a-j].$$
 rm -f /tmp/race_[a-x].$$
 exit $fail
