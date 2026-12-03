@@ -3,7 +3,13 @@ import { Redirect, Stack, useRouter, useSegments } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 import { useSession } from "../../src/session";
 import { profileDb } from "../../src/lib/data";
-import { declarationStatus, type DeclarationStatus } from "../../src/lib/shared";
+import { declarationStatus } from "../../src/lib/shared";
+import {
+  declarationCheckKey,
+  gateAfterCheck,
+  gateWhileChecking,
+  type GateState,
+} from "../../src/lib/appGate";
 import { Body, Button, Notice, Screen, Title, usePalette } from "../../src/ui";
 
 export default function AppLayout() {
@@ -12,17 +18,21 @@ export default function AppLayout() {
   const segments = useSegments();
   const router = useRouter();
   const isDeclarationRoute = segments[segments.length - 1] === "declare-age";
-  const [gate, setGate] = useState<DeclarationStatus | "checking">("checking");
+  const [gate, setGate] = useState<GateState>("checking");
+  // Keyed to the user, not the session object: a TOKEN_REFRESHED must never re-run this or unmount the tabs
+  // (see src/lib/appGate.ts for the 2-second tab-switching regression).
+  const checkKey = declarationCheckKey(ready, session);
 
   const checkDeclaration = useCallback(async () => {
-    if (!profileDb || !session) return;
-    setGate("checking");
-    setGate(await declarationStatus(profileDb));
-  }, [session]);
+    if (!profileDb || !checkKey) return;
+    setGate(gateWhileChecking);
+    const result = await declarationStatus(profileDb);
+    setGate((current) => gateAfterCheck(current, result));
+  }, [checkKey]);
 
   useEffect(() => {
-    if (ready && session) void checkDeclaration();
-  }, [checkDeclaration, isDeclarationRoute, ready, session]);
+    if (checkKey) void checkDeclaration();
+  }, [checkDeclaration, checkKey, isDeclarationRoute]);
 
   if (!ready) {
     return (
