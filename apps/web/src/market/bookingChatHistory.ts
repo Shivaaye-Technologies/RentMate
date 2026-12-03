@@ -144,6 +144,8 @@ export function shiftEarlier(ts: string, ms: number): string {
 
 const newest = (rows: readonly ChatMessage[]): ChatMessage | null =>
   rows.reduce<ChatMessage | null>((a, b) => (!a || compareMessages(b, a) > 0 ? b : a), null);
+const oldest = (rows: readonly ChatMessage[]): ChatMessage | null =>
+  rows.reduce<ChatMessage | null>((a, b) => (!a || compareMessages(b, a) < 0 ? b : a), null);
 
 const isMissingFunction = (e: unknown) => {
   const x = e as { code?: string; message?: string } | null;
@@ -190,8 +192,13 @@ export type ChatSync = {
  *   gap cannot hide the messages missed before it.
  * - Runs are serialised; requests that arrive during a run are coalesced into one more run.
  * - Too far behind (more than CATCH_UP_MAX_PAGES pages), or a server without booking_messages_after: the newest page is
- *   reloaded instead, and older history is paged in again on demand, so the list never has a hole. Older pages that
- *   were loading when that happened are discarded for the same reason.
+ *   reloaded instead, and older history is paged in again on demand. Older pages that were loading when that happened
+ *   are discarded.
+ * - CONTIGUITY: the list is always one gap-free run of the conversation. The FLOOR is the oldest message of the run
+ *   obtained from server reads. The first load and every reload keep only messages at or after the page's oldest
+ *   message (sends and live messages received earlier that are older are dropped and paged in again later); a send or
+ *   live message older than the floor is not shown until its page is loaded; older pages are read from the floor,
+ *   never from an arbitrary held message.
  */
 export function createChatSync(opts: {
   client: ChatRpcClient;
@@ -214,6 +221,8 @@ export function createChatSync(opts: {
     error: null,
   };
   let watermark: ChatMessage | null = null;
+  /** Oldest message of the contiguous run read from the server; older pages start here. */
+  let floor: ChatMessage | null = null;
   let epoch = 0;
   let running: Promise<void> | null = null;
   let again = false;
@@ -224,34 +233,40 @@ export function createChatSync(opts: {
     state = { ...state, ...patch };
     onState(state);
   };
-  const absorb = (rows: readonly ChatMessage[], fromServerRead: boolean) => {
+  /** Rows from a server read that continues the current run (catch-up or an older page). */
+  const absorbServer = (rows: readonly ChatMessage[]) => {
     if (disposed || !rows.length) return;
     emit({ messages: mergeMessages(state.messages, rows) });
-    if (fromServerRead) {
-      const n = newest(rows);
-      if (n && (!watermark || compareMessages(n, watermark) > 0)) watermark = n;
-    }
+    const n = newest(rows);
+    if (n && (!watermark || compareMessages(n, watermark) > 0)) watermark = n;
+    const o = oldest(rows);
+    if (o && (!floor || compareMessages(o, floor) < 0)) floor = o;
+  };
+  /** A send result or live message: shown only if it is not older than the run (else it is paged in later). */
+  const absorbOther = (row: ChatMessage) => {
+    if (disposed || !row) return;
+    if (floor && compareMessages(row, floor) < 0) return;
+    emit({ messages: mergeMessages(state.messages, [row]) });
   };
 
-  async function reloadNewest() {
+  /**
+   * The newest page becomes the run: messages already held that are older than its oldest message are dropped (they
+   * cannot be shown to join it), and those at or after it are kept (sent or delivered after the page was read).
+   */
+  async function loadNewestAsRun() {
     const page = await loadChatPage(client, bookingId, null, size);
     if (disposed) return;
     epoch += 1;
-    const top = newest(page.messages);
-    // Keep live messages that arrived after this page was read; drop everything older (it is paged in again).
-    const later = top ? state.messages.filter((m) => compareMessages(m, top) > 0) : state.messages;
-    emit({ messages: mergeMessages(page.messages, later), hasMore: page.hasMore, ready: true });
-    watermark = top ?? watermark;
+    const bottom = oldest(page.messages);
+    const kept = bottom ? state.messages.filter((m) => compareMessages(m, bottom) >= 0) : state.messages;
+    floor = bottom;
+    watermark = newest(page.messages) ?? watermark;
+    emit({ messages: mergeMessages(page.messages, kept), hasMore: page.hasMore, ready: true });
   }
+  const reloadNewest = loadNewestAsRun;
 
   async function syncOnce() {
-    if (!state.ready || !watermark) {
-      const page = await loadChatPage(client, bookingId, null, size);
-      if (disposed) return;
-      absorb(page.messages, true);
-      emit({ ready: true, hasMore: state.ready ? state.hasMore || page.hasMore : page.hasMore });
-      return;
-    }
+    if (!state.ready || !watermark) return loadNewestAsRun();
     let cursor: ChatAfterCursor = { created_at: shiftEarlier(watermark.created_at, overlap), id: MIN_UUID };
     for (let i = 0; ; i += 1) {
       let page: ChatPage;
@@ -262,7 +277,7 @@ export function createChatSync(opts: {
         throw e;
       }
       if (disposed) return;
-      absorb(page.messages, true);
+      absorbServer(page.messages);
       if (!page.hasMore) return;
       if (i + 1 >= maxPages) return reloadNewest();
       const last = page.messages[page.messages.length - 1];
@@ -301,18 +316,26 @@ export function createChatSync(opts: {
         emit({ live: false });
       }
     },
-    insert: (row) => absorb([row], false),
-    sent: (row) => absorb([row], false),
+    insert: (row) => absorbOther(row),
+    sent: (row) => absorbOther(row),
     resume: () => sync(),
     async loadOlder() {
       if (!state.ready || !state.hasMore || state.loadingOlder || disposed) return;
+      if (!floor) return emit({ hasMore: false });
       const startedIn = epoch;
+      const from = floor;
       emit({ loadingOlder: true });
       try {
-        const page = await loadChatPage(client, bookingId, olderCursor(state.messages), size);
+        // Older history continues from the run's oldest server-read message, never from a stray held message.
+        const page = await loadChatPage(
+          client,
+          bookingId,
+          { p_before_created_at: from.created_at, p_before_id: from.id },
+          size,
+        );
         // A reload happened meanwhile: this page may not join the new list, so it is dropped.
         if (disposed || startedIn !== epoch) return;
-        absorb(page.messages, true);
+        absorbServer(page.messages);
         emit({ hasMore: page.hasMore });
       } catch {
         emit({ error: "Couldn't load older messages. Try again." });
