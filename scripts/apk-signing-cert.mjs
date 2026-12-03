@@ -7,6 +7,10 @@
 // an APK as an update only if its signer certificate matches the installed app's; compare the SHA-256 lines.
 // With --expect, exits 1 unless one of the APK's signer certificates has that SHA-256 (colons and case ignored).
 // Runs on Node 18+ with no dependencies (works in Termux).
+//
+// NOT a release check: this only READS the certificate. It does not verify the signature or the content digests, so a
+// tampered APK that still carries the original certificate would print MATCH. Before publishing an APK anywhere, use
+// scripts/android-release/verify.mjs (full verification; see docs/ANDROID_RELEASE_VERIFICATION.md).
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
