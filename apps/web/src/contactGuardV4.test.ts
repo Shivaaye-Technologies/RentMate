@@ -8,6 +8,7 @@ import {
   CONTACT_EXAMPLES_V3,
   CONTACT_EXAMPLES_V4,
   CONTACT_EXAMPLES_V5,
+  CONTACT_EXAMPLES_V6,
   CONTACT_MESSAGES,
   SPLIT_WINDOW,
   chatSendErrorMessage,
@@ -22,6 +23,7 @@ const ALL = [
   ...CONTACT_EXAMPLES_V3,
   ...CONTACT_EXAMPLES_V4,
   ...CONTACT_EXAMPLES_V5,
+  ...CONTACT_EXAMPLES_V6,
 ];
 
 describe("contact guard version 4", () => {
@@ -30,12 +32,15 @@ describe("contact guard version 4", () => {
   });
 
   it("the database suites are generated from exactly these examples", () => {
-    const v4 = ALL.length - CONTACT_EXAMPLES_V5.length;
-    const sql4 = readFileSync(join(root, "supabase", "tests", "contact_guard_v4.sql"), "utf8");
-    expect(sql4).toContain(`all ${v4} shared examples`);
-    const sql5 = readFileSync(join(root, "supabase", "tests", "contact_guard_v5.sql"), "utf8");
-    expect(sql5).toContain(`all ${ALL.length} shared examples`);
-    for (const [text] of CONTACT_EXAMPLES_V5) expect(sql5).toContain(text.replace(/'/g, "''"));
+    const v6 = ALL.length;
+    const v5 = v6 - CONTACT_EXAMPLES_V6.length;
+    const v4 = v5 - CONTACT_EXAMPLES_V5.length;
+    const sql = (f: string) => readFileSync(join(root, "supabase", "tests", f), "utf8");
+    expect(sql("contact_guard_v4.sql")).toContain(`all ${v4} shared examples`);
+    expect(sql("contact_guard_v5.sql")).toContain(`all ${v5} shared examples`);
+    expect(sql("contact_guard_v6.sql")).toContain(`all ${v6} shared examples`);
+    for (const [text] of CONTACT_EXAMPLES_V6)
+      expect(sql("contact_guard_v6.sql")).toContain(text.replace(/'/g, "''"));
   });
 
   it("catches spacing, punctuation and look-alike tricks", () => {
@@ -216,5 +221,81 @@ describe("contact guard version 5: context, not keywords", () => {
   it("documents the policy for ambiguous messages", () => {
     const doc = readFileSync(join(root, "docs", "CONTACT_FILTER_POLICY.md"), "utf8").toLowerCase();
     for (const word of ["direct", "tele", "snap me", "personal", "trade-off"]) expect(doc).toContain(word);
+  });
+});
+
+describe("contact guard version 6: the in-app exemption must be attached (second review, finding 2)", () => {
+  const BYPASSES = [
+    "pay me directly lol, through the app is a scam",
+    "Direct payment is better, through the app is expensive",
+    "I'll pay you outside, in the app fees are high",
+    "direct deal, in app costs extra",
+  ];
+
+  it("refuses the four payment bypasses and the handle after a comma", () => {
+    for (const t of BYPASSES) expect(findContactInfo(t), t).toBe("phrase");
+    expect(findContactInfo("I'm on tele, asha_r")).toBe("app");
+    expect(findContactInfo("wa pe aao")).toBe("app");
+  });
+
+  it("keeps the exemption only for in-app wording in the same clause, close to the phrase", () => {
+    for (const t of [
+      "Is direct payment through the app safe?",
+      "Can I do a direct booking through the app?",
+      "Will you accept direct payment of the tip in the app?", // three words between
+      "Direct payment in-app works for me",
+      "Can you pay me directly in the app or should I request it?",
+    ])
+      expect(findContactInfo(t), t).toBeNull();
+    // Four ordinary words between is too far; a clause break or conjunction breaks the link.
+    expect(findContactInfo("Will you accept direct payment of the small tip in the app?")).toBe("phrase");
+    expect(findContactInfo("direct payment, through the app")).toBe("phrase");
+    expect(findContactInfo("direct payment but through the app")).toBe("phrase");
+    expect(findContactInfo("direct payment lol through the app")).toBe("phrase");
+  });
+
+  it("negative remarks about the app never create an exemption", () => {
+    for (const t of [
+      "pay me directly through the app is expensive",
+      "direct payment in app costs extra",
+      "direct booking through the app takes a cut",
+      "direct deal in the app lol",
+      "pay me directly through the app jk",
+      "direct payment through the app, it's a scam",
+    ])
+      expect(findContactInfo(t), t).toBe("phrase");
+  });
+
+  it("every direct phrase must be exempt on its own", () => {
+    expect(findContactInfo("direct payment through the app? no, pay me directly")).toBe("phrase");
+    expect(findContactInfo("Direct booking via the app costs more, pay me direct")).toBe("phrase");
+  });
+
+  it("keeps the split-message check: halves that pass alone are refused together", () => {
+    const now = Date.parse("2026-12-03T12:00:00Z");
+    const at = (m: number) => new Date(now - m * 60_000).toISOString();
+    for (const [first, second] of [
+      ["pay me", "directly lol, through the app is a scam"],
+      ["I'm on", "tele, asha_r"],
+    ] as const) {
+      expect(findContactInfo(first), first).toBeNull();
+      expect(
+        findSplitContactInfo([{ body: first, created_at: at(1) }], second, now),
+        `${first} | ${second}`,
+      ).not.toBeNull();
+    }
+  });
+
+  it("the review's probe corpus: no known bypass, and no false refusal except the two documented ones", () => {
+    const corpus = JSON.parse(
+      readFileSync(join(root, "docs", "reviews", "evidence", "second-review-contact-corpus.json"), "utf8"),
+    ) as { ordinary: string[]; attacks: string[] };
+    const allowed = corpus.attacks.filter((t) => findContactInfo(t) === null);
+    expect(allowed).toEqual([]);
+    const refused = corpus.ordinary.filter((t) => findContactInfo(t) !== null);
+    expect(refused).toEqual([
+      "Is direct booking available for Sunday?",
+      "75,000 or 90,000 for the full day?",
+    ]);
   });
 });

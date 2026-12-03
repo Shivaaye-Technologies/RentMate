@@ -2,6 +2,7 @@
 // and the apps are tested on exactly the same examples:
 //   supabase/tests/contact_guard_v4.sql  <- CONTACT_EXAMPLES .. _V4 (still true under v5; rehearsed with v4 alone)
 //   supabase/tests/contact_guard_v5.sql  <- CONTACT_EXAMPLES .. _V5
+//   supabase/tests/contact_guard_v6.sql  <- CONTACT_EXAMPLES .. _V6 (includes the second review's probe corpus)
 // node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -21,8 +22,9 @@ export function sqlLiteral(s) {
 
 const V4 = ["CONTACT_EXAMPLES", "CONTACT_EXAMPLES_V2", "CONTACT_EXAMPLES_V3", "CONTACT_EXAMPLES_V4"];
 const V5 = [...V4, "CONTACT_EXAMPLES_V5"];
+const V6 = [...V5, "CONTACT_EXAMPLES_V6"];
 
-export function examples(names = V5) {
+export function examples(names = V6) {
   const src = readFileSync("apps/web/src/contactGuard.ts", "utf8");
   const rows = [];
   for (const name of names) {
@@ -47,4 +49,5 @@ function write(names, template, out) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   write(V4, "supabase/tests/contact_guard_v4.template.sql", "supabase/tests/contact_guard_v4.sql");
   write(V5, "supabase/tests/contact_guard_v5.template.sql", "supabase/tests/contact_guard_v5.sql");
+  write(V6, "supabase/tests/contact_guard_v6.template.sql", "supabase/tests/contact_guard_v6.sql");
 }

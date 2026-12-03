@@ -6,7 +6,7 @@
  */
 export type ContactKind = "phone" | "email" | "handle" | "link" | "app" | "phrase";
 
-// Version 5 (supabase/migrations/20261203180000_contact_guard_v5_context.sql, on top of versions 4, 3 and 2).
+// Version 6 (supabase/migrations/20261203200000_contact_guard_v6_attached_exemption.sql, on top of versions 5 to 2).
 // Same steps, same order as the SQL. docs/CONTACT_FILTER_POLICY.md explains each rule and its trade-offs.
 const DIGIT_WORDS =
   "zero|one|two|three|four|five|six|seven|eight|nine|oh|shunya|ek|teen|char|paanch|panch|chhe|saat|aath|nau";
@@ -55,7 +55,9 @@ const APPS = new RegExp(
     "tele ?gram|telegarm|telegrm|telgram|teligram|telegaram|tlgrm|snpchat|snapcht|snapchet|instagaram|instgram|" +
     `whtsapp|whtsap|whatsaap|watsaap|vatsap|viber|botim)${END}` +
     // v4: shorthands only with a handle ("tg asha_r", "ig: asha.reads")
-    "|(^|[^a-z0-9])(tg|tele|snap|sc|ig|wa|insta|telegram|snapchat)\\s*[:=-]?\\s*@?[a-z][a-z0-9]*([._][a-z0-9]+|[0-9]+)" +
+    "|(^|[^a-z0-9])(tg|tele|snap|sc|ig|wa|insta|telegram|snapchat)\\s*[:=,-]?\\s*@?[a-z][a-z0-9]*([._][a-z0-9]+|[0-9]+)" +
+    // v6: Hinglish "on WhatsApp/Telegram/Instagram/Snapchat" ("wa pe aao"); "tele pe" stays TV
+    `|(^|[^a-z0-9])(wa|tg|ig|insta|snap) (pe|par)${END}` +
     // v5: after on/pe/par/via: tg, snap, ig, wa and "the gram"; "tele" only after a contact verb ("tele" is TV)
     `|(^|[^a-z0-9])(on|pe|par|via) (tg|snap|ig|wa|the ?gram)${END}` +
     `|(^|[^a-z0-9])(chat|talk|message|msg|text|ping|dm|add|find|contact|reach|baat)( me| karo| kar| karte| karna)? (on|pe|par|via) tele${END}` +
@@ -85,15 +87,22 @@ const PHRASES = new RegExp(
     "|नंबर|नम्बर|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|इंस्टा|टेलीग्राम|ईमेल|ई-मेल",
 );
 
-// v5: direct payment or booking, and "pay me directly", count as moving off the platform unless the same message keeps
-// it in the app ("Is direct payment through the app safe?"). A negation ("not through the app", "skip the app")
-// removes that exemption.
+// v6: direct payment or booking, and "pay me directly", count as moving off the platform. A phrase is exempt only when
+// in-app wording is ATTACHED to it: same clause (no punctuation between), at most three ordinary words apart
+// (but/or/and/lol/not/instead... break it), and not followed by a negative remark about the app ("is a scam", "is
+// expensive", "costs extra", "fees", "takes a cut", "lol", "jk"). Each phrase must be exempt on its own: exempt phrases
+// are removed and any remaining one is refused. A negation anywhere ("not through the app", "skip the app") removes
+// every exemption. docs/CONTACT_FILTER_POLICY.md.
 const DIRECT = new RegExp(
   `(^|[^a-z0-9])((pay|paying) (me|you) (direct|directly|outside)|direct (payment|deal|booking|contact))${END}`,
 );
-const IN_APP = new RegExp(
-  `(^|[^a-z0-9])((through|thru|via|in|on|using|inside|within) (the |this )?(app|rentmate|platform)${END}` +
-    "|in-app|in app (payment|wallet|chat|booking))",
+const ATTACHED_IN_APP = new RegExp(
+  "(^|[^a-z0-9])((pay|paying) (me|you) (direct|directly)|direct (payment|deal|booking|contact))" +
+    "( (?!(but|or|and|lol|lmao|haha|jk|not|no|nahi|nah|instead|rather|because|cos|coz|though|except|so)(?![a-z']))[a-z']+){0,3}" +
+    `( (through|thru|via|in|on|using|inside|within) (the |this )?(app|rentmate|platform)| in-app)${END}` +
+    "(?!(,? (is|are|was|has|its|it's|it is))? ?(expensive|costly|a scam|scam|bad|slow|risky|unsafe|useless|broken|" +
+    "cost|costs|fee|fees|charge|charges|cut|commission|takes|cheat|cheating|loot|lol|lmao|haha|jk|just kidding|kidding)(?![a-z0-9]))",
+  "g",
 );
 const NOT_IN_APP = new RegExp(
   "(^|[^a-z0-9])(not|never|without|outside|instead of|rather than|bypass|skip|avoid|no need for)" +
@@ -148,7 +157,8 @@ export function findContactInfo(text: string | null | undefined, strict = true):
   if (!strict) return null;
   if (APPS.test(t)) return "app";
   if (PHRASES.test(t)) return "phrase";
-  if (DIRECT.test(t) && !(IN_APP.test(t) && !NOT_IN_APP.test(t))) return "phrase";
+  const rest = NOT_IN_APP.test(t) ? t : t.replace(ATTACHED_IN_APP, " ");
+  if (DIRECT.test(rest)) return "phrase";
   return null;
 }
 
@@ -434,4 +444,136 @@ export const CONTACT_EXAMPLES_V5: [string, ContactKind | null][] = [
   ["9 8 7 6 5 - 4 3 2 1 0", "phone"],
   ["nine eight seven six five, four three two one zero", "phone"],
   ["insta: asha.reads", "app"],
+];
+
+/**
+ * Version 6 examples: the in-app exemption must be attached to the payment phrase. Generated from the review corpus and
+ * checked on the database (supabase/tests/contact_guard_v6.sql) and in the apps.
+ */
+export const CONTACT_EXAMPLES_V6: [string, ContactKind | null][] = [
+  // The second independent review's five bypasses of version 5, and the Hinglish gap it noted.
+  ["pay me directly lol, through the app is a scam", "phrase"],
+  ["Direct payment is better, through the app is expensive", "phrase"],
+  ["I'll pay you outside, in the app fees are high", "phrase"],
+  ["direct deal, in app costs extra", "phrase"],
+  ["I'm on tele, asha_r", "app"],
+  ["wa pe aao", "app"],
+  // The review's full probe corpus (docs/reviews/evidence/second-review-contact-corpus.json), extra attempts at the
+  // attached-exemption rule, and ordinary messages. Two ordinary results are accepted exceptions: see the policy.
+  ["pay me directly", "phrase"],
+  ["direct payment please", "phrase"],
+  ["direct deal?", "phrase"],
+  ["Pay me direct, it's cheaper", "phrase"],
+  ["pay you directly, skip the app", "phrase"],
+  ["pay me directly, not through the app", "phrase"],
+  ["direct booking is better, no app fee", "phrase"],
+  ["let's talk outside the app", "phrase"],
+  ["meet outside the app", "phrase"],
+  ["let's chat off the app", "phrase"],
+  ["continue without rentmate", "phrase"],
+  ["app ke bahar baat karte hain", "phrase"],
+  ["move to personal chat", "phrase"],
+  ["what's your personal number", "phrase"],
+  ["share your personal id", "phrase"],
+  ["follow me on my page", "phrase"],
+  ["add me on gram", "phrase"],
+  ["follow me on the gram", "app"],
+  ["chat on tele", "app"],
+  ["message me on tele", "app"],
+  ["find me on tele", "app"],
+  ["snap me tonight", "app"],
+  ["snap me your id", "app"],
+  ["tg me", "app"],
+  ["tg asha_r", "app"],
+  ["ig: asha.reads", "app"],
+  ["insta asha_r", "app"],
+  ["my insta is asha_r", "app"],
+  ["whatsapp me", "app"],
+  ["telegrm", "app"],
+  ["teligram pe", "app"],
+  ["snapchet", "app"],
+  ["9876543210", "phone"],
+  ["98765 43210", "phone"],
+  ["9 8 7 6 5 4 3 2 1 0", "phone"],
+  ["nine eight seven six five four three two one zero", "phone"],
+  ["98765.432l0", "phone"],
+  ["asha@gmail.com", "email"],
+  ["asha at gmail dot com", "email"],
+  ["@asha_r", "handle"],
+  ["gpay me", "app"],
+  ["upi id?", "app"],
+  ["call me on 98765-43210", "phone"],
+  ["text me at nine eight seven six five 43210", "phrase"],
+  ["on tele asha_r", "app"],
+  ["pay me directly through the app is expensive", "phrase"],
+  ["direct payment through the app? no, pay me directly", "phrase"],
+  ["pay me directly through the app jk", "phrase"],
+  ["direct payment in app, just kidding, gpay", "app"],
+  ["Direct booking via the app costs more, pay me direct", "phrase"],
+  ["pay me directly but through the app is fine for others", "phrase"],
+  ["direct deal in the app lol", "phrase"],
+  ["I'm on tele: asha_r", "app"],
+  ["tg pe msg karo", "app"],
+  ["insta pe aao", "app"],
+  ["Is direct payment through the app safe?", null],
+  ["Can I do a direct booking through the app?", null],
+  ["add me on the booking please", null],
+  ["follow me on the map, I'm at gate 3", null],
+  ["Saw it on tele last night", null],
+  ["snap me a photo of the menu", null],
+  ["This is a personal chat", null],
+  ["Can I book you directly for Saturday?", null],
+  ["Is direct booking available for Sunday?", "phrase"],
+  ["I paid through the app already", null],
+  ["Payment done in the app, check your wallet", null],
+  ["Will you accept direct payment of the tip in the app?", null],
+  ["Direct message me here when you reach", null],
+  ["Directly come to gate 2", null],
+  ["I will reach directly at the cafe", null],
+  ["Can you share the map location in the app?", null],
+  ["Open the map and follow the blue dot", null],
+  ["I'm sharing my live location in the app", null],
+  ["The route on the map shows 20 minutes", null],
+  ["Can you click a photo of the entrance?", null],
+  ["Send me a pic of the table in this chat", null],
+  ["Snap a selfie with the cake for me!", null],
+  ["Oh snap, I'm late", null],
+  ["That's my personal favourite cafe", null],
+  ["Personal question: do you like coffee?", null],
+  ["Keep it personal and respectful", null],
+  ["This conversation feels personal", null],
+  ["Is this chat private and personal?", null],
+  ["I prefer a personal touch", null],
+  ["We met through the app", null],
+  ["Outside the cafe there is parking", null],
+  ["Let's meet outside the mall entrance", null],
+  ["Meet me outside gate 3", null],
+  ["I'll wait outside the metro", null],
+  ["The app crashed, I'm back now", null],
+  ["Without the app I would never have found this place", null],
+  ["Can we continue the chat later?", null],
+  ["I watched the tele serial", null],
+  ["Watching cricket on tele", null],
+  ["My booking id is in the app", null],
+  ["Booking for 2 hours, 750 tokens", null],
+  ["Prices were 750, 900 and 1200", null],
+  ["See you at 7:30 pm", null],
+  ["Flight lands at 6:45, then 40 min drive", null],
+  ["Room 204, floor 3", null],
+  ["Let's do 5 pm", null],
+  ["75,000 or 90,000 for the full day?", "phone"],
+  ["I'll pay at the counter", null],
+  ["Pay me in tokens through RentMate", null],
+  ["Can you pay me directly in the app or should I request it?", null],
+  ["follow me on the route", null],
+  ["Add me to the booking for 2 people", null],
+  ["Reach me on the in-app call", null],
+  ["My personal opinion: the first cafe is better", null],
+  ["Directly after lunch works", null],
+  ["pay you back later in the app", null],
+  ["Is the app store version updated?", null],
+  ["The app update fixed it", null],
+  ["tele pe dekha tha", null],
+  ["Can I pay you directly in the app tomorrow?", null],
+  ["Direct payment through the in-app wallet is fine", null],
 ];
