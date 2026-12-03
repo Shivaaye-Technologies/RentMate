@@ -73,6 +73,7 @@ for (const test of [
   "contact_guard_v4.sql",
   "contact_guard_v5.sql",
   "contact_guard_v6.sql",
+  "contact_guard_v7.sql",
   "booking_chat_history.sql",
   "booking_chat_catchup.sql",
 ]) {

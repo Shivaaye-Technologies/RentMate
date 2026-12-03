@@ -49,15 +49,16 @@ newest page instead of catching up after a gap.
 
 ## Migrations from this branch (after the prerequisites)
 
-| #   | Migration                                            | Depends on                                                                                                  | Needed by                                                       | If missing                                                                             |
-| --- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 15  | `20261203140000_my_verification_progress`            | 9                                                                                                           | Verification screens on both apps                               | The apps fall back to the older yes/no status.                                         |
-| 16  | `20261203150000_contact_guard_v4_conversation`       | Contact guard v2 (`private.contact_message`, alias on staging) and 8 (replaces v3's `private.contact_info`) | Server-side split-message protection                            | Only the weaker v3 rules apply on the server. The apps' own checks are not protection. |
-| 17  | `20261203160000_booking_messages_page`               | The booking chat table (already on staging)                                                                 | **Both apps' booking chat**                                     | **Booking chat does not load. Apply before deploying either app.**                     |
-| 18  | `20261203170000_contact_guard_v4_serialize`          | 16                                                                                                          | Closes the simultaneous split-message race                      | Two halves sent at the same moment can both pass.                                      |
-| 19  | `20261203180000_contact_guard_v5_context`            | 16 (replaces v4's `private.contact_info`); keep after 18                                                    | Fewer false refusals                                            | v4 refuses ordinary messages (independent review M3).                                  |
-| 20  | `20261203190000_booking_messages_after`              | 17 (shares its order and index)                                                                             | Chat catch-up on both apps                                      | The apps reload the newest page after a gap instead of catching up.                    |
-| 21  | `20261203200000_contact_guard_v6_attached_exemption` | 19 (replaces v5's `private.contact_info`)                                                                   | Closes the in-app exemption bypasses (second review, finding 2) | v5's exemption can be gamed by mentioning the app anywhere.                            |
+| #   | Migration                                            | Depends on                                                                                                   | Needed by                                                       | If missing                                                                                   |
+| --- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 15  | `20261203140000_my_verification_progress`            | 9                                                                                                            | Verification screens on both apps                               | The apps fall back to the older yes/no status.                                               |
+| 16  | `20261203150000_contact_guard_v4_conversation`       | Contact guard v2 (`private.contact_message`, alias on staging) and 8 (replaces v3's `private.contact_info`)  | Server-side split-message protection                            | Only the weaker v3 rules apply on the server. The apps' own checks are not protection.       |
+| 17  | `20261203160000_booking_messages_page`               | The booking chat table (already on staging)                                                                  | **Both apps' booking chat**                                     | **Booking chat does not load. Apply before deploying either app.**                           |
+| 18  | `20261203170000_contact_guard_v4_serialize`          | 16                                                                                                           | Closes the simultaneous split-message race                      | Two halves sent at the same moment can both pass.                                            |
+| 19  | `20261203180000_contact_guard_v5_context`            | 16 (replaces v4's `private.contact_info`); keep after 18                                                     | Fewer false refusals                                            | v4 refuses ordinary messages (independent review M3).                                        |
+| 20  | `20261203190000_booking_messages_after`              | 17 (shares its order and index)                                                                              | Chat catch-up on both apps                                      | The apps reload the newest page after a gap instead of catching up.                          |
+| 21  | `20261203200000_contact_guard_v6_attached_exemption` | 19 (replaces v5's `private.contact_info`)                                                                    | Closes the in-app exemption bypasses (second review, finding 2) | v5's exemption can be gamed by mentioning the app anywhere.                                  |
+| 22  | `20261204090000_contact_guard_v7_anchored_exemption` | 21 (replaces v6's `private.contact_info`) and 18 (replaces `private.reject_split_contact`, keeping its lock) | Closes the negative-remark bypasses (third review, finding M1)  | v6 allows 20 known rewordings such as "direct payment through the app is way too expensive". |
 
 After each migration:
 
@@ -112,6 +113,8 @@ Roll back **the apps first, then the database**, and the database **newest migra
    before the migration.
 2. **Migrations, newest first**, each with its script in `docs/rollback/`, then the suites `scripts/test-rollback.mjs`
    names for that step:
+   - `20261204090000_contact_guard_v7_anchored_exemption` (`20261204_contact_guard_v7.rollback.sql`, restores v6 and the
+     20261203170000 split check)
    - `20261203200000_contact_guard_v6_attached_exemption` (`20261203_contact_guard_v6.rollback.sql`, restores v5)
    - `20261203190000_booking_messages_after`
    - `20261203180000_contact_guard_v5_context` (restores v4)
@@ -132,7 +135,7 @@ Roll back **the apps first, then the database**, and the database **newest migra
 ## Deployment order
 
 1. Prerequisites 1–3 above.
-2. Migrations 15–21, in order.
+2. Migrations 15–22, in order.
 3. **The API**, from this branch. The staging API's Supabase settings must point at `wgoscvlghavqepaojeao` first (an
    owner change on Render, not made here).
 4. **The website**. Its build re-verifies the Android release manifest: with no approved release it keeps

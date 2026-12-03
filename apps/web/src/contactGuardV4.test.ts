@@ -9,7 +9,10 @@ import {
   CONTACT_EXAMPLES_V4,
   CONTACT_EXAMPLES_V5,
   CONTACT_EXAMPLES_V6,
+  CONTACT_EXAMPLES_V7,
   CONTACT_MESSAGES,
+  MESSAGE_BOUNDARY,
+  contactInfoJoined,
   SPLIT_WINDOW,
   chatSendErrorMessage,
   findContactInfo,
@@ -24,6 +27,7 @@ const ALL = [
   ...CONTACT_EXAMPLES_V4,
   ...CONTACT_EXAMPLES_V5,
   ...CONTACT_EXAMPLES_V6,
+  ...CONTACT_EXAMPLES_V7,
 ];
 
 describe("contact guard version 4", () => {
@@ -32,15 +36,19 @@ describe("contact guard version 4", () => {
   });
 
   it("the database suites are generated from exactly these examples", () => {
-    const v6 = ALL.length;
+    const v7 = ALL.length;
+    const v6 = v7 - CONTACT_EXAMPLES_V7.length;
     const v5 = v6 - CONTACT_EXAMPLES_V6.length;
     const v4 = v5 - CONTACT_EXAMPLES_V5.length;
     const sql = (f: string) => readFileSync(join(root, "supabase", "tests", f), "utf8");
     expect(sql("contact_guard_v4.sql")).toContain(`all ${v4} shared examples`);
     expect(sql("contact_guard_v5.sql")).toContain(`all ${v5} shared examples`);
     expect(sql("contact_guard_v6.sql")).toContain(`all ${v6} shared examples`);
+    expect(sql("contact_guard_v7.sql")).toContain(`all ${v7} shared examples`);
     for (const [text] of CONTACT_EXAMPLES_V6)
       expect(sql("contact_guard_v6.sql")).toContain(text.replace(/'/g, "''"));
+    for (const [text] of CONTACT_EXAMPLES_V7.filter(([t]) => /^[\x20-\x7e]*$/.test(t)))
+      expect(sql("contact_guard_v7.sql")).toContain(text.replace(/'/g, "''"));
   });
 
   it("catches spacing, punctuation and look-alike tricks", () => {
@@ -244,7 +252,6 @@ describe("contact guard version 6: the in-app exemption must be attached (second
       "Can I do a direct booking through the app?",
       "Will you accept direct payment of the tip in the app?", // three words between
       "Direct payment in-app works for me",
-      "Can you pay me directly in the app or should I request it?",
     ])
       expect(findContactInfo(t), t).toBeNull();
     // Four ordinary words between is too far; a clause break or conjunction breaks the link.
@@ -286,7 +293,7 @@ describe("contact guard version 6: the in-app exemption must be attached (second
     }
   });
 
-  it("the review's probe corpus: no known bypass, and no false refusal except the two documented ones", () => {
+  it("the review's probe corpus: no known bypass, and no false refusal except the three documented ones", () => {
     const corpus = JSON.parse(
       readFileSync(join(root, "docs", "reviews", "evidence", "second-review-contact-corpus.json"), "utf8"),
     ) as { ordinary: string[]; attacks: string[] };
@@ -296,6 +303,165 @@ describe("contact guard version 6: the in-app exemption must be attached (second
     expect(refused).toEqual([
       "Is direct booking available for Sunday?",
       "75,000 or 90,000 for the full day?",
+      // Version 7: an alternative question after the in-app wording is refused (docs/CONTACT_FILTER_POLICY.md).
+      "Can you pay me directly in the app or should I request it?",
     ]);
+  });
+});
+
+describe("contact guard version 7: the in-app exemption must end the sentence (third review)", () => {
+  const REVIEW_20 = [
+    "pay me directly through the app is not happening",
+    "pay me directly through the app is overrated",
+    "direct payment through the app sucks",
+    "direct deal in the app is a ripoff",
+    "pay you directly in the app is a waste of money",
+    "direct payment via the app is pointless",
+    "direct payment through the app? nope",
+    "direct deal on the app?? haha no",
+    "pay me directly on the app, never",
+    "pay you direct on the platform? nah",
+    "direct booking through the app is overpriced",
+    "direct payment in the app... jk",
+    "pay me directly through the app 🙄",
+    "direct payment through the app is too costly",
+    "direct payment through the app is way too expensive",
+    "direct payment through the app is super expensive",
+    "direct payment through the app is very bad",
+    "direct payment through the app is not safe",
+    "pay me directly inside the app? lmao",
+    "direct contact through the app is boring",
+  ];
+  const VARIATIONS = [
+    "direct payment through the app is not secure",
+    "direct payment through the app isn't safe",
+    "direct payment through the app is never safe",
+    "direct payment through the app is safe, sure",
+    "direct payment through the app is safe... not",
+    "direct payment through the app is totally safe 🙄",
+    "Is direct payment through the app not safe?",
+    "Is direct payment through the app safe? lol",
+    "Is direct payment through the app safe? no, pay me directly",
+    "don't do direct payment through the app",
+    "dont do direct payment in the app",
+    "never do direct payment through the app",
+    "no direct booking through the app",
+    "yeah right, direct payment through the app",
+    "as if, direct payment through the app",
+    "lol direct payment through the app",
+    "direct payment through the app 😂",
+    "direct payment through the app, said no one ever",
+    "direct payment through the app? hard pass",
+    "direct payment through the app. cash is better",
+    "direct payment through the app! upi is better",
+    "direct payment through the app; pay me later",
+    "direct payment through the app - forget it",
+    "direct payment through the app (not really)",
+    "direct payment through the app\nreally? no",
+    "pay me directly through the app store",
+    "pay me directly through the gpay app",
+    "pay me directly through another app",
+    "pay me directly in my app",
+    "pay me directly on the platform next door",
+    "pay me directly through the app called paytm",
+    "pay me directly through the application",
+    "direct payment through rentmate's rival",
+    "direct payment through the app of your choice",
+    "direct payment through the app and then outside",
+    "direct deal through the app but cash on meeting",
+    "direct payment through the app is expensive so cash",
+    "pay me directly via the app wallet? no, cash",
+    "direct payment through the app tomorrow? nah",
+    "pay me directly through the app is fine for others but not us",
+  ];
+  const LEGIT = [
+    "Is direct payment through the app safe?",
+    "Can I do a direct booking through the app?",
+    "Will you accept direct payment of the tip in the app?",
+    "Direct booking through RentMate is easy",
+    "Direct payment in-app works for me",
+    "Can I pay you directly in the app tomorrow?",
+    "Direct payment through the in-app wallet is fine",
+    "pay me directly through the app please",
+    "pay me directly through the app",
+    "I'll take direct payment through the app only",
+    "Is direct booking via the app possible?",
+    "direct payment through the app is safe.",
+    "Direct booking in the app, thanks!",
+    "Can I make a direct booking on RentMate?",
+    "pay you directly in-app",
+    "Is direct payment inside the app allowed?",
+    "I paid through the app already",
+    "Payment done in the app, check your wallet",
+    "Direct message me here when you reach",
+  ];
+
+  it("refuses all 20 negative remarks from the review", () => {
+    expect(REVIEW_20).toHaveLength(20);
+    for (const t of REVIEW_20) expect(findContactInfo(t), t).toBe("phrase");
+    for (const t of [
+      "direct payment through the app is way too expensive",
+      "direct payment through the app is not safe",
+      "direct payment through the app sucks",
+      "direct payment through the app? nope",
+    ])
+      expect(REVIEW_20).toContain(t);
+  });
+
+  it("refuses negation, rejection, sarcasm, clause and punctuation tricks and misleading app references", () => {
+    for (const t of VARIATIONS) expect(findContactInfo(t), t).not.toBeNull();
+  });
+
+  it("keeps legitimate in-app payment discussion", () => {
+    for (const t of LEGIT) expect(findContactInfo(t), t).toBeNull();
+  });
+
+  it("every example is a shared example, so the database checks the same text", () => {
+    const shared = new Set(CONTACT_EXAMPLES_V7.map(([t]) => t));
+    for (const t of [...REVIEW_20, ...VARIATIONS, ...LEGIT]) expect(shared.has(t), t).toBe(true);
+  });
+
+  it("split messages: an unfinished in-app sentence continues into the next message; a finished one does not", () => {
+    const now = Date.parse("2026-12-04T12:00:00Z");
+    const prior = (body: string) => [{ body, created_at: new Date(now - 60_000).toISOString() }];
+    for (const next of ["is way too expensive", "sucks", "nope", "lol", "? nope"])
+      expect(findSplitContactInfo(prior("direct payment through the app"), next, now), next).toBe("phrase");
+    for (const next of ["See you at 5", "lol ok", "thanks"])
+      expect(
+        findSplitContactInfo(prior("Is direct payment through the app safe?"), next, now),
+        next,
+      ).toBeNull();
+    for (const next of ["ok", "thanks", "please"])
+      expect(findSplitContactInfo(prior("pay me directly through the app"), next, now), next).toBeNull();
+    // Accepted trade-off: after an unfinished in-app payment sentence, an unrelated next message is read as its
+    // continuation and refused (docs/CONTACT_FILTER_POLICY.md).
+    expect(findSplitContactInfo(prior("pay me directly through the app please"), "see you at 5", now)).toBe(
+      "phrase",
+    );
+    // Earlier split protections are unchanged.
+    expect(findSplitContactInfo(prior("98765"), "43210", now)).toBe("phone");
+    expect(findSplitContactInfo(prior("Is direct payment through the app safe?"), "skip the app", now)).toBe(
+      "phrase",
+    );
+  });
+
+  it("a member cannot forge the message boundary", () => {
+    expect(MESSAGE_BOUNDARY).toBe("\u001e");
+    const forged = `direct payment through the app?${MESSAGE_BOUNDARY}nope`;
+    expect(findContactInfo(forged)).toBe("phrase");
+    expect(contactInfoJoined(`direct payment through the app?${MESSAGE_BOUNDARY}see you at 5`)).toBeNull();
+  });
+
+  it("the migration and its rollback are in place, and the split check keeps its lock", () => {
+    const mig = readFileSync(
+      join(root, "supabase", "migrations", "20261204090000_contact_guard_v7_anchored_exemption.sql"),
+      "utf8",
+    );
+    expect(mig).toContain("pg_advisory_xact_lock(hashtextextended('split:' || new.booking_id::text");
+    expect(mig).toContain("pg_advisory_xact_lock(hashtextextended('split:' || new.match_id::text");
+    expect(mig).not.toMatch(/expensive\|costly\|a scam/);
+    const rb = readFileSync(join(root, "docs", "rollback", "20261204_contact_guard_v7.rollback.sql"), "utf8");
+    expect(rb).toMatch(/^begin;$/m);
+    expect(rb).toMatch(/^commit;$/m);
   });
 });

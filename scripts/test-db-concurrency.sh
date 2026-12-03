@@ -407,6 +407,19 @@ else
   bad "split-message race: $sent of 2 halves stored; second session said: $(tr '\n' ' ' </tmp/race_pay_j.$$)"
 fi
 
-rm -f /tmp/race_pay_[a-j].$$
+# 17. Contact guard v7: an unfinished in-app payment sentence and its negative continuation sent at the same moment.
+# The lock must make the second send see the first, so the continuation is refused and only the first is stored.
+as_user "$CM" "insert into public.messages (match_id, sender_id, body) values ('$MATCH', '$CM', 'direct payment through the app');" 3 >/tmp/race_pay_k.$$ 2>&1 &
+sleep 1
+as_user "$CM" "insert into public.messages (match_id, sender_id, body) values ('$MATCH', '$CM', 'is way too expensive');" 0 >/tmp/race_pay_l.$$ 2>&1 || true
+wait
+sent=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.messages where match_id = '$MATCH' and sender_id = '$CM' and body in ('direct payment through the app', 'is way too expensive')")
+if [ "$sent" = "1" ] && grep -qi "split across messages" /tmp/race_pay_l.$$; then
+  ok "an in-app payment sentence and its negative continuation sent at once: the continuation is refused (v7)"
+else
+  bad "v7 split race: $sent of 2 stored; second session said: $(tr '\n' ' ' </tmp/race_pay_l.$$)"
+fi
+
+rm -f /tmp/race_pay_[a-l].$$
 rm -f /tmp/race_[a-x].$$
 exit $fail

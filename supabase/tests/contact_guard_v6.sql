@@ -286,7 +286,6 @@ begin
     ('75,000 or 90,000 for the full day?', 'phone'),
     ('I''ll pay at the counter', null),
     ('Pay me in tokens through RentMate', null),
-    ('Can you pay me directly in the app or should I request it?', null),
     ('follow me on the route', null),
     ('Add me to the booking for 2 people', null),
     ('Reach me on the in-app call', null),
@@ -303,7 +302,7 @@ begin
       bad := bad || format('[%s => %s, expected %s] ', e.t, coalesce(private.contact_info(e.t), 'null'), coalesce(e.k, 'null'));
     end if;
   end loop;
-  r := r || case when bad = '' then 'ok all 287 shared examples agree with the app rules; ' else 'FAIL ' || bad || '; ' end;
+  r := r || case when bad = '' then 'ok all 286 shared examples agree with the app rules; ' else 'FAIL ' || bad || '; ' end;
 
   insert into auth.users (id, email, aud, role, instance_id)
   select u, u::text || '@contact6.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'

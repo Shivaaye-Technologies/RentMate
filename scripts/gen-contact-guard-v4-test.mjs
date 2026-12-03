@@ -3,6 +3,7 @@
 //   supabase/tests/contact_guard_v4.sql  <- CONTACT_EXAMPLES .. _V4 (still true under v5; rehearsed with v4 alone)
 //   supabase/tests/contact_guard_v5.sql  <- CONTACT_EXAMPLES .. _V5
 //   supabase/tests/contact_guard_v6.sql  <- CONTACT_EXAMPLES .. _V6 (includes the second review's probe corpus)
+//   supabase/tests/contact_guard_v7.sql  <- CONTACT_EXAMPLES .. _V7 (the third review's negative remarks)
 // node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -14,7 +15,11 @@ export function sqlLiteral(s) {
       const c = ch.codePointAt(0);
       if (ch === "'") return "''";
       if (ch === "\\") return "\\\\";
-      return c >= 0x20 && c <= 0x7e ? ch : `\\${c.toString(16).padStart(4, "0").toUpperCase()}`;
+      if (c >= 0x20 && c <= 0x7e) return ch;
+      // U& escapes: \XXXX for the Basic Multilingual Plane, \+XXXXXX beyond it (emoji).
+      return c > 0xffff
+        ? `\\+${c.toString(16).padStart(6, "0").toUpperCase()}`
+        : `\\${c.toString(16).padStart(4, "0").toUpperCase()}`;
     })
     .join("");
   return `U&'${body}'`;
@@ -23,8 +28,9 @@ export function sqlLiteral(s) {
 const V4 = ["CONTACT_EXAMPLES", "CONTACT_EXAMPLES_V2", "CONTACT_EXAMPLES_V3", "CONTACT_EXAMPLES_V4"];
 const V5 = [...V4, "CONTACT_EXAMPLES_V5"];
 const V6 = [...V5, "CONTACT_EXAMPLES_V6"];
+const V7 = [...V6, "CONTACT_EXAMPLES_V7"];
 
-export function examples(names = V6) {
+export function examples(names = V7) {
   const src = readFileSync("apps/web/src/contactGuard.ts", "utf8");
   const rows = [];
   for (const name of names) {
@@ -50,4 +56,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   write(V4, "supabase/tests/contact_guard_v4.template.sql", "supabase/tests/contact_guard_v4.sql");
   write(V5, "supabase/tests/contact_guard_v5.template.sql", "supabase/tests/contact_guard_v5.sql");
   write(V6, "supabase/tests/contact_guard_v6.template.sql", "supabase/tests/contact_guard_v6.sql");
+  write(V7, "supabase/tests/contact_guard_v7.template.sql", "supabase/tests/contact_guard_v7.sql");
 }
