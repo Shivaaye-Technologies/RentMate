@@ -3,10 +3,10 @@ import { useCallback, useState } from "react";
 import { ActivityIndicator, Switch, Text, View } from "react-native";
 import { Chip, ChipRow, BackBar } from "../../src/components/kit";
 import { Card } from "../../src/components/Card";
-import { bookingErrorMessage } from "../../src/lib/bookings";
 import {
   COMPANION_STATUS,
   companionRow,
+  marketError,
   serviceRow,
   validateCompanion,
   validateService,
@@ -128,7 +128,7 @@ export default function CompanionProfileScreen() {
       ? await supabase.from("companion_profiles").update(row).eq("user_id", me)
       : await supabase.from("companion_profiles").insert({ user_id: me, ...row });
     setBusy(null);
-    if (error) return setMsg({ kind: "error", text: bookingErrorMessage(error) });
+    if (error) return setMsg({ kind: "error", text: marketError(error) });
     setMsg({
       kind: "info",
       text: profile ? "Profile saved." : "Application sent. A moderator will review it.",
@@ -146,7 +146,7 @@ export default function CompanionProfileScreen() {
       .from("companion_services")
       .insert({ companion_id: me, ...serviceRow(s), active: true });
     setBusy(null);
-    if (error) return setMsg({ kind: "error", text: bookingErrorMessage(error) });
+    if (error) return setMsg({ kind: "error", text: marketError(error) });
     setS(EMPTY_SERVICE);
     setMsg({ kind: "info", text: "Activity added." });
     await load();
@@ -155,7 +155,7 @@ export default function CompanionProfileScreen() {
   async function setActive(id: string, active: boolean) {
     if (!supabase) return;
     const { error } = await supabase.from("companion_services").update({ active }).eq("id", id);
-    if (error) return setMsg({ kind: "error", text: bookingErrorMessage(error) });
+    if (error) return setMsg({ kind: "error", text: marketError(error) });
     setServices((list) => list.map((x) => (x.id === id ? { ...x, active } : x)));
   }
 

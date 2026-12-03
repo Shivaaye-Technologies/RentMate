@@ -134,6 +134,7 @@ export {
 export {
   COMPANION_STATUS,
   companionRow,
+  marketError,
   serviceRow,
   validateCompanion,
   validateService,

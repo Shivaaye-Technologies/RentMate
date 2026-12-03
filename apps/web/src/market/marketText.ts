@@ -1,5 +1,5 @@
 // Pure helpers and wording for the RentMate companionship marketplace (unit-tested).
-import { contactProblem } from "../contactGuard";
+import { contactErrorMessage, contactProblem } from "../contactGuard";
 import { verificationErrorMessage } from "../verification";
 
 export const BOOKING_STATUS: Record<string, string> = {
@@ -263,21 +263,34 @@ export function normaliseCheckInCode(input: string): string | null {
 }
 
 /** Friendly wording for database refusals (keeps the server's own explanation where it wrote one). */
+/** Database wording that is about the schema, not the member: never shown as is. */
+const TECHNICAL =
+  /relation|column|violates|constraint|syntax|function|schema|permission denied|null value|duplicate key|row-level|operator|type .* does not|PGRST|JWT/i;
+
+/**
+ * A database error as a member should see it, on the website and Android alike. Raw database text is shown only when
+ * RentMate's own functions wrote it for members (raise exception, codes P0001/22023) and it isn't technical.
+ */
 export function marketError(e: { code?: string; message?: string; details?: string | null }): string {
   const v = verificationErrorMessage(e);
   if (v) return v;
+  const contact = contactErrorMessage(e);
+  if (contact) return contact;
   const m = e.message ?? "";
   if (/RentMate does not allow/i.test(m)) {
     return "RentMate does not allow sexual or adult content, escorting or sexual solicitation. Please rephrase.";
   }
-  if (e.code === "42501" && /row-level security/i.test(m)) return "You can't do that.";
+  if (e.code === "42501") return "You can't do that.";
   if (e.code === "23514" && /not_an_address|meeting_point_public/i.test(m)) {
     return "Use a neighbourhood or a public place — never a home address or PIN code.";
   }
   if (e.code === "23514") return "One of the values isn't allowed. Check the form and try again.";
   if (e.code === "23505") return "That already exists.";
   if (/does not exist|schema cache/i.test(m)) return "The RentMate marketplace isn't switched on yet.";
-  return m || "Something went wrong. Please try again.";
+  if ((e.code === "P0001" || e.code === "22023") && m && !TECHNICAL.test(m)) return m;
+  if (/failed to fetch|network|timed? ?out/i.test(m))
+    return "Couldn't reach RentMate. Check your connection and try again.";
+  return "Something went wrong. Please try again.";
 }
 
 /** The companion_profiles row both platforms write for a draft (after validateCompanion passes). */
