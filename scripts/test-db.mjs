@@ -64,6 +64,7 @@ for (const test of [
   "schema_security_audit.sql",
   "push_device_account_switch.sql",
   "verification_eligibility.sql",
+  "verification_progress.sql",
   "earnings_and_gifts.sql",
   "companion_withdrawals.sql",
   "web_token_payments.sql",
