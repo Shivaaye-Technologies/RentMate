@@ -14,6 +14,10 @@ against production.
    3. `20261203110000_companion_withdrawals`
    4. `20261203112000_concurrency_hardening`
    5. `20261203120000_web_token_payments`
+   6. `20261203130000_audit_fixes`, then this branch's `20261203140000` to `20261203190000`. The complete order,
+      dependencies and prerequisites (the staging ledger and the `contact_guard_v2` alias) are in
+      `docs/DEPLOYMENT_MIGRATION_ORDER.md`. **`20261203160000_booking_messages_page` must be applied before deploying
+      either app build from this branch**: their booking chat has no fallback.
 
    After each: run the matching suite against a disposable copy, not staging; compare statement md5s with the files;
    record the row in the staging ledger.

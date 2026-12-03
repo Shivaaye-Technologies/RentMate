@@ -170,8 +170,10 @@ on `clock_timestamp()`.
    - point `rentmate-staging-api` `SUPABASE_URL`/`SUPABASE_ANON_KEY` at `wgoscvlghavqepaojeao`;
    - deploy an API build that includes these fixes. Render currently tracks `staging/rentmate-android`.
    - Until then, Discover, Vibes, Nearby and every `/api/v1` call fail on staging.
-2. **Staging migrations `20261129170000` → `20261203140000`:** need approval and the ledger reconciliation in
-   `RENTMATE_MIGRATION_RECONCILIATION.md`.
+2. **Staging migrations `20261129170000` → `20261203190000`:** need approval, a fresh backup, the staging ledger and
+   the `contact_guard_v2` alias recorded first (`RENTMATE_MIGRATION_RECONCILIATION.md`). The exact order and
+   dependencies are in `docs/DEPLOYMENT_MIGRATION_ORDER.md`. `20261203160000_booking_messages_page` must be applied
+   before either app build from this branch is deployed.
 3. **Providers:**
    - SMS sender for phone OTP (and DLT registration);
    - KYC/liveness vendor;
