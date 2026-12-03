@@ -29,9 +29,13 @@ describe("contact guard version 4", () => {
     for (const [text, kind] of ALL) expect(findContactInfo(text), text).toBe(kind);
   });
 
-  it("the database suite is generated from exactly these examples", () => {
-    const sql = readFileSync(join(root, "supabase", "tests", "contact_guard_v4.sql"), "utf8");
-    expect(sql).toContain(`all ${ALL.length} shared examples`);
+  it("the database suites are generated from exactly these examples", () => {
+    const v4 = ALL.length - CONTACT_EXAMPLES_V5.length;
+    const sql4 = readFileSync(join(root, "supabase", "tests", "contact_guard_v4.sql"), "utf8");
+    expect(sql4).toContain(`all ${v4} shared examples`);
+    const sql5 = readFileSync(join(root, "supabase", "tests", "contact_guard_v5.sql"), "utf8");
+    expect(sql5).toContain(`all ${ALL.length} shared examples`);
+    for (const [text] of CONTACT_EXAMPLES_V5) expect(sql5).toContain(text.replace(/'/g, "''"));
   });
 
   it("catches spacing, punctuation and look-alike tricks", () => {

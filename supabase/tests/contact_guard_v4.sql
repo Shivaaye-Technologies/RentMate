@@ -1,6 +1,6 @@
--- Contact-detail guard versions 4 and 5 (migrations 20261203150000, 20261203170000 and 20261203180000). Always rolls back. Every result must start with "ok".
+-- Contact-detail guard version 4 (migrations 20261203150000 and 20261203170000); still true under version 5. Always rolls back. Every result must start with "ok".
 -- GENERATED from supabase/tests/contact_guard_v4.template.sql by scripts/gen-contact-guard-v4-test.mjs: the examples are
--- CONTACT_EXAMPLES through CONTACT_EXAMPLES_V5 in apps/web/src/contactGuard.ts (the web test checks every one is here).
+-- CONTACT_EXAMPLES through CONTACT_EXAMPLES_V4 in apps/web/src/contactGuard.ts (the web test checks every one is here).
 do $$
 declare
   a uuid := gen_random_uuid();
@@ -132,57 +132,13 @@ begin
     ('Booking for 2 hours, 750 tokens, table for 4', null),
     ('See you at 7.30 pm at gate 2', null),
     ('Can we chat here about the plan?', null),
-    ('Room 204 on floor 3', null),
-    ('Is direct payment through the app safe?', null),
-    ('Can I do a direct booking through the app?', null),
-    ('add me on the booking please', null),
-    ('follow me on the map, I''m at gate 3', null),
-    ('Saw it on tele last night', null),
-    ('snap me a photo of the menu', null),
-    ('This is a personal chat', null),
-    ('Direct booking through RentMate is easy', null),
-    ('Can I pay you directly in the app?', null),
-    ('Is the in-app wallet the only way to pay?', null),
-    ('Direct payment in-app works for me', null),
-    ('Add me on the booking for Saturday', null),
-    ('Follow me on the route, I''m walking ahead', null),
-    ('Reach me on the in-app call when you arrive', null),
-    ('snap me the menu please', null),
-    ('Snap me a pic of the entrance', null),
-    ('Let''s keep this personal chat respectful', null),
-    ('Please keep personal chats kind', null),
-    ('We met outside the app store at Phoenix mall', null),
-    ('We can continue without the app glitches now', null),
-    ('I watched the match on tele', null),
-    ('The tele serial starts at 9', null),
-    ('Oh snap, my phone died', null),
-    ('pay me directly, not through the app', 'phrase'),
-    ('direct payment please, skip the app', 'phrase'),
-    ('direct payment through the app? no, cash is better, don''t use the app', 'phrase'),
-    ('Pay me direct, it''s cheaper', 'phrase'),
-    ('let''s move to personal chat', 'phrase'),
-    ('what''s your personal number', 'phrase'),
-    ('share your personal id', 'phrase'),
-    ('follow me on my page', 'phrase'),
-    ('add me on gram', 'phrase'),
-    ('follow me on the gram', 'app'),
-    ('chat on tele?', 'app'),
-    ('message me on tele', 'app'),
-    ('snap me tonight', 'app'),
-    ('snap me your id', 'app'),
-    ('tg me after 9', 'app'),
-    ('Not the app store, I mean let''s talk outside the app', 'phrase'),
-    ('meet outside the app', 'phrase'),
-    ('t g: asha_r', null),
-    ('9 8 7 6 5 - 4 3 2 1 0', 'phone'),
-    ('nine eight seven six five, four three two one zero', 'phone'),
-    ('insta: asha.reads', 'app')
+    ('Room 204 on floor 3', null)
   ) as x(t, k) loop
     if private.contact_info(e.t) is distinct from e.k then
       bad := bad || format('[%s => %s, expected %s] ', e.t, coalesce(private.contact_info(e.t), 'null'), coalesce(e.k, 'null'));
     end if;
   end loop;
-  r := r || case when bad = '' then 'ok all 165 shared examples agree with the app rules; ' else 'FAIL ' || bad || '; ' end;
+  r := r || case when bad = '' then 'ok all 121 shared examples agree with the app rules; ' else 'FAIL ' || bad || '; ' end;
 
   insert into auth.users (id, email, aud, role, instance_id)
   select u, u::text || '@contact4.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'

@@ -1,6 +1,6 @@
--- Contact-detail guard versions 4 and 5 (migrations 20261203150000, 20261203170000 and 20261203180000). Always rolls back. Every result must start with "ok".
+-- Contact-detail guard version 4 (migrations 20261203150000 and 20261203170000); still true under version 5. Always rolls back. Every result must start with "ok".
 -- GENERATED from supabase/tests/contact_guard_v4.template.sql by scripts/gen-contact-guard-v4-test.mjs: the examples are
--- CONTACT_EXAMPLES through CONTACT_EXAMPLES_V5 in apps/web/src/contactGuard.ts (the web test checks every one is here).
+-- CONTACT_EXAMPLES through CONTACT_EXAMPLES_V4 in apps/web/src/contactGuard.ts (the web test checks every one is here).
 do $$
 declare
   a uuid := gen_random_uuid();

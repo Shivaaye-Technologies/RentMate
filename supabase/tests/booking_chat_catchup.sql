@@ -124,7 +124,12 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', mb, 'role', 'authenticated')::text, true);
   insert into public.booking_messages (booking_id, body) values (b1, 'Running five minutes late');
   perform set_config('request.jwt.claims', json_build_object('sub', cm, 'role', 'authenticated')::text, true);
-  select count(*) into n from public.booking_messages_after(b1, newest_t, newest_id, 100) where body = 'Running five minutes late';
+  -- The cursor is the newest message before this transaction: the new message and the booking's automatic notice were
+  -- both written in this one test transaction, share now() exactly, and tie-break by random id, so a cursor at the
+  -- notice would make this check depend on chance.
+  select p.created_at, p.id into cur_t, cur_id from public.booking_messages_page(b1, null, null, 100) p
+    where p.created_at < now() order by p.created_at desc, p.id desc limit 1;
+  select count(*) into n from public.booking_messages_after(b1, cur_t, cur_id, 100) where body = 'Running five minutes late';
   r := r || case when n = 1 then 'ok a message sent after the cursor is caught up; ' else 'FAIL new message missed; ' end;
 
   raise exception 'ROLLED BACK. RESULTS: %', r;

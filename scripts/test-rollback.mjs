@@ -23,7 +23,9 @@ const STEPS = [
   {
     migrations: ["20261203180000_contact_guard_v5_context.sql"],
     rollback: "docs/rollback/20261203_contact_guard_v5.rollback.sql",
+    // contact_guard_v5.sql expects version 5 behaviour; the earlier steps re-apply only v4 and run contact_guard_v4.sql.
     suites: [
+      "contact_guard_v5.sql",
       "contact_guard_v4.sql",
       "contact_guard_v3.sql",
       "contact_guard_v2.sql",
