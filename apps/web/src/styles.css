@@ -4461,3 +4461,12 @@ li.unread {
   font-size: 1.4rem;
   font-weight: 600;
 }
+
+/* Booking chat (same booking_messages rows as the Android app). */
+.booking-chat { display: grid; gap: 0.5rem; margin-top: 0.5rem; }
+.booking-chat-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; max-height: 18rem; overflow-y: auto; }
+.booking-chat-list li { display: grid; gap: 0.1rem; max-width: 85%; padding: 0.45rem 0.65rem; border-radius: 0.75rem; background: var(--surface-2, #f1f1f4); }
+.booking-chat-list li.mine { justify-self: end; background: var(--accent-soft, #e9e3ff); }
+.booking-chat-list li.sys { justify-self: center; background: transparent; font-style: italic; font-size: 0.85em; color: var(--muted, #666); }
+.booking-chat-form { display: flex; gap: 0.5rem; }
+.booking-chat-form input { flex: 1; min-width: 0; }
