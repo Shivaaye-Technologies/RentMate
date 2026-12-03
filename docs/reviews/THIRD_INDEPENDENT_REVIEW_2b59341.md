@@ -115,3 +115,19 @@ not fixed, in that branch.
   "require signed commits" rule would refuse them unless merged as GitHub-signed squash commits.
 - **Other lows (L4, L6).** `RENTMATE_STAGING_PLAN.md` still recommends `db push`; the source-commit check is relative to
   the local `HEAD`.
+
+## Correction found while fixing M2
+
+The audit for the M2 fix (`docs/DEPLOYMENT_MIGRATION_ORDER.md`, "Rollback inventory and order", checked by
+`apps/web/src/deploymentOrder.test.ts`) corrected two details of M2 above:
+
+- `20261201110000_meeting_place_coordinate_retention` **does** have a rollback: `20261201_booking_meeting_place.rollback.sql`
+  undoes `20261201100000` and `20261201110000` together (its first line names both). Five migrations from the
+  baseline lack a script, not six: `scoped_profile_creation`, `disable_demo_mode`, `push_device_registry`,
+  `push_device_account_switch` and `contact_guard_v3_false_positives` (plus the `contact_guard_v2` alias, already on
+  staging and never rolled back).
+- Nine rollback scripts, not one, have no `begin;`/`commit;` of their own (`booking_meeting_place`,
+  `no_show_respects_meetup_evidence_forward`, `verification_and_companion_eligibility`, `earnings_ledgers_and_gifts`,
+  `companion_withdrawals`, `concurrency_hardening`, `web_token_payments`, `audit_fixes`, `my_verification_progress`).
+  Only `my_verification_progress` is a single statement. The documentation now runs those scripts with
+  `--single-transaction` together with the migration-history row deletion.

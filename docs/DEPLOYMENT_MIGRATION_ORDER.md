@@ -102,35 +102,85 @@ record its row in a separate transaction. Migrations are append-only, so the fil
 The Supabase connector's `apply_migration` and the dashboard SQL editor record a new timestamp version instead of the
 file's version; they are not used for these migrations.
 
-## Rollback order (apps and migrations)
+## Rollback inventory and order
 
-Roll back **the apps first, then the database**, and the database **newest migration first**:
+Audited against the files in `supabase/migrations/` and `docs/rollback/` from the staging baseline
+(`docs/STAGING_MIGRATION_LEDGER.md`: staging's newest row is the `contact_guard_v2` alias) onward.
+`apps/web/src/deploymentOrder.test.ts` checks this table against the actual files: every migration has exactly one
+row, the script named is the file whose first line names that migration, "none" means no such file exists, the
+transaction column matches whether the script has its own `begin;`/`commit;`, and every script is rehearsed by
+`scripts/test-rollback.mjs`.
 
-1. **Apps.** Before rolling back `20261203190000_booking_messages_after` or `20261203160000_booking_messages_page`,
-   redeploy the website and the API, and stop distributing the staging Android build, at a version from before
-   commit `c6b169b` (the first that reads chat history through `booking_messages_page`). Rolling back the database
-   while the new apps are live breaks the booking chat for every member, the same failure as deploying the apps
-   before the migration.
-2. **Migrations, newest first**, each with its script in `docs/rollback/`, then the suites `scripts/test-rollback.mjs`
-   names for that step:
-   - `20261204090000_contact_guard_v7_anchored_exemption` (`20261204_contact_guard_v7.rollback.sql`, restores v6 and the
-     20261203170000 split check)
-   - `20261203200000_contact_guard_v6_attached_exemption` (`20261203_contact_guard_v6.rollback.sql`, restores v5)
-   - `20261203190000_booking_messages_after`
-   - `20261203180000_contact_guard_v5_context` (restores v4)
-   - `20261203170000_contact_guard_v4_serialize`
-   - `20261203160000_booking_messages_page` (only after step 1)
-   - `20261203150000_contact_guard_v4_conversation` (restores v3)
-   - `20261203140000_my_verification_progress` (the apps fall back to the yes/no status)
-     The contact-guard steps are server-only: the apps keep working, though their own pre-send check (which mirrors the
-     newest rules) may let a message through that the older server rules then refuse, or the reverse. Roll the apps
-     back too if that matters.
-3. **Each rollback script runs in its own transaction** (`begin` … `commit` in the file; `psql -v ON_ERROR_STOP=1`,
-   not `--single-transaction`). The scripts do not delete the `schema_migrations` row. After the script commits and
-   its suites pass, delete that one row in a separate transaction and update the ledger. Never delete the alias row
-   `20261128191534` or any row this branch did not add.
-4. Rolling back further (migrations 1–14) uses their own scripts in the same way, newest first; some refuse to run if
-   that would lose accounting records, and that refusal is not overridden.
+<!-- rollback-inventory:start -->
+
+| #   | Migration                                                 | Rollback script                                                  | Script transaction | Apps first                                                                       | Notes                                                                                                                                                                      |
+| --- | --------------------------------------------------------- | ---------------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| -   | `20261129180000_contact_guard_v2`                         | none                                                             | -                  | -                                                                                | Already on staging under the alias `20261128120000_contact_guard_v2`. Never re-applied, never rolled back by this process.                                                 |
+| 1   | `20261129170000_scoped_profile_creation`                  | none                                                             | -                  | Yes: onboarding (`apps/web/src/shared/profileData.ts`) calls `create_my_profile` | **No script.** Undo by restoring the pre-migration backup, or a reviewed and rehearsed forward fix.                                                                        |
+| 2   | `20261130100000_disable_demo_mode`                        | none                                                             | -                  | No                                                                               | **No script**, by design: rolling back would re-enable demo profiles. The migration has its own `begin;`/`commit;` (see "Applying a migration").                           |
+| 3   | `20261130110000_push_device_registry`                     | none                                                             | -                  | Yes: the API registers push devices (`apps/api/src/push/store.ts`)               | **No script.** Creates `push_devices`; undoing it would delete stored device registrations. Backup or forward fix.                                                         |
+| 4   | `20261130120000_push_device_account_switch`               | none                                                             | -                  | Yes: the API calls `register_push_device`                                        | **No script.** Backup or forward fix.                                                                                                                                      |
+| 5   | `20261201100000_booking_meeting_place`                    | `20261201_booking_meeting_place.rollback.sql`                    | none               | Yes: place proposals in booking chat                                             | One script undoes 5 and 6 together. Deletes `booking_place_proposals` and `booking_place_events`; refuses if place notifications, purge runs or the `places` secret exist. |
+| 6   | `20261201110000_meeting_place_coordinate_retention`       | `20261201_booking_meeting_place.rollback.sql`                    | none               | Yes: coordinate purge job                                                        | Covered by the script of 5; roll back 5 and 6 together.                                                                                                                    |
+| 7   | `20261201120000_no_show_respects_meetup_evidence_forward` | `20261201_no_show_respects_meetup_evidence_forward.rollback.sql` | none               | Yes: `booking_confirm_meetup`                                                    | On staging this also undoes the original body recorded by row `20261128191440`; keep that row, and note in the ledger that it no longer describes the live functions.      |
+| 8   | `20261202100000_contact_guard_v3_false_positives`         | none                                                             | -                  | No                                                                               | **No script.** The contact-guard chain can be rolled back only down to version 3 (script of 16). Backup or forward fix.                                                    |
+| 9   | `20261203090000_verification_and_companion_eligibility`   | `20261203_verification_and_companion_eligibility.rollback.sql`   | none               | Yes: verification and eligibility screens, admin                                 | **Destroys data**: stored verification results and eligibility rules. Refuses if the new notification kinds or secrets exist. Safe only before launch.                     |
+| 10  | `20261203100000_earnings_ledgers_and_gifts`               | `20261203_earnings_ledgers_and_gifts.rollback.sql`               | none               | Yes: gifts, earnings, admin                                                      | **Destroys data**: earnings and revenue ledgers, gifts. Refuses if gift token entries exist. Safe only while gifts stay in the sandbox.                                    |
+| 11  | `20261203110000_companion_withdrawals`                    | `20261203_companion_withdrawals.rollback.sql`                    | none               | Yes: withdrawals, payout jobs, admin                                             | **Destroys data**: withdrawals and payout accounts. Does not refuse by itself: release or settle every open withdrawal first. Withdrawals stay disabled.                   |
+| 12  | `20261203112000_concurrency_hardening`                    | `20261203_concurrency_hardening.rollback.sql`                    | none               | Yes: `request_withdrawal`, `send_gift`, payout events                            | Restores three function definitions (reintroduces the races it fixed).                                                                                                     |
+| 13  | `20261203120000_web_token_payments`                       | `20261203_web_token_payments.rollback.sql`                       | none               | Yes: web token purchase, payment jobs, admin                                     | **Destroys data**: payment orders. Refuses if web order snapshots exist. Payments stay sandbox/test-only.                                                                  |
+| 14  | `20261203130000_audit_fixes`                              | `20261203_audit_fixes.rollback.sql`                              | none               | Yes: payment resolutions, payouts, verification, admin                           | Restores the audited defects and **destroys** payment resolutions. Refuses if a payment is partially refunded or closed, or a resolution exists.                           |
+| 15  | `20261203140000_my_verification_progress`                 | `20261203_my_verification_progress.rollback.sql`                 | none               | Optional: the apps fall back to the yes/no status                                | **Single statement** (`drop function if exists public.my_verification_progress()`), so atomic on its own; no `begin;`/`commit;` in the file.                               |
+| 16  | `20261203150000_contact_guard_v4_conversation`            | `20261203_contact_guard_v4.rollback.sql`                         | own begin/commit   | No (server-only)                                                                 | Restores contact guard version 3.                                                                                                                                          |
+| 17  | `20261203160000_booking_messages_page`                    | `20261203_booking_messages_page.rollback.sql`                    | own begin/commit   | **Yes, required**: website, API and Android before commit `c6b169b`              | Rolling this back while the new apps are live breaks every booking chat.                                                                                                   |
+| 18  | `20261203170000_contact_guard_v4_serialize`               | `20261203_contact_guard_v4_serialize.rollback.sql`               | own begin/commit   | No (server-only)                                                                 | Removes the split check's per-sender lock (reopens the simultaneous-split race).                                                                                           |
+| 19  | `20261203180000_contact_guard_v5_context`                 | `20261203_contact_guard_v5.rollback.sql`                         | own begin/commit   | No (server-only)                                                                 | Restores version 4.                                                                                                                                                        |
+| 20  | `20261203190000_booking_messages_after`                   | `20261203_booking_messages_after.rollback.sql`                   | own begin/commit   | No: the apps reload the newest page instead                                      | Roll back together with 17 when 17 is rolled back.                                                                                                                         |
+| 21  | `20261203200000_contact_guard_v6_attached_exemption`      | `20261203_contact_guard_v6.rollback.sql`                         | own begin/commit   | No (server-only)                                                                 | Restores version 5.                                                                                                                                                        |
+| 22  | `20261204090000_contact_guard_v7_anchored_exemption`      | `20261204_contact_guard_v7.rollback.sql`                         | own begin/commit   | No (server-only)                                                                 | Restores version 6 and the 20261203170000 split check, and drops the two v7 helper functions.                                                                              |
+
+<!-- rollback-inventory:end -->
+
+**Five migrations from the staging baseline have no rollback script** (1, 2, 3, 4, 8), and the `contact_guard_v2`
+alias is never rolled back. For those, the only undo is the fresh backup taken before applying (prerequisite 1) or a
+reviewed, rehearsed forward fix. Do not hand-write a rollback during an incident. Scripts marked "Destroys data" are
+safe only before real data exists; once members have used the feature, prefer a forward fix.
+
+### Order
+
+1. **Apps first.** Before rolling back a migration whose "Apps first" column says yes, redeploy the website and the API
+   and stop distributing the Android build at a version that does not call it. For 17 this is required: the apps from
+   commit `c6b169b` on read chat history only through `booking_messages_page`. Rolling back the database while those
+   apps are live breaks the booking chat for every member, the same failure as deploying the apps before the
+   migration.
+2. **Then migrations, newest first**, one at a time, running the suites `scripts/test-rollback.mjs` names for that step
+   after each: 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 7, then 6 and 5 together. Stop at a migration
+   without a script (8, 4, 3, 2, 1): below it, restore the backup instead. Contact-guard steps are server-only; the
+   apps' own pre-send check mirrors the newest rules, so after a server rollback a message the app allows may be
+   refused by the server, or the reverse. Roll the apps back too if that matters.
+3. Some scripts refuse to run when rolling back would lose records (see Notes). That refusal is not overridden.
+
+### Transactions and the migration-history row
+
+- **Scripts with their own `begin;` ... `commit;`** (16-22): run without `--single-transaction`, which their `commit`
+  would end early: `psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f docs/rollback/<script>`. The script is atomic. After
+  it commits and its suites pass, delete that migration's `supabase_migrations.schema_migrations` row in a separate
+  transaction and update the ledger.
+- **Scripts without them** (5-7, 9-15, including the single-statement 15): run the script and the row deletion as one
+  transaction, so either both happen or neither:
+
+  ```bash
+  echo "delete from supabase_migrations.schema_migrations where version = :'v';" |
+    psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 --single-transaction -v v=<file version> \
+      -f docs/rollback/<script> -f -
+  ```
+
+  For the script of 5 and 6, delete both rows (`version in ('20261201100000', '20261201110000')`).
+
+- **Never delete** the alias row `20261128191534`, the staging row `20261128191440`, or any row this process did not
+  add. The rollback scripts themselves never touch `schema_migrations`.
+- The `disable_demo_mode` exception applies to applying migration 2 (its own `begin;`/`commit;`), not to rollback: it
+  has no rollback script.
 
 ## Deployment order
 
