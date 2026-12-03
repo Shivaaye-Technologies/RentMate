@@ -93,3 +93,27 @@ export {
 } from "../../../web/src/profile";
 export { INTEREST_CATEGORIES, interestKey, STANDARD_INTERESTS } from "../../../web/src/interests";
 export { CONTACT_BLOCKED_MESSAGE, findContactInfo, type ContactKind } from "../../../web/src/contactGuard";
+// One booking contract for both platforms: the same columns, server functions and status words.
+export {
+  BOOKING_COLUMNS,
+  BOOKING_RPC,
+  BOOKING_SELECT,
+  BOOKING_STATUS_LABEL,
+  bookingRole,
+  canConfirmMeetup,
+  meetingDirectionsUrl,
+  meetingPlaceView,
+  placeAnswerOptions,
+  type MeetingPlaceFields,
+  type BookingStatus,
+} from "../../../web/src/market/bookingContract";
+// Companion profile and services: the same validation and the same rows as the website writes.
+export {
+  COMPANION_STATUS,
+  companionRow,
+  serviceRow,
+  validateCompanion,
+  validateService,
+  type CompanionDraft,
+  type ServiceDraft,
+} from "../../../web/src/market/marketText";

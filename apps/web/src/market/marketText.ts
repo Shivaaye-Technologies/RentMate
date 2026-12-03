@@ -279,3 +279,29 @@ export function marketError(e: { code?: string; message?: string; details?: stri
   if (/does not exist|schema cache/i.test(m)) return "The RentMate marketplace isn't switched on yet.";
   return m || "Something went wrong. Please try again.";
 }
+
+/** The companion_profiles row both platforms write for a draft (after validateCompanion passes). */
+export function companionRow(d: CompanionDraft) {
+  return {
+    headline: d.headline.trim(),
+    about: d.about.trim(),
+    city: d.city.trim(),
+    area: d.area.trim(),
+    languages: splitList(d.languages, 8),
+    interests: splitList(d.interests, 12),
+  };
+}
+
+/** The companion_services row both platforms write for a draft (after validateService passes). */
+export function serviceRow(d: ServiceDraft) {
+  return {
+    category: d.category,
+    title: d.title.trim(),
+    description: d.description.trim(),
+    pricing: d.pricing,
+    price_inr: Number(d.price),
+    price_tokens: d.priceTokens.trim() ? Number(d.priceTokens) : null,
+    min_minutes: Number(d.minMinutes),
+    max_minutes: Number(d.maxMinutes),
+  };
+}
