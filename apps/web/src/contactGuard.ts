@@ -6,8 +6,8 @@
  */
 export type ContactKind = "phone" | "email" | "handle" | "link" | "app" | "phrase";
 
-// Version 3 (supabase/migrations/20261202100000_contact_guard_v3_false_positives.sql, on top of
-// 20261129180000_contact_guard_v2.sql). Same steps, same order as the SQL.
+// Version 4 (supabase/migrations/20261203150000_contact_guard_v4_conversation.sql, on top of versions 3 and 2).
+// Same steps, same order as the SQL.
 const DIGIT_WORDS =
   "zero|one|two|three|four|five|six|seven|eight|nine|oh|shunya|ek|teen|char|paanch|panch|chhe|saat|aath|nau";
 /** Devanagari, full-width, Arabic-Indic and Bengali digits, full-width @ and dot. */
@@ -50,7 +50,14 @@ const LINK = new RegExp(
 const APPS = new RegExp(
   "(^|[^a-z0-9])(whats ?app|whatsap|watsapp|watsap|wtsp|telegram|t\\.me|wa\\.me|insta(gram)?|insta id|ig id|" +
     "snap ?chat|snap id|facebook (id|pe|par|profile)|fb id|signal app|skype|discord|imo app|line id|wechat|kik|" +
-    `paytm|phone ?pe|gpay|google ?pay|upi( id)?|bhim)${END}`,
+    "paytm|phone ?pe|gpay|google ?pay|upi( id)?|bhim|" +
+    // v4: misspellings and more apps
+    "tele ?gram|telegarm|telegrm|telgram|teligram|telegaram|tlgrm|snpchat|snapcht|snapchet|instagaram|instgram|" +
+    `whtsapp|whtsap|whatsaap|watsaap|vatsap|viber|botim)${END}` +
+    // v4: shorthands only with a handle ("tg asha_r"), after on/pe/via ("on snap") or as a verb ("snap me")
+    "|(^|[^a-z0-9])(tg|tele|snap|sc|ig|wa|insta|telegram|snapchat)\\s*[:=-]?\\s*@?[a-z][a-z0-9]*([._][a-z0-9]+|[0-9]+)" +
+    `|(^|[^a-z0-9])(on|pe|par|via) (tg|tele|snap|ig|wa)${END}` +
+    `|(^|[^a-z0-9])(snap|tg) (me|kar|karo|karna|kardo)${END}`,
 );
 const ASK = "do|dedo|de do|de|bhejo|bhej do|batao|bata do|send|share|please|pls|plz|milega|chahiye|dena";
 const PHRASES = new RegExp(
@@ -58,7 +65,15 @@ const PHRASES = new RegExp(
     `|(my|mera|meri|mere|apna|apni|your|tera|tumhara|aapka|apka) ?(num|number|nmbr|nambar|numbr)${END}` +
     `|(my|mera|meri|mere|apna|apni|your|tera|tumhara|aapka|apka) no\\.? ?(${ASK}|kya hai|hai kya|kya|\\?)` +
     `|number ?(${ASK})${END}|contact (karo|karna|kar lo|details|info)${END}` +
-    `|(call|text|msg|message|ping) me (on|at)${END})` +
+    `|(call|text|msg|message|ping) me (on|at)${END}` +
+    // v4: moving the conversation or the payment off the platform
+    `|(add|follow|reach) me (on|via|pe|par)${END}` +
+    "|(talk|chat|baat|continue|deal|pay|payment|book|booking|meet|contact|connect|move)( directly| direct)? " +
+    `(outside|off|without|bina) (the |this |of the )?(app|platform|rentmate)${END}` +
+    `|(app|rentmate|platform) (ke|se) bahar${END}` +
+    `|(pay|paying) (me|you) (direct|directly|outside)${END}` +
+    `|direct (payment|deal|booking|contact)${END}` +
+    `|personal (chat|id|contact)${END})` +
     "|नंबर|नम्बर|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|इंस्टा|टेलीग्राम|ईमेल|ई-मेल",
 );
 
@@ -70,6 +85,11 @@ function normalise(text: string): string {
       return i >= 0 ? DIGIT_TO[i] : ch;
     })
     .join("");
+  // v4: invisible characters are removed, and o/i/l written between digits count as digits ("98765 432l0").
+  t = t.replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, "");
+  t = t.replace(/(?<=[0-9])o(?=[0-9])/g, "0");
+  t = t.replace(/(?<=[0-9])[il](?=[0-9])/g, "1");
+  t = t.replace(/(?<=[0-9]{4})o(?![a-z0-9])/g, "0");
   // Dates and clock times are not phone numbers: "6/12/2026 7.30 pm" must not join into ten digits.
   t = t.replace(/(^|[^0-9])[0-9]{1,2}[./-][0-9]{1,2}[./-](19|20)[0-9]{2}(?![0-9])/g, "$1 date ");
   t = t.replace(/(^|[^0-9])(19|20)[0-9]{2}-[0-9]{1,2}-[0-9]{1,2}(?![0-9])/g, "$1 date ");
@@ -126,6 +146,31 @@ export function contactProblem(text: string | null | undefined, strict = true): 
   return kind ? CONTACT_MESSAGES[kind] : null;
 }
 
+/** The rolling window the database applies (private.reject_split_contact): the sender's own recent text messages. */
+export const SPLIT_WINDOW = { messages: 5, minutes: 15 } as const;
+
+/**
+ * Contact details completed by `next` together with the sender's own recent messages in the same conversation
+ * ("98765" then "43210"), exactly as the database checks it. `ownRecent` are the sender's earlier text messages; only
+ * the last 5 from the last 15 minutes count. Null when fine.
+ */
+export function findSplitContactInfo(
+  ownRecent: { body: string; created_at: string }[],
+  next: string,
+  now: number = Date.now(),
+): ContactKind | null {
+  const since = now - SPLIT_WINDOW.minutes * 60_000;
+  const window = ownRecent
+    .filter((m) => Date.parse(m.created_at) > since)
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+    .slice(-SPLIT_WINDOW.messages)
+    .map((m) => m.body);
+  if (!window.length) return null;
+  const prior = window.join(" ");
+  const kind = findContactInfo(`${prior} ${next}`);
+  return kind && !findContactInfo(prior) ? kind : null;
+}
+
 /** The first problem across several fields, named so the member knows where to look. */
 export function contactProblemIn(
   fields: { label: string; text: string | null | undefined; strict?: boolean }[],
@@ -147,6 +192,29 @@ export function contactErrorMessage(
   return /can't be shared on RentMate|isn't allowed on RentMate/.test(e.message ?? "")
     ? (e.message ?? null)
     : null;
+}
+
+/** The database's adult-content refusal (private.prohibited_text), shown as written, never as a contact problem. */
+export const ADULT_CONTENT_MESSAGE =
+  "RentMate does not allow sexual or adult content, escorting or sexual solicitation. Please rephrase.";
+
+/**
+ * Why a chat message was refused, for both the website and the Android app. Only a refusal the database marked as a
+ * contact-detail refusal (detail "contact:<kind>") is described as one; the adult-content and rate-limit refusals keep
+ * their own wording; anything else (including a blocked pair or a closed booking) is a neutral "not sent".
+ */
+export function chatSendErrorMessage(
+  e: { code?: string; details?: string | null; message?: string } | null | undefined,
+): string {
+  if (!e) return "Message not sent. Try again.";
+  const contact = contactErrorMessage(e);
+  if (contact) return contact;
+  const msg = e.message ?? "";
+  if (e.code === "23514" && /sexual or adult|adult or sexually/i.test(msg)) return ADULT_CONTENT_MESSAGE;
+  if (/sending messages too fast/i.test(msg))
+    return "You are sending messages too fast. Please wait a moment.";
+  if (e.code === "42501") return "You can't send messages in this chat.";
+  return "Message not sent. Try again.";
 }
 
 export const CONTACT_BLOCKED_MESSAGE =
@@ -251,4 +319,40 @@ export const CONTACT_EXAMPLES_V3: [string, ContactKind | null][] = [
   ["98765, 43210", "phone"],
   ["98765 or 43210", "phone"],
   ["9876, 543210", "phone"],
+];
+
+/** Version 4 examples: formatting tricks, shorthands, misspellings, off-platform moves and ordinary sentences. */
+export const CONTACT_EXAMPLES_V4: [string, ContactKind | null][] = [
+  ["98765 432l0", "phone"],
+  ["9876o 4321o", "phone"],
+  ["98\u200b765\u200b43\u200b210", "phone"],
+  ["9 8 7 6 5 / 4 3 2 1 0", "phone"],
+  ["tg asha_r", "app"],
+  ["ig: asha.reads", "app"],
+  ["snap asha92", "app"],
+  ["find me on telegrm", "app"],
+  ["teligram pe aao", "app"],
+  ["add me on snap", "app"],
+  ["chat on tg?", "app"],
+  ["snap me later", "app"],
+  ["whtsapp karo", "app"],
+  ["my snapchet is the same name", "app"],
+  ["viber?", "app"],
+  ["let's talk outside the app", "phrase"],
+  ["we can continue without rentmate", "phrase"],
+  ["app ke bahar baat karte hain", "phrase"],
+  ["pay me directly, cheaper", "phrase"],
+  ["direct booking is better", "phrase"],
+  ["follow me via my page", "phrase"],
+  ["Oh snap, I forgot my umbrella", null],
+  ["I'll take a snap of the menu for you", null],
+  ["ig the cafe opens at 9", null],
+  ["Tele serials are so boring", null],
+  ["The cafe is outside the metro station", null],
+  ["Is the app working for you?", null],
+  ["I want to pay in cash for my coffee", null],
+  ["Booking for 2 hours, 750 tokens, table for 4", null],
+  ["See you at 7.30 pm at gate 2", null],
+  ["Can we chat here about the plan?", null],
+  ["Room 204 on floor 3", null],
 ];

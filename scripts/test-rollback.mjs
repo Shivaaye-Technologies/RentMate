@@ -16,6 +16,11 @@ const migrations = readdirSync(join(root, "supabase/migrations")).sort();
 /** Newest first. Each step undoes `migrations` with `rollback`; `suites` test those migrations once re-applied. */
 const STEPS = [
   {
+    migrations: ["20261203150000_contact_guard_v4_conversation.sql"],
+    rollback: "docs/rollback/20261203_contact_guard_v4.rollback.sql",
+    suites: ["contact_guard_v4.sql", "contact_guard_v3.sql", "schema_security_audit.sql"],
+  },
+  {
     migrations: ["20261203140000_my_verification_progress.sql"],
     rollback: "docs/rollback/20261203_my_verification_progress.rollback.sql",
     // verification_eligibility.sql is rehearsed in its own step (20261203090000). Added here it failed 2 of 11 cumulative

@@ -70,6 +70,7 @@ for (const test of [
   "web_token_payments.sql",
   "audit_fixes.sql",
   "cross_client_parity.sql",
+  "contact_guard_v4.sql",
 ]) {
   try {
     await db.exec(read(`supabase/tests/${test}`));
