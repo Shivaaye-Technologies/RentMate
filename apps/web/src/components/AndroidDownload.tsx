@@ -7,14 +7,7 @@ export function AndroidDownload({ download = androidDownload() }: { download?: D
       <h2 id="android-download-title" className="display-sm">
         RentMate for Android
       </h2>
-      {download.kind === "play" ? (
-        <>
-          <p>Same account, same bookings, wallet and chats as the website.</p>
-          <a className="btn" href={download.url} target="_blank" rel="noopener noreferrer">
-            Get it on Google Play
-          </a>
-        </>
-      ) : download.kind === "apk" ? (
+      {download.kind === "apk" ? (
         <>
           <p>Same account, same bookings, wallet and chats as the website.</p>
           <a className="btn" href={download.url} rel="noopener noreferrer">

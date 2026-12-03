@@ -2,15 +2,18 @@
 // Release-time verification of the exact Android APK that will be offered on the website.
 //
 //   node scripts/android-release/verify.mjs --apk app-release.apk --version-name 1.0.0 --version-code 5 \
-//        --channel apk --url https://github.com/Shivaaye-Technologies/RentMate/releases/download/v1.0.0/rentmate-1.0.0.apk \
+//        --channel apk --expect-sha256 <sha256 from the trusted build record> \
+//        --url https://github.com/Shivaaye-Technologies/RentMate/releases/download/v1.0.0/rentmate-1.0.0.apk \
 //        [--out apps/web/src/androidRelease.manifest.json]
-//   node scripts/android-release/verify.mjs ... --channel play            (Google Play listing)
 //
-// Checks, all required (fails closed): release metadata present; the trust file names an approved signer certificate;
-// the APK's SHA-256; a full v2/v3 signature verification; the signer certificate is trusted (and not a known internal
-// or public debug key); package id, versionName and versionCode; the URL is an official location; and the URL is
-// publicly reachable now (a GitHub release asset is downloaded and must be byte-identical; a Play listing must be
-// public). Only then is a release manifest written. The website shows a download link only from such a manifest,
+// Checks, all required (fails closed): release metadata present; the trust file names an approved signer certificate
+// AND an approved release (version, versionCode, SHA-256, who approved it, where the hash came from); the APK's actual
+// SHA-256 equals both that approved hash and the operator's --expect-sha256 (a computed hash alone proves nothing); a
+// full v2/v3 signature verification; the signer certificate is trusted (and not a known internal or public debug key);
+// package id, versionName and versionCode; the URL is an official GitHub release asset; and that asset is publicly
+// downloadable now and byte-identical. Google Play links are disabled: the file Play distributes is re-signed and split
+// per device by Google and cannot be fetched and compared without a Play developer account, so a listing cannot be
+// proven to serve the verified release. Only when everything passes is a release manifest written. The website shows a download link only from such a manifest,
 // re-checked at build time (check-web-manifest.mjs). No keys or passwords are read or needed: an APK holds only public
 // certificates.
 import { createHash } from "node:crypto";
@@ -32,6 +35,38 @@ const normHex = (s) =>
     .replace(/[^0-9a-f]/gi, "")
     .toLowerCase();
 const SEMVER = /^\d+\.\d+\.\d+$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+/** Why the Play channel is off. Kept as one message so the tool, the build gate and the docs say the same thing. */
+export const PLAY_DISABLED =
+  "Google Play links are disabled: Play re-signs and splits the app per device, and the file it distributes cannot be " +
+  "fetched and compared without a Play developer account, so a listing cannot be proven to serve the verified release";
+
+/**
+ * The approved release for this version from the reviewed trust file, or why there is none. The hash must have been
+ * recorded from a trusted build record (for example the CI or EAS build output), never from the release asset itself.
+ */
+export function approvedReleaseProblem(trust, versionName, versionCode, url) {
+  const list = Array.isArray(trust?.approvedReleases) ? trust.approvedReleases : [];
+  const matches = list.filter((a) => a?.versionName === versionName && a?.versionCode === versionCode);
+  if (matches.length === 0)
+    return { problem: `no approved release ${versionName} (${versionCode}) in the trust file` };
+  if (matches.length > 1)
+    return { problem: `more than one approved entry for ${versionName} (${versionCode})` };
+  const a = matches[0];
+  if (a.channel !== "apk") return { problem: "the approved release must be channel apk" };
+  if (!HEX64.test(String(a.apkSha256 ?? "")))
+    return { problem: "the approved SHA-256 is missing or malformed" };
+  if (typeof a.approvedBy !== "string" || !a.approvedBy.trim())
+    return { problem: "the approval names no approver" };
+  if (typeof a.hashSource !== "string" || !a.hashSource.trim())
+    return { problem: "the approval does not say where the hash came from" };
+  if (url && (a.hashSource.includes(url) || /github\.com\/[^ ]*\/releases\/download\//i.test(a.hashSource)))
+    return {
+      problem: "the approved hash was taken from the release asset itself, which cannot vouch for itself",
+    };
+  return { approved: a };
+}
 
 export function loadTrust(path = TRUST_PATH) {
   const raw = readFileSync(path);
@@ -48,13 +83,7 @@ export function officialUrlProblem(channel, url, trust, versionName) {
   }
   if (u.protocol !== "https:" || u.username || u.password || u.port || u.hash)
     return "must be a plain https URL";
-  if (channel === "play") {
-    if (u.hostname !== "play.google.com" || u.pathname !== "/store/apps/details")
-      return "not a Google Play listing";
-    if (u.searchParams.getAll("id").length !== 1 || u.searchParams.get("id") !== PACKAGE)
-      return "not RentMate's listing";
-    return null;
-  }
+  if (channel === "play") return PLAY_DISABLED;
   if (channel !== "apk") return "unknown channel";
   if (u.hostname !== "github.com" || u.search) return "APKs are published only as GitHub release assets";
   const m = /^\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/([A-Za-z0-9._-]+\.apk)$/.exec(u.pathname);
@@ -79,15 +108,7 @@ async function downloadLimited(fetchFn, url) {
 export async function publicAvailabilityProblem(channel, url, apkSha256, fetchFn) {
   if (typeof fetchFn !== "function") return "no network access to check public availability";
   try {
-    if (channel === "play") {
-      const u = new URL(url);
-      u.searchParams.set("hl", "en_US");
-      const res = await fetchFn(u.toString(), { redirect: "follow" });
-      if (res.status !== 200) return `Play listing is not public (HTTP ${res.status})`;
-      const html = await res.text();
-      if (!html.includes(PACKAGE)) return "Play listing page does not show RentMate";
-      return null;
-    }
+    if (channel !== "apk") return PLAY_DISABLED;
     const r = await downloadLimited(fetchFn, url);
     if (!r.body)
       return `release asset is not publicly downloadable (HTTP ${r.status}${r.tooLarge ? ", too large" : ""})`;
@@ -118,6 +139,7 @@ export async function verifyRelease({ apk, trust, trustSha256, expected, fetchFn
     metaProblems.length === 0,
     metaProblems.length ? `missing or invalid: ${metaProblems.join(", ")}` : "",
   );
+  add("channel_supported", e.channel === "apk", e.channel === "play" ? PLAY_DISABLED : "");
 
   const trusted = (trust?.trustedCertSha256 ?? []).map(normHex).filter((h) => h.length === 64);
   const never = Object.keys(trust?.neverTrust ?? {}).map(normHex);
@@ -133,13 +155,26 @@ export async function verifyRelease({ apk, trust, trustSha256, expected, fetchFn
   }
   add("apk_present", true);
   const apkSha256 = sha256(apk);
+  const approval = approvedReleaseProblem(trust, e.versionName, e.versionCode, e.url);
   add(
-    "apk_sha256",
-    !e.apkSha256 || normHex(e.apkSha256) === apkSha256,
-    e.apkSha256 && normHex(e.apkSha256) !== apkSha256
-      ? "file hash differs from the expected hash"
-      : apkSha256,
+    "approved_release",
+    !approval.problem,
+    approval.problem ?? `approved by ${approval.approved.approvedBy}`,
   );
+  const operator = String(e.apkSha256 ?? "").toLowerCase();
+  const approvedHash = approval.approved?.apkSha256 ?? null;
+  const hashProblem = !operator
+    ? "no expected SHA-256 was given (--expect-sha256 from the trusted build record)"
+    : !HEX64.test(operator)
+      ? "the expected SHA-256 is malformed (64 lowercase hex characters)"
+      : !approvedHash
+        ? "no approved SHA-256 to compare with"
+        : operator !== approvedHash
+          ? "the expected SHA-256 differs from the approved release in the trust file"
+          : apkSha256 !== approvedHash
+            ? `the file's SHA-256 ${apkSha256} is not the approved release`
+            : null;
+  add("apk_sha256", !hashProblem, hashProblem ?? apkSha256);
 
   let info = null;
   try {
@@ -197,6 +232,7 @@ export async function verifyRelease({ apk, trust, trustSha256, expected, fetchFn
           apkSize: apk.length,
           signingCertSha256: cert,
           signatureScheme: info.signature.scheme,
+          approvedBy: approval.approved?.approvedBy ?? null,
           trustFileSha256: trustSha256 ?? null,
           verifiedAt: now.toISOString(),
           tool: "scripts/android-release/verify.mjs",
@@ -233,7 +269,7 @@ async function main(argv) {
     versionCode:
       args["version-code"] && /^\d+$/.test(args["version-code"]) ? Number(args["version-code"]) : undefined,
     channel,
-    url: args.url ?? (channel === "play" ? PLAY_URL : undefined),
+    url: args.url,
     apkSha256: args["expect-sha256"],
   };
   const r = await verifyRelease({ apk, trust, trustSha256, expected, fetchFn: globalThis.fetch });

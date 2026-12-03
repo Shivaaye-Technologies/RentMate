@@ -6,15 +6,17 @@
 //   release null                      -> ok, the site shows "Android app coming soon"
 //   release present, any check fails -> the build fails (nothing is published)
 //
-// For a GitHub release asset the file is downloaded again and fully re-verified (hash, v2/v3 signature, trusted
-// signer, package, version). For a Play listing the listing must be public and the recorded signer still trusted.
+// The release must be a GitHub release asset whose version is approved in the current trust file with the same SHA-256;
+// the file is downloaded again and fully re-verified (hash, v2/v3 signature, trusted signer, package, version). Google
+// Play links are refused (PLAY_DISABLED): what Play distributes cannot be compared with the verified file.
 import { readFileSync } from "node:fs";
 import { inspectApk } from "./apk.mjs";
 import {
+  approvedReleaseProblem,
   loadTrust,
   officialUrlProblem,
   PACKAGE,
-  publicAvailabilityProblem,
+  PLAY_DISABLED,
   WEB_MANIFEST_PATH,
 } from "./verify.mjs";
 
@@ -27,6 +29,7 @@ export function manifestProblems(manifest, trust, trustSha256) {
   if (r === null) return [];
   const p = [];
   if (typeof r !== "object") return ["release must be an object or null"];
+  if (r.channel !== "apk") p.push(r.channel === "play" ? PLAY_DISABLED : "channel must be apk");
   if (r.package !== PACKAGE) p.push("package id");
   if (!/^\d+\.\d+\.\d+$/.test(r.versionName ?? "")) p.push("versionName");
   if (!Number.isInteger(r.versionCode) || r.versionCode < 1) p.push("versionCode");
@@ -36,13 +39,18 @@ export function manifestProblems(manifest, trust, trustSha256) {
   const never = Object.keys(trust.neverTrust ?? {});
   if (!trusted.includes(r.signingCertSha256) || never.includes(r.signingCertSha256))
     p.push("signer is not trusted");
+  const approval = approvedReleaseProblem(trust, r.versionName, r.versionCode, r.url);
+  if (approval.problem) p.push(`approval: ${approval.problem}`);
+  else if (approval.approved.apkSha256 !== r.apkSha256) p.push("apkSha256 is not the approved release hash");
   if (r.trustFileSha256 !== trustSha256)
     p.push("trust file changed since verification; verify the release again");
   const urlProblem = officialUrlProblem(r.channel, r.url ?? "", trust, r.versionName);
   if (urlProblem) p.push(`url: ${urlProblem}`);
   const required = [
     "release_metadata",
+    "channel_supported",
     "trust_configured",
+    "approved_release",
     "apk_present",
     "apk_sha256",
     "signature_valid",
@@ -61,10 +69,6 @@ export async function checkWebManifest({ manifest, trust, trustSha256, fetchFn }
   const problems = manifestProblems(manifest, trust, trustSha256);
   if (problems.length || manifest.release === null) return problems;
   const r = manifest.release;
-  if (r.channel === "play") {
-    const a = await publicAvailabilityProblem("play", r.url, r.apkSha256, fetchFn);
-    return a ? [a] : [];
-  }
   try {
     const res = await fetchFn(r.url, { redirect: "follow" });
     if (!res.ok) return [`release asset is not publicly downloadable (HTTP ${res.status})`];

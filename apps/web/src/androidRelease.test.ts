@@ -20,7 +20,9 @@ const GH = "https://github.com/Shivaaye-Technologies/RentMate/releases/download/
 const ALL_CHECKS = Object.fromEntries(
   [
     "release_metadata",
+    "channel_supported",
     "trust_configured",
+    "approved_release",
     "apk_present",
     "apk_sha256",
     "signature_valid",
@@ -32,9 +34,19 @@ const ALL_CHECKS = Object.fromEntries(
     "publicly_available",
   ].map((k) => [k, true]),
 );
-const trust = (certs: string[] = [CERT]): TrustFile => ({
+const approval = (over: Partial<NonNullable<TrustFile["approvedReleases"]>[number]> = {}) => ({
+  versionName: "1.0.0",
+  versionCode: 5,
+  channel: "apk",
+  apkSha256: SHA,
+  approvedBy: "Release Approver",
+  hashSource: "CI build record 123",
+  ...over,
+});
+const trust = (certs: string[] = [CERT], approvedReleases = [approval()]): TrustFile => ({
   package: ANDROID_PACKAGE,
   trustedCertSha256: certs,
+  approvedReleases,
   neverTrust: { ["e".repeat(64)]: "internal" },
   github: { owner: "Shivaaye-Technologies", repo: "RentMate" },
 });
@@ -78,9 +90,27 @@ describe("Android download section", () => {
       url: GH,
       versionName: "1.0.0",
     });
-    expect(androidDownload(manifest({ channel: "play", url: PLAY_STORE_URL }), trust())).toMatchObject({
-      kind: "play",
+  });
+
+  it("never links Google Play, even for RentMate's own listing in a fully verified manifest", () => {
+    expect(androidDownload(manifest({ channel: "play", url: PLAY_STORE_URL }), trust())).toEqual({
+      kind: "soon",
     });
+    const html = renderToStaticMarkup(
+      createElement(AndroidDownload, {
+        download: androidDownload(manifest({ channel: "play", url: PLAY_STORE_URL }), trust()),
+      }),
+    );
+    expect(html).not.toMatch(/play\.google|Google Play/);
+  });
+
+  it("requires the exact release to be approved in the trust file", () => {
+    const soon = (t: TrustFile, m = manifest()) => expect(androidDownload(m, t)).toEqual({ kind: "soon" });
+    soon(trust([CERT], [])); // no approval (today)
+    soon(trust([CERT], [approval({ apkSha256: "b".repeat(64) })])); // approved hash is another file
+    soon(trust([CERT], [approval({ versionCode: 6 })])); // another version approved
+    soon(trust([CERT], [approval({ channel: "play" })]));
+    soon(trust([CERT], [approval(), approval()])); // ambiguous
   });
 
   it("stays 'coming soon' for anything short of that", () => {

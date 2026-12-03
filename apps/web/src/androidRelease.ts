@@ -1,7 +1,9 @@
 /**
  * The website's "RentMate for Android" section. A download link comes ONLY from a release manifest written by
- * scripts/android-release/verify.mjs after it verified the exact APK (SHA-256, full v2/v3 signature, trusted signer
- * certificate, package id, version and versionCode) and confirmed the official URL is publicly serving that file.
+ * scripts/android-release/verify.mjs after it verified the exact APK (SHA-256 equal to the release approved in the
+ * reviewed trust file, full v2/v3 signature, trusted signer certificate, package id, version and versionCode) and
+ * confirmed the official GitHub release asset is publicly serving that file. Google Play links are disabled: what Play
+ * distributes cannot be compared with the verified file.
  * The website build re-runs that check (scripts/android-release/check-web-manifest.mjs) and fails on any mismatch.
  *
  * There is no configuration flag that can turn a link on. With no verified release (today), the section says
@@ -16,7 +18,9 @@ export const PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${A
 
 const REQUIRED_CHECKS = [
   "release_metadata",
+  "channel_supported",
   "trust_configured",
+  "approved_release",
   "apk_present",
   "apk_sha256",
   "signature_valid",
@@ -46,12 +50,18 @@ export type TrustFile = {
   trustedCertSha256: string[];
   neverTrust?: Record<string, string>;
   github?: { owner: string; repo: string };
+  approvedReleases?: {
+    versionName: string;
+    versionCode: number;
+    channel: string;
+    apkSha256: string;
+    approvedBy: string;
+    hashSource: string;
+  }[];
 };
 
 export type AndroidDownload =
-  | { kind: "play"; url: string; versionName: string }
-  | { kind: "apk"; url: string; sha256: string; versionName: string; versionCode: number }
-  | { kind: "soon" };
+  { kind: "apk"; url: string; sha256: string; versionName: string; versionCode: number } | { kind: "soon" };
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -106,7 +116,11 @@ export function androidDownload(
   if (!r) return { kind: "soon" };
   const trusted = (trust.trustedCertSha256 ?? []).map((h) => h.toLowerCase().replace(/[^0-9a-f]/g, ""));
   const never = Object.keys(trust.neverTrust ?? {});
+  const approved = (trust.approvedReleases ?? []).filter(
+    (a) => a?.versionName === r.versionName && a?.versionCode === r.versionCode,
+  );
   const verified =
+    r.channel === "apk" &&
     r.package === ANDROID_PACKAGE &&
     trust.package === ANDROID_PACKAGE &&
     /^\d+\.\d+\.\d+$/.test(r.versionName) &&
@@ -116,11 +130,13 @@ export function androidDownload(
     HEX64.test(r.signingCertSha256) &&
     trusted.includes(r.signingCertSha256) &&
     !never.includes(r.signingCertSha256) &&
+    approved.length === 1 &&
+    approved[0].channel === "apk" &&
+    approved[0].apkSha256 === r.apkSha256 &&
     REQUIRED_CHECKS.every((k) => r.checks?.[k] === true);
   if (!verified) return { kind: "soon" };
-  if (r.channel === "play" && isOfficialPlayUrl(r.url))
-    return { kind: "play", url: r.url, versionName: r.versionName };
-  if (r.channel === "apk" && isOfficialApkUrl(r.url, trust, r.versionName)) {
+  // Google Play links are disabled (see scripts/android-release/verify.mjs PLAY_DISABLED).
+  if (isOfficialApkUrl(r.url, trust, r.versionName)) {
     return {
       kind: "apk",
       url: r.url,

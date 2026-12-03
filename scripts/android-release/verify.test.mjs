@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { inspectApk } from "./apk.mjs";
 import { checkWebManifest, manifestProblems } from "./check-web-manifest.mjs";
 import { buildApk, buildZip, buildManifestXml, hasOpenssl, makeSigner, signZip } from "./testkit.mjs";
-import { loadTrust, PACKAGE, PLAY_URL, verifyRelease, WEB_MANIFEST_PATH } from "./verify.mjs";
+import { loadTrust, PACKAGE, PLAY_DISABLED, PLAY_URL, verifyRelease, WEB_MANIFEST_PATH } from "./verify.mjs";
 
 const skip = hasOpenssl() ? false : "openssl is needed to create throwaway test keys";
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -31,11 +31,42 @@ const fakeFetch = (files) => async (url) => {
 };
 const expected = (over = {}) => ({ versionName: "1.0.0", versionCode: 5, channel: "apk", url: GH, ...over });
 const failed = (r) => r.checks.filter((c) => !c.ok).map((c) => c.id);
+/** The trust file with this exact APK approved for a version, as the founder would record it from the build output. */
+const approve = (trust, apk, over = {}) => ({
+  ...trust,
+  approvedReleases: [
+    ...(trust.approvedReleases ?? []),
+    {
+      versionName: "1.0.0",
+      versionCode: 5,
+      channel: "apk",
+      apkSha256: sha(apk),
+      approvedBy: "Release Approver",
+      approvedAt: "2026-12-03",
+      hashSource: "CI build record 123: artifact SHA-256",
+      ...over,
+    },
+  ],
+});
+/**
+ * verifyRelease with the release approved in the trust file and the operator's expected hash both taken from the
+ * genuine build (the normal, correct procedure), unless a test overrides them.
+ */
+const verify = ({ apk, trust, expected: e = expected(), approved = true, ...rest }) =>
+  verifyRelease({
+    apk,
+    trust:
+      approved && apk
+        ? approve(trust, apk, { versionName: e.versionName, versionCode: e.versionCode })
+        : trust,
+    expected: { apkSha256: apk ? sha(apk) : undefined, ...e },
+    ...rest,
+  });
 
 describe("APK release verification", { skip }, () => {
   it("passes a genuine release end to end and writes a manifest", async () => {
     const apk = buildApk({ signers: [{ signer }] });
-    const r = await verifyRelease({
+    const r = await verify({
       apk,
       trust: trustFor(signer.certSha256),
       trustSha256: "t".repeat(64),
@@ -62,7 +93,7 @@ describe("APK release verification", { skip }, () => {
     const apk = buildApk({ signers: [{ signer }] });
     const i = apk.indexOf(Buffer.from("fake classes"));
     apk[i] ^= 0x20;
-    const r = await verifyRelease({
+    const r = await verify({
       apk,
       trust: trustFor(signer.certSha256),
       expected: expected(),
@@ -118,7 +149,7 @@ describe("APK release verification", { skip }, () => {
 
   it("rejects a valid APK signed with a different (untrusted) certificate", async () => {
     const apk = buildApk({ signers: [{ signer: other }] });
-    const r = await verifyRelease({
+    const r = await verify({
       apk,
       trust: trustFor(signer.certSha256),
       expected: expected(),
@@ -131,7 +162,7 @@ describe("APK release verification", { skip }, () => {
     const apk = buildApk({ signers: [{ signer }] });
     const trust = trustFor(signer.certSha256);
     trust.neverTrust[signer.certSha256] = "internal builds";
-    const r = await verifyRelease({ apk, trust, expected: expected(), fetchFn: fakeFetch({ [GH]: apk }) });
+    const r = await verify({ apk, trust, expected: expected(), fetchFn: fakeFetch({ [GH]: apk }) });
     assert.ok(failed(r).includes("trust_configured"));
     assert.ok(failed(r).includes("signer_trusted"));
   });
@@ -140,14 +171,23 @@ describe("APK release verification", { skip }, () => {
     const apk = buildApk({ signers: [{ signer }] });
     const { trust } = loadTrust();
     assert.deepEqual(trust.trustedCertSha256, []);
-    const r = await verifyRelease({ apk, trust, expected: expected(), fetchFn: fakeFetch({ [GH]: apk }) });
+    assert.deepEqual(trust.approvedReleases, []);
+    const r = await verify({
+      apk,
+      trust,
+      approved: false,
+      expected: expected(),
+      fetchFn: fakeFetch({ [GH]: apk }),
+    });
     assert.equal(r.ok, false);
     assert.ok(failed(r).includes("trust_configured"));
+    assert.ok(failed(r).includes("approved_release"));
+    assert.ok(failed(r).includes("apk_sha256"));
   });
 
   it("rejects an incorrect package id", async () => {
     const apk = buildApk({ signers: [{ signer }], packageName: "com.shivaayetechnologies.rentmate.debug" });
-    const r = await verifyRelease({
+    const r = await verify({
       apk,
       trust: trustFor(signer.certSha256),
       expected: expected(),
@@ -158,7 +198,7 @@ describe("APK release verification", { skip }, () => {
 
   it("rejects a version or versionCode that is not the intended release", async () => {
     const apk = buildApk({ signers: [{ signer }], versionCode: 4, versionName: "0.9.0" });
-    const r = await verifyRelease({
+    const r = await verify({
       apk,
       trust: trustFor(signer.certSha256),
       expected: expected(),
@@ -169,7 +209,7 @@ describe("APK release verification", { skip }, () => {
 
   it("rejects an incorrect expected hash", async () => {
     const apk = buildApk({ signers: [{ signer }] });
-    const r = await verifyRelease({
+    const r = await verify({
       apk,
       trust: trustFor(signer.certSha256),
       expected: expected({ apkSha256: "0".repeat(64) }),
@@ -180,14 +220,14 @@ describe("APK release verification", { skip }, () => {
 
   it("rejects missing metadata and a missing APK", async () => {
     const apk = buildApk({ signers: [{ signer }] });
-    const r = await verifyRelease({
+    const r = await verify({
       apk,
       trust: trustFor(signer.certSha256),
       expected: { channel: "apk", url: GH },
       fetchFn: fakeFetch({ [GH]: apk }),
     });
     assert.ok(failed(r).includes("release_metadata"));
-    const none = await verifyRelease({ apk: null, trust: trustFor(signer.certSha256), expected: expected() });
+    const none = await verify({ apk: null, trust: trustFor(signer.certSha256), expected: expected() });
     assert.ok(failed(none).includes("apk_present"));
     assert.equal(none.manifest, null);
   });
@@ -218,7 +258,7 @@ describe("APK release verification", { skip }, () => {
   it("rejects inaccessible or mismatched release URLs", async () => {
     const apk = buildApk({ signers: [{ signer }] });
     const trust = trustFor(signer.certSha256);
-    const run = (fetchFn, over) => verifyRelease({ apk, trust, expected: expected(over), fetchFn });
+    const run = (fetchFn, over) => verify({ apk, trust, expected: expected(over), fetchFn });
     assert.deepEqual(failed(await run(fakeFetch({ [GH]: 404 }))), ["publicly_available"]);
     assert.deepEqual(failed(await run(fakeFetch({}))), ["publicly_available"]);
     assert.deepEqual(
@@ -241,35 +281,154 @@ describe("APK release verification", { skip }, () => {
     }
   });
 
-  it("requires a Play listing to be public before its link is used", async () => {
+  it("disables Google Play links, for RentMate's own listing and for unrelated ones", async () => {
     const apk = buildApk({ signers: [{ signer }] });
     const trust = trustFor(signer.certSha256);
-    const listing = `${PLAY_URL}&hl=en_US`;
-    const run = (files) =>
-      verifyRelease({
+    for (const url of [PLAY_URL, "https://play.google.com/store/apps/details?id=com.other.app"]) {
+      // Even a public listing that shows the package proves nothing about the file Play distributes.
+      const files = {
+        [url]: `<html>RentMate ${PACKAGE}</html>`,
+        [`${url}&hl=en_US`]: `<html>${PACKAGE}</html>`,
+      };
+      const r = await verify({
         apk,
         trust,
-        expected: expected({ channel: "play", url: PLAY_URL }),
+        expected: expected({ channel: "play", url }),
         fetchFn: fakeFetch(files),
       });
-    assert.deepEqual(failed(await run({ [listing]: 404 })), ["publicly_available"]);
-    assert.deepEqual(
-      failed(await run({ [listing]: "<html>We're sorry, the requested URL was not found</html>" })),
-      ["publicly_available"],
-    );
-    assert.deepEqual(failed(await run({ [listing]: `<html>RentMate ${PACKAGE}</html>` })), []);
+      assert.equal(r.ok, false, url);
+      assert.equal(r.manifest, null);
+      assert.deepEqual(failed(r), ["channel_supported", "official_url", "publicly_available"], url);
+      assert.equal(r.checks.find((c) => c.id === "channel_supported").detail, PLAY_DISABLED);
+    }
+  });
+});
+
+describe("the APK hash must come from a trusted, independent record", { skip }, () => {
+  const run = (apk, opts) =>
+    verifyRelease({ apk, expected: expected(), fetchFn: fakeFetch({ [GH]: apk }), ...opts });
+
+  it("fails when the operator gives no expected hash, or a malformed one", async () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    const trust = approve(trustFor(signer.certSha256), apk);
+    for (const apkSha256 of [undefined, "", "XYZ", sha(apk).toUpperCase().slice(0, 63), `${sha(apk)}00`]) {
+      const r = await run(apk, { trust, expected: expected({ apkSha256 }) });
+      assert.deepEqual(failed(r), ["apk_sha256"], String(apkSha256));
+      assert.equal(r.manifest, null);
+    }
+  });
+
+  it("fails when the trust file approves no release for this version (a computed hash is not proof)", async () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    const r = await run(apk, {
+      trust: trustFor(signer.certSha256),
+      expected: expected({ apkSha256: sha(apk) }),
+    });
+    assert.deepEqual(failed(r), ["approved_release", "apk_sha256"]);
+  });
+
+  it("fails when the file is not the approved release, even if the operator's hash agrees with the approval", async () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    // Same signer and version, different bytes.
+    const genuineBuild = buildApk({
+      signers: [{ signer }],
+      extraFiles: [{ name: "assets/build.txt", data: Buffer.from("genuine build") }],
+    });
+    assert.notEqual(sha(apk), sha(genuineBuild));
+    const trust = approve(trustFor(signer.certSha256), genuineBuild);
+    const r = await run(apk, { trust, expected: expected({ apkSha256: sha(genuineBuild) }) });
+    assert.deepEqual(failed(r), ["apk_sha256"]);
+    assert.match(r.checks.find((c) => c.id === "apk_sha256").detail, /is not the approved release/);
+  });
+
+  it("fails when the operator's hash and the approved hash disagree", async () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    const trust = approve(trustFor(signer.certSha256), apk);
+    const r = await run(apk, { trust, expected: expected({ apkSha256: "1".repeat(64) }) });
+    assert.deepEqual(failed(r), ["apk_sha256"]);
+  });
+
+  it("refuses an approved hash taken from the release asset itself", async () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    for (const hashSource of [
+      `sha256sum of ${GH}`,
+      "https://github.com/Shivaaye-Technologies/RentMate/releases/download/v1.0.0/x.apk",
+    ]) {
+      const trust = approve(trustFor(signer.certSha256), apk, { hashSource });
+      const r = await run(apk, { trust, expected: expected({ apkSha256: sha(apk) }) });
+      assert.deepEqual(failed(r), ["approved_release", "apk_sha256"], hashSource);
+    }
+  });
+
+  it("refuses incomplete, malformed or ambiguous approvals", async () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    const base = trustFor(signer.certSha256);
+    for (const over of [
+      { approvedBy: "" },
+      { hashSource: " " },
+      { apkSha256: "not-a-hash" },
+      { channel: "play" },
+      { versionCode: 6 },
+    ]) {
+      const r = await run(apk, {
+        trust: approve(base, apk, over),
+        expected: expected({ apkSha256: sha(apk) }),
+      });
+      assert.ok(failed(r).includes("approved_release"), JSON.stringify(over));
+      assert.equal(r.manifest, null);
+    }
+    const twice = approve(approve(base, apk), apk);
+    const r = await run(apk, { trust: twice, expected: expected({ apkSha256: sha(apk) }) });
+    assert.ok(failed(r).includes("approved_release"));
+  });
+
+  it("fails when the verification source is unreachable or serves another file", async () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    const trust = approve(trustFor(signer.certSha256), apk);
+    const e = expected({ apkSha256: sha(apk) });
+    const other500 = async () => new Response("boom", { status: 500 });
+    const timeout = async () => {
+      throw new Error("The operation was aborted due to timeout");
+    };
+    const mismatched = buildApk({
+      signers: [{ signer }],
+      extraFiles: [{ name: "assets/build.txt", data: Buffer.from("another build") }],
+    });
+    for (const fetchFn of [
+      fakeFetch({ [GH]: 404 }),
+      other500,
+      timeout,
+      fakeFetch({ [GH]: mismatched }),
+      undefined,
+    ]) {
+      const r = await run(apk, { trust, expected: e, fetchFn });
+      assert.deepEqual(failed(r), ["publicly_available"]);
+      assert.equal(r.manifest, null);
+    }
+  });
+
+  it("passes only when approval, operator hash, file, signer and live asset all agree", async () => {
+    const apk = buildApk({ signers: [{ signer }] });
+    const r = await run(apk, {
+      trust: approve(trustFor(signer.certSha256), apk),
+      trustSha256: "t".repeat(64),
+      expected: expected({ apkSha256: sha(apk) }),
+    });
+    assert.deepEqual(failed(r), []);
+    assert.equal(r.manifest.release.approvedBy, "Release Approver");
+    assert.equal(r.manifest.release.apkSha256, sha(apk));
   });
 });
 
 describe("website build gate", { skip }, () => {
   const genuine = async () => {
     const apk = buildApk({ signers: [{ signer }] });
-    const trust = trustFor(signer.certSha256);
+    const trust = approve(trustFor(signer.certSha256), apk);
     const r = await verifyRelease({
       apk,
       trust,
       trustSha256: "a".repeat(64),
-      expected: expected(),
+      expected: expected({ apkSha256: sha(apk) }),
       fetchFn: fakeFetch({ [GH]: apk }),
     });
     return { apk, trust, manifest: r.manifest };
@@ -324,5 +483,22 @@ describe("website build gate", { skip }, () => {
       )[0].match(/not publicly downloadable/),
     );
     void apk;
+  });
+
+  it("refuses a manifest whose release is not approved in the current trust file, or that points at Play", async () => {
+    const { trust, manifest } = await genuine();
+    const tA = "a".repeat(64);
+    // The approval was removed from the trust file after verification.
+    const revoked = { ...trust, approvedReleases: [] };
+    assert.ok(manifestProblems(manifest, revoked, tA).some((p) => /approval: no approved release/.test(p)));
+    // The manifest's hash was edited to another (validly formatted) value.
+    const edited = structuredClone(manifest);
+    edited.release.apkSha256 = "c".repeat(64);
+    assert.ok(manifestProblems(edited, trust, tA).includes("apkSha256 is not the approved release hash"));
+    // A hand-written Play manifest is refused whatever it claims.
+    const play = structuredClone(manifest);
+    play.release.channel = "play";
+    play.release.url = PLAY_URL;
+    assert.ok(manifestProblems(play, trust, tA).includes(PLAY_DISABLED));
   });
 });

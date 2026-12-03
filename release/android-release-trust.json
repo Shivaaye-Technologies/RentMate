@@ -1,10 +1,23 @@
 {
-  "comment": "Trusted values for a PUBLIC Android release. Reviewed like code. A release passes only if its signer certificate SHA-256 is listed here. Certificates are public; never put keys or passwords in this file. Empty until the founder approves the production (or Google Play app-signing) certificate, so every release fails closed and the website shows 'coming soon'.",
+  "comment": "Trusted values for a PUBLIC Android release. Reviewed like code; certificates and hashes are public, never put keys or passwords here. A release passes only if its signer certificate SHA-256 is in trustedCertSha256 AND its exact version, versionCode and APK SHA-256 are listed in approvedReleases, recorded from a trusted build record (never from the release asset itself). Both lists are empty until the founder approves the release certificate and a release, so every release fails closed and the website shows 'coming soon'. Google Play links are disabled.",
   "package": "com.shivaayetechnologies.rentmate",
   "trustedCertSha256": [],
+  "approvedReleases": [],
+  "approvedReleasesFormat": {
+    "versionName": "1.0.0",
+    "versionCode": 1,
+    "channel": "apk",
+    "apkSha256": "<64 lowercase hex: from the trusted build record, e.g. the CI or EAS build output>",
+    "approvedBy": "<name of the person approving the release>",
+    "approvedAt": "<ISO date>",
+    "hashSource": "<where the hash was recorded, e.g. 'EAS build <id> artifact SHA-256' (not the GitHub release asset)>"
+  },
   "neverTrust": {
     "60a12fd8cee760c3c4fa61accf3ff0af44a2f8c9ceb491391df97111eaabdc44": "EAS keystore used for internal development/staging/preview builds (docs/ANDROID_APK_SIGNING.md)",
     "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c": "React Native public template debug key: anyone can sign with it"
   },
-  "github": { "owner": "Shivaaye-Technologies", "repo": "RentMate" }
+  "github": {
+    "owner": "Shivaaye-Technologies",
+    "repo": "RentMate"
+  }
 }
