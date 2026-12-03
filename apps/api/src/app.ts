@@ -259,7 +259,8 @@ export function createApp({
   app.disable("x-powered-by");
   app.set("trust proxy", config.TRUST_PROXY ?? (config.NODE_ENV === "production" ? 1 : 0));
   app.use(helmet());
-  app.use(cors({ origin: config.CORS_ORIGINS }));
+  // Date is exposed so the website can judge sign-in expiry by the server clock, not a possibly wrong device clock.
+  app.use(cors({ origin: config.CORS_ORIGINS, exposedHeaders: ["Date"] }));
   // Before the JSON parser: the webhook signature covers the raw body. Not behind requireAuth: LiveKit signs it.
   app.use(
     "/api/v1/live/webhook",

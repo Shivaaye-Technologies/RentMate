@@ -307,6 +307,17 @@ describe("loadConfig", () => {
     expect(c.LIVEKIT_API_SECRET).toBe(secrets.LIVEKIT_API_SECRET);
     expect(Object.keys(c)).not.toContain("toJSON");
   });
+  it("exposes only the Date header to the website, so sign-in expiry is judged by the server clock", async () => {
+    const c = loadConfig({ NODE_ENV: "test", CORS_ORIGINS: "https://rentmate.example" });
+    const app = createApp({ config: c, verifyToken: verifier, storeFor: () => new MemoryProfileStore() });
+    const res = await request(app).get("/api/v1/matches").set("Origin", "https://rentmate.example");
+    expect(res.status).toBe(401);
+    expect(res.headers["access-control-allow-origin"]).toBe("https://rentmate.example");
+    expect(res.headers["access-control-expose-headers"]).toBe("Date");
+    expect(res.headers.date).toBeTruthy();
+    const other = await request(app).get("/health").set("Origin", "https://evil.example");
+    expect(other.headers["access-control-allow-origin"]).toBeUndefined();
+  });
   it("parses CORS origins", () => {
     expect(loadConfig({ CORS_ORIGINS: "https://a.com, https://b.com" }).CORS_ORIGINS).toEqual([
       "https://a.com",

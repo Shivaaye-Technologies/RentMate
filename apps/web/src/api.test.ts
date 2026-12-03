@@ -5,6 +5,7 @@ import {
   discoverEmptyState,
   DiscoverError,
   fetchDiscover,
+  serverNow,
   unauthorizedError,
 } from "./api";
 
@@ -100,6 +101,29 @@ describe("401 from the API", () => {
     expect(unauthorizedError(Math.floor(now / 1000) + 10, now)).toMatchObject({ status: 401 });
     expect(unauthorizedError(null, now)).toMatchObject({ status: 401 });
   });
+  it("judges expiry by the server's clock, not a wrong device clock", async () => {
+    const serverTime = Date.parse("2026-12-03T12:00:00Z");
+    const tokenExpiry = serverTime / 1000 + 3600; // valid for an hour by the server's clock
+    const withDate = (async () =>
+      new Response(JSON.stringify({ error: "Invalid" }), {
+        status: 401,
+        headers: { date: new Date(serverTime).toUTCString() },
+      })) as unknown as typeof fetch;
+    // Whatever the device clock says (here: years ahead), the server's Date header decides.
+    const realNow = Date.now;
+    Date.now = () => serverTime + 5 * 365 * 24 * 3600 * 1000;
+    try {
+      const err = await fetchDiscover("t", withDate, "x", tokenExpiry).catch(
+        (e: Error & { status: number }) => e,
+      );
+      expect(err).toMatchObject({ status: 503 });
+    } finally {
+      Date.now = realNow;
+    }
+    expect(serverNow({ headers: new Headers({ date: "garbage" }) }, 42)).toBe(42);
+    expect(serverNow({ headers: new Headers() }, 42)).toBe(42);
+  });
+
   it("never refreshes or retries on its own (no loop)", async () => {
     let calls = 0;
     const f = (async () => {

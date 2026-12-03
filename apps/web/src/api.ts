@@ -94,6 +94,18 @@ export function unauthorizedError(expiresAtSec: number | null | undefined, now =
   return new DiscoverError("Your session has expired. Please sign in again.", 401);
 }
 
+/**
+ * The time to judge token expiry by: the API's own Date header when present and sane, so a wrong device clock (set
+ * hours ahead or behind) cannot turn "server problem" into "session expired" or the reverse. Falls back to the device.
+ */
+export function serverNow(
+  res: { headers?: { get(name: string): string | null } },
+  deviceNow = Date.now(),
+): number {
+  const t = Date.parse(res.headers?.get("date") ?? "");
+  return Number.isFinite(t) && t > Date.UTC(2020, 0, 1) ? t : deviceNow;
+}
+
 /** Ranked people to discover, from the API's matching engine. Never hides a failure. */
 export async function fetchDiscover(
   token: string,
@@ -115,7 +127,7 @@ export async function fetchDiscover(
     summary?: DiscoverSummary;
     error?: string;
   } | null;
-  if (res.status === 401) throw unauthorizedError(expiresAtSec);
+  if (res.status === 401) throw unauthorizedError(expiresAtSec, serverNow(res));
   if (!res.ok) {
     const detail = body?.error ? `${body.error}` : "The server could not load profiles";
     throw new DiscoverError(`${detail} (error ${res.status}). Please try again.`, res.status);
