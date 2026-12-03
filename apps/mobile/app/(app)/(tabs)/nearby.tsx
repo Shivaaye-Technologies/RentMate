@@ -3,8 +3,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { Chip, ChipRow, TopBar } from "../../../src/components/kit";
 import { PeopleGrid } from "../../../src/components/PeopleGrid";
+import { NearbyRadar } from "../../../src/components/NearbyRadar";
+import { applyFilters, distanceRange, topInterests, type NearbyFilters } from "../../../src/lib/nearbyView";
 import { loadFeed } from "../../../src/lib/feed";
-import { distanceText, type Person } from "../../../src/lib/people";
+import { type Person } from "../../../src/lib/people";
 import { UnlockMore } from "../../../src/components/UnlockMore";
 import { LAUNCH_CITIES, areaFor, locationUpdate, type LaunchCity } from "../../../src/lib/cities";
 import { previewFor, useIsSubscriber } from "../../../src/lib/plan";
@@ -34,6 +36,12 @@ export default function Nearby() {
   const [picking, setPicking] = useState(false);
   const [pickCity, setPickCity] = useState<LaunchCity["city"]>("Delhi");
   const [saving, setSaving] = useState(false);
+  const [view, setView] = useState<"map" | "list">("map");
+  const [filters, setFilters] = useState<NearbyFilters>({
+    interest: null,
+    verifiedOnly: false,
+    lookingFor: null,
+  });
 
   useEffect(() => {
     if (!supabase) return;
@@ -71,24 +79,28 @@ export default function Nearby() {
 
   useFocusEffect(
     useCallback(() => {
-      if (people !== null) return;
+      if (people !== null || error) return;
       void loadFeed()
         .then(setPeople)
         .catch((e) => {
           setError(e instanceof Error ? e.message : "Could not load people around you.");
-          setPeople([]);
         });
-    }, [people]),
+    }, [people, error]),
   );
 
   const max = RINGS.find((r) => r.key === ring)!.max;
   const shown = useMemo(
     () =>
-      (people ?? [])
+      applyFilters(people ?? [], filters)
         .filter((p) => (max === Infinity ? true : p.distanceKm !== null && p.distanceKm <= max))
         .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999)),
-    [people, max],
+    [people, max, filters],
   );
+  const interests = useMemo(() => topInterests(people ?? []), [people]);
+  const retry = () => {
+    setError(null);
+    setPeople(null);
+  };
   const withDistance = (people ?? []).filter((p) => p.distanceKm !== null).length;
   const preview = previewFor(shown, subscriber);
 
@@ -159,21 +171,63 @@ export default function Nearby() {
           <Chip key={r.key} label={r.label} selected={ring === r.key} onPress={() => setRing(r.key)} />
         ))}
       </ChipRow>
-      {error ? <Notice kind="error">{error}</Notice> : null}
-      {people === null ? (
+      <ChipRow>
+        <Chip
+          label="Verified"
+          selected={filters.verifiedOnly}
+          onPress={() => setFilters((f) => ({ ...f, verifiedOnly: !f.verifiedOnly }))}
+        />
+        {(["friendship", "relationship"] as const).map((l) => (
+          <Chip
+            key={l}
+            label={l === "friendship" ? "Friendship" : "Relationship"}
+            selected={filters.lookingFor === l}
+            onPress={() => setFilters((f) => ({ ...f, lookingFor: f.lookingFor === l ? null : l }))}
+          />
+        ))}
+        {interests.map((i) => (
+          <Chip
+            key={i}
+            label={i}
+            selected={filters.interest === i}
+            onPress={() => setFilters((f) => ({ ...f, interest: f.interest === i ? null : i }))}
+          />
+        ))}
+      </ChipRow>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        {(["map", "list"] as const).map((v) => (
+          <View key={v} style={{ flex: 1 }}>
+            <Button
+              label={v === "map" ? "Map" : "List"}
+              kind={view === v ? "primary" : "plain"}
+              onPress={() => setView(v)}
+            />
+          </View>
+        ))}
+      </View>
+      {error ? (
+        <View style={{ gap: 8 }}>
+          <Notice kind="error">{error}</Notice>
+          <Button label="Try again" kind="plain" onPress={retry} />
+        </View>
+      ) : null}
+      {people === null && !error ? (
         <ActivityIndicator accessibilityLabel="Finding people around you" color={c.text} size="large" />
       ) : null}
       {people && !error && shown.length === 0 ? (
         <Body muted>
           {people.length === 0
             ? "Nobody is in your Discover feed right now. Try wider preferences or check back later."
-            : "Nobody in this range right now. Try a wider ring."}
+            : "Nobody matches here right now. Try a wider ring or fewer filters."}
         </Body>
       ) : null}
-      <PeopleGrid
-        people={preview.visible}
-        caption={(p) => distanceText(p.distanceKm) ?? p.details.city ?? undefined}
-      />
+      {view === "map" && shown.length ? <NearbyRadar people={preview.visible} /> : null}
+      {view === "list" ? (
+        <PeopleGrid
+          people={preview.visible}
+          caption={(p) => distanceRange(p.distanceKm) ?? p.details.city ?? undefined}
+        />
+      ) : null}
       <UnlockMore locked={preview.locked} />
       <View style={{ height: 8 }} />
     </Screen>
