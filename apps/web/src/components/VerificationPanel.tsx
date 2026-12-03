@@ -7,6 +7,7 @@ import {
   isMissingRpc,
   progress,
   statesFromBooleans,
+  verificationKinds,
   type CheckKind,
   type CheckState,
 } from "../verificationStates";
@@ -38,8 +39,7 @@ export function VerificationPanel({ me, companion: forced }: { me?: string; comp
       ]);
       if (!live) return;
       setHasCompanionProfile(!!own.data);
-      const kinds: CheckKind[] =
-        (forced ?? !!own.data) ? ["phone", "email", "selfie", "government_id"] : ["phone", "email", "selfie"];
+      const kinds: CheckKind[] = verificationKinds(forced ?? !!own.data);
       const st = error
         ? null
         : (((Array.isArray(data) ? data[0] : data) as VerificationStatus | null) ?? null);

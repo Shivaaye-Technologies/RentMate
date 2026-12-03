@@ -12,6 +12,7 @@ import {
   normaliseIndianMobile,
   progress,
   statesFromBooleans,
+  verificationKinds,
   type CheckKind,
   type CheckState,
 } from "../../src/lib/verificationView";
@@ -69,11 +70,9 @@ export default function Verification() {
     ]);
     setLoading(false);
     const row = (Array.isArray(cp.data) ? cp.data[0] : cp.data) as Eligibility | null;
-    const isCompanion = Boolean(!cp.error && own.data && row);
-    setCompanion(isCompanion ? row : null);
-    const kinds: CheckKind[] = isCompanion
-      ? ["phone", "email", "selfie", "government_id"]
-      : ["phone", "email", "selfie"];
+    // The eligibility card needs the lookup; the list of checks does not (same rule as the website).
+    setCompanion(!cp.error && own.data && row ? row : null);
+    const kinds: CheckKind[] = verificationKinds(Boolean(own.data));
     const st = (Array.isArray(s.data) ? s.data[0] : s.data) as VerificationStatus | null;
     setStatus(s.error ? null : st);
     if (!p.error) return setStates(checkStates(p.data as { kind: string; state: string }[], kinds));

@@ -51,3 +51,12 @@ export function progress(states: Record<string, CheckState>): { done: number; to
 export function isMissingRpc(e: { code?: string; message?: string } | null): boolean {
   return e?.code === "PGRST202" || /could not find the function/i.test(e?.message ?? "");
 }
+
+/**
+ * Which checks a member is shown, on the website and Android alike. A member with a companion profile is always shown
+ * the government ID check, even if the eligibility lookup failed: a failed lookup must never shrink the list and make
+ * someone look fully verified ("3 of 3") while an ID check is still owed. The server decides eligibility either way.
+ */
+export function verificationKinds(hasCompanionProfile: boolean): CheckKind[] {
+  return hasCompanionProfile ? ["phone", "email", "selfie", "government_id"] : ["phone", "email", "selfie"];
+}
