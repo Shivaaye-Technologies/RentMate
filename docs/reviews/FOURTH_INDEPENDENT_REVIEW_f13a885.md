@@ -37,7 +37,8 @@ Date: 2026-12-04 (IST). Read-only review in a fresh standalone clone (`/home/cla
   unpunctuated message makes the member's following messages refused (seen in a trigger run).
 - **L3. Rollback order contradicts itself** (`docs/DEPLOYMENT_MIGRATION_ORDER.md:157`): it lists "... 10, 9, 7, then 6
   and 5" past migration 8, which has no script, while saying to stop at it.
-- **L4. Row 5 understates data loss** (line 123): the meeting-place rollback also drops 8 columns of
+- **L4. Row 5 understates data loss** (line 123): the meeting-place rollback also drops 8 more columns (10 in all; see
+  the correction below) of
   `public.bookings`; its refusals happen when constraints are re-added after the drops, so it is safe only inside one
   transaction.
 - **L5. The history-row delete does not check that it deleted anything** (line 173).
@@ -67,3 +68,10 @@ Blocked: live EAS, GitHub private settings, staging and PostgreSQL 17.
 Recommendation: **not safe for staging rehearsal**; public release blocked pending external verification.
 
 Probe corpus: `docs/reviews/evidence/fourth-review-contact-probes.json`.
+
+## Correction after review (fix branch `fix/fourth-review-f13a885`)
+
+L4 said "8 columns". Parsing `docs/rollback/20261201_booking_meeting_place.rollback.sql` shows **ten** `drop column`
+statements on `public.bookings`: nine added by migration 5 and `meeting_coords_cached_at` added by migration 6. Row 5
+now lists all ten, and `apps/web/src/deploymentOrder.test.ts` compares the row with the script so the count cannot
+drift again.

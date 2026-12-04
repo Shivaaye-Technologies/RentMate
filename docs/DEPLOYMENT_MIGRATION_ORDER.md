@@ -121,7 +121,7 @@ transaction column matches whether the script has its own `begin;`/`commit;`, an
 | 2   | `20261130100000_disable_demo_mode`                        | none                                                             | -                  | No                                                                               | **No script**, by design: rolling back would re-enable demo profiles. The migration has its own `begin;`/`commit;` (see "Applying a migration").                           |
 | 3   | `20261130110000_push_device_registry`                     | none                                                             | -                  | Yes: the API registers push devices (`apps/api/src/push/store.ts`)               | **No script.** Creates `push_devices`; undoing it would delete stored device registrations. Backup or forward fix.                                                         |
 | 4   | `20261130120000_push_device_account_switch`               | none                                                             | -                  | Yes: the API calls `register_push_device`                                        | **No script.** Backup or forward fix.                                                                                                                                      |
-| 5   | `20261201100000_booking_meeting_place`                    | `20261201_booking_meeting_place.rollback.sql`                    | none               | Yes: place proposals in booking chat                                             | One script undoes 5 and 6 together. Deletes `booking_place_proposals` and `booking_place_events`; refuses if place notifications, purge runs or the `places` secret exist. |
+| 5   | `20261201100000_booking_meeting_place`                    | `20261201_booking_meeting_place.rollback.sql`                    | none               | Yes: place proposals in booking chat                                             | One script undoes 5 and 6 together. Deletes `booking_place_proposals` and `booking_place_events`; refuses if place notifications, purge runs or the `places` secret exist. | One script undoes 5 and 6 together; **not a rollback step** (below 8). **Destroys data**: drops tables `booking_place_proposals` and `booking_place_events`, and from `public.bookings` the constraint `bookings_meeting_place_shape` and ten columns: `meeting_place_kind`, `meeting_place_id`, `meeting_place_name`, `meeting_place_address`, `meeting_lat`, `meeting_lng`, `meeting_place_type`, `meeting_place_set_at`, `meeting_place_confirmed_at` (from 5) and `meeting_coords_cached_at` (from 6). `meeting_point` stays. Refuses only when re-adding constraints after the drops (place notifications, purge runs, `places` secret), so it must run in one transaction. |
 | 6   | `20261201110000_meeting_place_coordinate_retention`       | `20261201_booking_meeting_place.rollback.sql`                    | none               | Yes: coordinate purge job                                                        | Covered by the script of 5; roll back 5 and 6 together.                                                                                                                    |
 | 7   | `20261201120000_no_show_respects_meetup_evidence_forward` | `20261201_no_show_respects_meetup_evidence_forward.rollback.sql` | none               | Yes: `booking_confirm_meetup`                                                    | On staging this also undoes the original body recorded by row `20261128191440`; keep that row, and note in the ledger that it no longer describes the live functions.      |
 | 8   | `20261202100000_contact_guard_v3_false_positives`         | none                                                             | -                  | No                                                                               | **No script.** The contact-guard chain can be rolled back only down to version 3 (script of 16). Backup or forward fix.                                                    |
@@ -156,31 +156,76 @@ safe only before real data exists; once members have used the feature, prefer a 
    apps are live breaks the booking chat for every member, the same failure as deploying the apps before the
    migration.
 2. **Then migrations, newest first**, one at a time, running the suites `scripts/test-rollback.mjs` names for that step
-   after each: 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 7, then 6 and 5 together. Stop at a migration
-   without a script (8, 4, 3, 2, 1): below it, restore the backup instead. Contact-guard steps are server-only; the
-   apps' own pre-send check mirrors the newest rules, so after a server rollback a message the app allows may be
-   refused by the server, or the reverse. Roll the apps back too if that matters.
-3. Some scripts refuse to run when rolling back would lose records (see Notes). That refusal is not overridden.
+   after each. The executable rollback steps are, in this order:
 
-### Transactions and the migration-history row
+   <!-- rollback-order:start -->
 
-- **Scripts with their own `begin;` ... `commit;`** (16-23): run without `--single-transaction`, which their `commit`
-  would end early: `psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f docs/rollback/<script>`. The script is atomic. After
-  it commits and its suites pass, delete that migration's `supabase_migrations.schema_migrations` row in a separate
-  transaction and update the ledger.
-- **Scripts without them** (5-7, 9-15, including the single-statement 15): run the script and the row deletion as one
-  transaction, so either both happen or neither:
+   23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9
+
+   <!-- rollback-order:end -->
+
+   **Stop at 8.** Migration 8 (`contact_guard_v3_false_positives`) has no rollback script, so script rollback ends
+   after 9. Migrations 7, 6 and 5 have scripts, but they sit below 8: running them would leave 8 applied on top of a
+   schema it was not written for, and deleting their history rows would leave a gap under 8. They are not rollback
+   steps in this process. To undo anything at or below 8, restore the backup taken before applying (prerequisite 1)
+   or ship a reviewed forward fix. `scripts/test-rollback.mjs` still rehearses the scripts of 7 and 5/6 on a scratch
+   database so they stay correct for a restored copy that never received 8; that rehearsal is not permission to run
+   them on staging.
+
+3. Contact-guard steps are server-only; the apps' own pre-send check mirrors the newest rules, so after a server
+   rollback a message the app allows may be refused by the server, or the reverse. Roll the apps back too if that
+   matters.
+4. Some scripts refuse to run when rolling back would lose records (see Notes). That refusal is not overridden.
+
+### Transactions, data loss and the migration-history row
+
+Every step deletes its migration's `supabase_migrations.schema_migrations` row with
+`scripts/rollback/delete-migration-history.sql`. It deletes rows only by exact version **and** name, and raises an
+error, which aborts the psql transaction it runs in, when a named row is missing or recorded under another version or
+name, when the number of rows it would delete differs from the number named, when a newer row would remain (out of
+order), or when a protected row is named. A missing or unexpected row therefore never passes silently. `-v
+ON_ERROR_STOP=1` is required so psql stops at the first error.
+
+- **Scripts without their own `begin;` ... `commit;`** (9-15, including the single-statement 15): run the script and
+  the checked delete as **one** transaction, so either both happen or neither:
 
   ```bash
-  echo "delete from supabase_migrations.schema_migrations where version = :'v';" |
-    psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 --single-transaction -v v=<file version> \
-      -f docs/rollback/<script> -f -
+  psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 --single-transaction \
+    -v migrations=<version>_<name> \
+    -f docs/rollback/<script> -f scripts/rollback/delete-migration-history.sql
   ```
 
-  For the script of 5 and 6, delete both rows (`version in ('20261201100000', '20261201110000')`).
+  `<version>_<name>` is the migration file name without `.sql`, for example
+  `20261203130000_web_token_payments`. If the delete raises, the script's changes are rolled back too; investigate
+  the ledger before retrying.
+
+- **Scripts with their own `begin;` ... `commit;`** (16-23): run without `--single-transaction`, which their `commit`
+  would end early. The script is atomic on its own:
+
+  ```bash
+  psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f docs/rollback/<script>
+  psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 --single-transaction \
+    -v migrations=<version>_<name> -f scripts/rollback/delete-migration-history.sql
+  ```
+
+  The second command runs only after the script has committed and its suites pass. If it raises, the schema is
+  already rolled back but the history row was not changed: stop, re-run the ledger query, and record the mismatch in
+  the ledger before doing anything else. Do not delete the row by hand.
+
+- **The script of 5 and 6 is not a step of this process** (see Order). If a restored copy without 8 ever needs it,
+  it must run in one transaction with both rows
+  (`-v migrations=20261201100000_booking_meeting_place,20261201110000_meeting_place_coordinate_retention`): its
+  refusals come from constraints re-added **after** its drops, so outside one transaction a refusal would leave the
+  tables and columns already dropped.
+
+- **Data loss.** A rollback script removes whatever the migration added, including rows members created since. Scripts
+  marked "Destroys data" in the Notes column delete records permanently; the only way back is the backup. Each step
+  is safe only when the backup taken before applying is still available and you accept losing everything written to
+  the dropped tables and columns since. `--single-transaction` protects against a half-applied step, not against data
+  loss.
 
 - **Never delete** the alias row `20261128191534`, the staging row `20261128191440`, or any row this process did not
-  add. The rollback scripts themselves never touch `schema_migrations`.
+  add; the helper refuses the first two. The rollback scripts themselves never touch `schema_migrations`.
 - The `disable_demo_mode` exception applies to applying migration 2 (its own `begin;`/`commit;`), not to rollback: it
   has no rollback script.
 
