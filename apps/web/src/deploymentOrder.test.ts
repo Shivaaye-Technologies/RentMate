@@ -106,7 +106,9 @@ describe("deployment and migration order document", () => {
 
   it("orders rollbacks newest first, apps first where required", () => {
     const order = doc.slice(doc.indexOf("### Order"), doc.indexOf("### Transactions"));
-    expect(order).toMatch(/22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 7, then 6 and 5 together/);
+    expect(order).toMatch(
+      /23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 7, then 6 and 5 together/,
+    );
     expect(order).toMatch(/c6b169b/);
     const tx = doc.slice(doc.indexOf("### Transactions"));
     expect(tx).toMatch(/Never delete\*\* the alias row `20261128191534`/);

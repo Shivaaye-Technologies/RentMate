@@ -387,11 +387,16 @@ begin
   -- ===== chr(30) separates messages only inside the split check; a member's own chr(30) is a space =====
   r := r || case when private.contact_info('direct payment through the app?' || chr(30) || 'nope') = 'phrase'
                   and private.contact_info_joined('direct payment through the app?' || chr(30) || 'see you at 5') is null
-                  and private.contact_info_joined('direct payment through the app' || chr(30) || 'sucks') = 'phrase'
+                  -- Version 8 joins one turn with chr(31) and separates turns with chr(30); version 7 used chr(30).
+                  and private.contact_info_joined('direct payment through the app'
+                        || case when to_regprocedure('private.contact_rules(text, boolean)') is null then chr(30) else chr(31) end
+                        || 'sucks') = 'phrase'
              then 'ok message boundaries cannot be forged and an unfinished sentence continues into the next message; '
              else 'FAIL message boundary handling; ' end;
   r := r || case when has_function_privilege('authenticated', 'private.contact_info_joined(text, boolean)', 'execute')
-                   or has_function_privilege('anon', 'private.contact_exempt_in_app(text)', 'execute')
+                   -- private.contact_exempt_in_app exists only in version 7 (version 8 drops it).
+                   or (to_regprocedure('private.contact_exempt_in_app(text)') is not null
+                       and has_function_privilege('anon', 'private.contact_exempt_in_app(text)', 'execute'))
              then 'FAIL the v7 helper functions are executable by API roles; '
              else 'ok the v7 helper functions are not executable by API roles; ' end;
 
@@ -488,8 +493,10 @@ begin
   exception when check_violation then r := r || 'ok "nope" after it is refused too; ';
   end;
   insert into public.booking_messages (booking_id, body) values (b4, 'Is direct payment through the app safe?');
-  insert into public.booking_messages (booking_id, body) values (b4, 'See you at 5, I will wait near the gate');
-  r := r || 'ok a finished in-app question does not block the next message; ';
+  -- A courtesy follow-up: version 8 (20261204120000) accepts only courtesy or another in-app sentence here until
+  -- someone replies; version 7 accepted any next message after a finished sentence.
+  insert into public.booking_messages (booking_id, body) values (b4, 'Thanks, see you at 5');
+  r := r || 'ok a finished in-app question does not block a courtesy follow-up; ';
 
   -- ===== Earlier protections are unchanged: contact splits, negation, and the lock =====
   perform set_config('request.jwt.claims', json_build_object('sub', cm, 'role', 'authenticated')::text, true);

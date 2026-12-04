@@ -4,6 +4,7 @@
 //   supabase/tests/contact_guard_v5.sql  <- CONTACT_EXAMPLES .. _V5
 //   supabase/tests/contact_guard_v6.sql  <- CONTACT_EXAMPLES .. _V6 (includes the second review's probe corpus)
 //   supabase/tests/contact_guard_v7.sql  <- CONTACT_EXAMPLES .. _V7 (the third review's negative remarks)
+//   supabase/tests/contact_guard_v8.sql  <- CONTACT_EXAMPLES .. _V8 (the fourth review's probes)
 // node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -29,8 +30,9 @@ const V4 = ["CONTACT_EXAMPLES", "CONTACT_EXAMPLES_V2", "CONTACT_EXAMPLES_V3", "C
 const V5 = [...V4, "CONTACT_EXAMPLES_V5"];
 const V6 = [...V5, "CONTACT_EXAMPLES_V6"];
 const V7 = [...V6, "CONTACT_EXAMPLES_V7"];
+const V8 = [...V7, "CONTACT_EXAMPLES_V8"];
 
-export function examples(names = V7) {
+export function examples(names = V8) {
   const src = readFileSync("apps/web/src/contactGuard.ts", "utf8");
   const rows = [];
   for (const name of names) {
@@ -57,4 +59,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   write(V5, "supabase/tests/contact_guard_v5.template.sql", "supabase/tests/contact_guard_v5.sql");
   write(V6, "supabase/tests/contact_guard_v6.template.sql", "supabase/tests/contact_guard_v6.sql");
   write(V7, "supabase/tests/contact_guard_v7.template.sql", "supabase/tests/contact_guard_v7.sql");
+  write(V8, "supabase/tests/contact_guard_v8.template.sql", "supabase/tests/contact_guard_v8.sql");
 }

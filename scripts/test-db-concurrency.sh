@@ -420,6 +420,25 @@ else
   bad "v7 split race: $sent of 2 stored; second session said: $(tr '\n' ' ' </tmp/race_pay_l.$$)"
 fi
 
-rm -f /tmp/race_pay_[a-l].$$
+# 18. Contact guard v8: the same with sentence punctuation, which version 7 treated as the end of the unit. Sent by M2
+# in a fresh match with CM so earlier cases do not join in.
+"${PSQL[@]}" -d "$DB" -c "insert into public.matches (user_a, user_b) values (least('$M2'::uuid, '$CM'::uuid), greatest('$M2'::uuid, '$CM'::uuid)) on conflict do nothing" >/dev/null 2>&1 || true
+MATCH2=$("${PSQL[@]}" -d "$DB" -c "select id from public.matches where (user_a = '$M2' and user_b = '$CM') or (user_a = '$CM' and user_b = '$M2') limit 1")
+if [ -n "$MATCH2" ]; then
+  as_user "$M2" "insert into public.messages (match_id, sender_id, body) values ('$MATCH2', '$M2', 'direct payment through the app.');" 3 >/tmp/race_pay_m.$$ 2>&1 &
+  sleep 1
+  as_user "$M2" "insert into public.messages (match_id, sender_id, body) values ('$MATCH2', '$M2', 'is way too expensive');" 0 >/tmp/race_pay_n.$$ 2>&1 || true
+  wait
+  sent=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.messages where match_id = '$MATCH2' and sender_id = '$M2'")
+  if [ "$sent" = "1" ] && grep -qi "split across messages" /tmp/race_pay_n.$$; then
+    ok "a punctuated in-app payment sentence and its continuation sent at once: the continuation is refused (v8)"
+  else
+    bad "v8 split race: $sent of 2 stored; first: $(tr '\n' ' ' </tmp/race_pay_m.$$) second: $(tr '\n' ' ' </tmp/race_pay_n.$$)"
+  fi
+else
+  bad "v8 split race: could not create a match between M2 and CM"
+fi
+
+rm -f /tmp/race_pay_[a-n].$$
 rm -f /tmp/race_[a-x].$$
 exit $fail

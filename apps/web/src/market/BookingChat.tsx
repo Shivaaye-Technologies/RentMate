@@ -93,7 +93,9 @@ export function BookingChat({ bookingId, me, open }: { bookingId: string; me: st
     const body = text.trim();
     if (!body) return;
     const own = (view?.messages ?? []).filter((m) => m.sender_id === me && m.kind === "text");
-    const split = findSplitContactInfo(own, body);
+    // A reply from the other person ends the member's turn (contact guard v8, as the database checks it).
+    const others = (view?.messages ?? []).filter((m) => m.sender_id !== me && m.kind === "text");
+    const split = findSplitContactInfo(own, body, Date.now(), others);
     const local = contactProblem(body) ?? (split ? CONTACT_MESSAGES[split] : null);
     if (local) return setSendError(local);
     setBusy(true);

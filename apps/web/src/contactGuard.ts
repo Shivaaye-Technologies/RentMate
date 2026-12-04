@@ -6,7 +6,7 @@
  */
 export type ContactKind = "phone" | "email" | "handle" | "link" | "app" | "phrase";
 
-// Version 7 (supabase/migrations/20261204090000_contact_guard_v7_anchored_exemption.sql, on top of versions 6 to 2).
+// Version 8 (supabase/migrations/20261204120000_contact_guard_v8_whole_sentence.sql, on top of versions 7 to 2).
 // Same steps, same order as the SQL. docs/CONTACT_FILTER_POLICY.md explains each rule and its trade-offs.
 const DIGIT_WORDS =
   "zero|one|two|three|four|five|six|seven|eight|nine|oh|shunya|ek|teen|char|paanch|panch|chhe|saat|aath|nau";
@@ -87,71 +87,91 @@ const PHRASES = new RegExp(
     "|नंबर|नम्बर|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|इंस्टा|टेलीग्राम|ईमेल|ई-मेल",
 );
 
-// v6/v7: direct payment or booking, and "pay me directly", count as moving off the platform. A phrase is exempt only
-// when in-app wording is ATTACHED to it: same clause (no punctuation between), at most three ordinary words apart
-// (but/or/and/lol/not/instead... break it). v7: the in-app wording must also END the message: after it only a short
-// positive word ("safe", "possible", "please"...) and sentence punctuation may follow. Anything else after it ("is way
-// too expensive", "sucks", "? nope", ", sure", an emoji) cancels the exemption, so negative remarks no longer depend
-// on a list of negative words. Each phrase must be exempt on its own: exempt phrases are removed and any remaining
-// one is refused. No phrase is exempt when the message negates the app ("not through the app", "skip the app"),
-// negates the payment phrase ("don't do direct payment"), or carries a joke or rejection marker ("lol", "jk", "nope",
-// "yeah right", "as if", 🙄 😂). docs/CONTACT_FILTER_POLICY.md.
-const DIRECT_PHRASE = "((pay|paying) (me|you) (direct|directly)|direct (payment|deal|booking|contact))";
+// v6-v8: direct payment or booking, and "pay me directly", count as moving off the platform (also written together:
+// "directpayment", plural: "direct payments"). v8: such a phrase is exempt only when its whole sentence unit is an
+// in-app payment sentence, matched from start to end against short lists of allowed words:
+//   [greeting] [lead-in] PHRASE [up to 3 words] IN-APP [noun] [time] [state] [courtesy] [. ! ?] [emoji] [follow-up]
+// e.g. "Hi! Can I pay you directly via the RentMate app?", "Is direct booking possible in the app on Sunday?". A word
+// outside the lists anywhere in the unit ("I hate ...", "Cash beats ...", "... sucks", "... ? nope", 🙃) means no
+// exemption, so negative, rejecting, sarcastic and dismissive wording needs no list of its own. A unit is one message,
+// or in the split check all of the sender's consecutive messages until someone else replies (MESSAGE_BOUNDARY), so
+// punctuation cannot split a remark off. A negation of the app anywhere ("not through the app") still cancels every
+// exemption. docs/CONTACT_FILTER_POLICY.md. The database (private.contact_exempt_unit) uses the same strings.
+const DIRECT_PHRASE =
+  "((pay|paying) ?(me|you) ?(direct|directly)|direct ?(payments?|deals?|bookings?|contact))";
 const DIRECT = new RegExp(
-  `(^|[^a-z0-9])((pay|paying) (me|you) (direct|directly|outside)|direct (payment|deal|booking|contact))${END}`,
+  `(^|[^a-z0-9])((pay|paying) ?(me|you) ?(direct|directly|outside)|direct ?(payments?|deals?|bookings?|contact))${END}`,
 );
-// v7: what may follow the in-app wording, in this order, before the end of the message: an in-app noun ("wallet"), a
-// time ("tomorrow"), a positive state ("is safe", "works for me"), a courtesy word ("please"), sentence punctuation.
+const GREET_WORD =
+  "(hi|hello|hey|ok|okay|sure|yes|yeah|yep|haan|ji|great|cool|thanks|thank you|namaste|no problem|alright|all right|" +
+  "sir|ma'am|madam|dear|good morning|good afternoon|good evening)";
+const LEAD_WORD =
+  "(can't wait for|cant wait for|looking forward to|don't mind|dont mind|do not mind|wouldn't mind|would like|" +
+  "can|could|will|would|should|shall|may|do|does|did|is|are|am|i|we|you|u|it|i'd|i'll|we'd|we'll|i'm|we're|" +
+  "please|pls|plz|kindly|just|also|then|so|prefer|want|wanted|need|have|to|accept|take|make|get|use|try|book|" +
+  "request|a|an|the|my|your|our|this|that|happy|fine|with|go|for|let|let's|lets|me|us|like|kya|hum|main|aap|" +
+  "how|when|where|there|any|way|option|possible|allowed|if|accepting|taking|making|doing)";
+const IN_APP =
+  "( (through|thru|via|in|on|using|inside|within|with) (the |this |our )?" +
+  "(rentmate's|rentmate|app's|app|platform's|platform)( app| platform)?| in-app| (the )?(rentmate|app) (se|mein|me|par|pe))";
+const EMOJI = "( ?(🙂|😊|👍|🙏|😀|😃|✅))*";
 const IN_APP_TAIL =
-  "(?=( (wallet|chat|tokens|checkout|payment|payments|booking|bookings))?" +
-  "( (today|tomorrow|tonight|now|later|this week|next week))?" +
-  "(( (is|are|it's|its|it is))? (safe|secure|fine|ok|okay|easy|easier|possible|allowed|available|supported|enabled|accepted)| works( for me)?)?" +
-  "(,? (please|pls|plz|only|thanks|thank you|then|too|instead))?[ \\t\\r\\n.!?]*$)";
-const ATTACHED_IN_APP = new RegExp(
-  `(^|[^a-z0-9])${DIRECT_PHRASE}` +
-    "( (?!(but|or|and|lol|lmao|haha|jk|not|no|nahi|nah|instead|rather|because|cos|coz|though|except|so)(?![a-z']))[a-z']+){0,3}" +
-    `( (through|thru|via|in|on|using|inside|within) (the |this )?(app|rentmate|platform)| in-app)${END}` +
-    IN_APP_TAIL,
-  "g",
-);
+  "( (token wallet|wallet|chat|tokens|checkout|payment|payments|booking|bookings|feature|option|system))?" +
+  "( (today|tomorrow|tonight|now|later|this week|next week|this weekend|" +
+  "on (the )?(weekend|weekends|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|" +
+  "for (today|tomorrow|tonight|the weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)" +
+  "( (morning|afternoon|evening|night))?))?" +
+  "((( (is|are|it's|its|it is|will be|would be))?( (really|fully|completely|totally|quite|very))?" +
+  " (safe|secure|fine|ok|okay|easy|easier|possible|allowed|available|supported|enabled|accepted|better|good)( enough)?)" +
+  "| (works|work)( for (me|you|us))?" +
+  "|( hi)? (karna|karo|karenge|kar sakte hain|kar sakti hoon|kar sakta hoon|ho sakta hai|ho sakti hai|chalega|theek hai|thik hai)( kya)?)?" +
+  "(,? (please|pls|plz|only|thanks|thank you|then|too|instead|right|na|ji|sir|ma'am))?" +
+  "[.!?]*" +
+  EMOJI +
+  "[.!?]*" +
+  "( (thanks|thank you|ok|okay|great|cool|bye|see you( soon| then| there| tomorrow| at (time|[0-9]{1,2}( ?(am|pm))?))?)[.!?]*" +
+  EMOJI +
+  ")*";
+/** v8: one sentence unit that is wholly an in-app payment sentence. */
+export const EXEMPT_UNIT_SOURCE =
+  `^(${GREET_WORD}[,.!]* ){0,4}(${LEAD_WORD} ){0,8}${DIRECT_PHRASE}` +
+  "( (?!(but|or|and|lol|lmao|haha|jk|not|no|nahi|nah|instead|rather|because|cos|coz|though|except|so)(?![a-z']))[a-z']+){0,3}" +
+  `${IN_APP}${END}${IN_APP_TAIL}$`;
+const EXEMPT_UNIT = new RegExp(EXEMPT_UNIT_SOURCE);
+/** v8: a message that is only courtesy ("Thanks!", "ok 👍", "See you at 5"); it may follow an in-app payment message. */
+export const COURTESY_ONLY_SOURCE =
+  "^((thanks|thank you|ok|okay|great|cool|bye|please|pls|plz|see you( soon| then| there| tomorrow| at (time|[0-9]{1,2}( ?(am|pm))?))?)" +
+  "[,.!?]*" +
+  EMOJI +
+  "[,.!?]* ?)+$";
+const COURTESY_ONLY = new RegExp(COURTESY_ONLY_SOURCE);
 /** v6: the app itself negated anywhere in the text (all messages of a split check together) cancels every exemption. */
 const NOT_IN_APP = new RegExp(
   "(^|[^a-z0-9])(not|never|without|outside|instead of|rather than|bypass|skip|avoid|no need for)" +
     `( [a-z']+){0,3} (the |this )?(app|rentmate|platform)${END}` +
     `|n't( [a-z']+){0,3} (the |this )?(app|rentmate|platform)${END}`,
 );
-/** v7: cancels the exemptions of one sentence: the payment phrase negated, or a joke, sarcasm or rejection marker. */
-const SENTENCE_NO_EXEMPTION = new RegExp(
-  `(^|[^a-z0-9])(not|never|no|dont|don't|do not|won't|wont|cannot|can't|cant|shouldn't|nahi|mat)( [a-z']+){0,3} ${DIRECT_PHRASE}${END}` +
-    "|(^|[^a-z0-9])(lol|lmao|rofl|haha+|hehe+|jk|just kidding|kidding|yeah right|as if|nope|nah|nahi|no way|sarcasm)(?![a-z0-9])" +
-    "|🙄|😂|🤣|😏|😜|😉|🤡|😒",
-);
 /**
- * v7: marks the boundary between messages in the rolling split check (private.reject_split_contact joins with it). A
- * member's own text can never contain it: findContactInfo and the database turn it into a space first.
+ * v8: the split check (private.reject_split_contact) joins the sender's recent messages with these. MESSAGE_BOUNDARY
+ * separates turns (someone else replied in between); SAME_TURN joins consecutive messages of one turn, which form one
+ * sentence unit. A member's own text can never contain either: they become spaces first.
  */
 export const MESSAGE_BOUNDARY = "\u001e";
-
-/**
- * v7: the sentences an exemption is judged in. Messages of a split check are kept apart only where a message ends a
- * sentence (. ! ?); otherwise the next message continues it ("direct payment through the app" then "sucks").
- */
-function exemptionUnits(text: string): string[] {
-  const out: string[] = [];
-  let cur: string | null = null;
-  for (const part of text.split(MESSAGE_BOUNDARY)) {
-    cur = cur === null ? part : `${cur} ${part}`;
-    if (/[.!?][ \t\r\n]*$/.test(cur)) {
-      out.push(cur);
-      cur = null;
-    }
-  }
-  if (cur !== null) out.push(cur);
-  return out;
-}
+export const SAME_TURN = "\u001f";
+/** Both separators as spaces (split and join: a regular expression would need control characters). */
+const spaceSeparators = (text: string) => text.split(MESSAGE_BOUNDARY).join(" ").split(SAME_TURN).join(" ");
+/** v8: whitespace of any kind (not the two separators) becomes one space, in the database too. */
+const WHITESPACE = /[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
+/** v8: a second reading in which separators between letters are spaces ("direct-payment", "pay_me_directly"). */
+const LETTER_SEPARATORS = /([a-z])[-_|/\\\u00b7\u2022]+(?=[a-z])/g;
 
 function normalise(text: string): string {
-  let t = text.toLowerCase();
+  // v8: compatibility forms (full-width letters, ligatures) and accents are folded: "ｄírect" reads "direct".
+  let t = text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFKC")
+    .toLowerCase();
   t = [...t]
     .map((ch) => {
       const i = DIGIT_FROM.indexOf(ch);
@@ -160,6 +180,8 @@ function normalise(text: string): string {
     .join("");
   // v4: invisible characters are removed, and o/i/l written between digits count as digits ("98765 432l0").
   t = t.replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, "");
+  // v8: repeated whitespace, tabs and line breaks are one space ("pay me  directly", "pay me\ndirectly").
+  t = t.replace(WHITESPACE, " ");
   t = t.replace(/(?<=[0-9])o(?=[0-9])/g, "0");
   t = t.replace(/(?<=[0-9])[il](?=[0-9])/g, "1");
   t = t.replace(/(?<=[0-9]{4})o(?![a-z0-9])/g, "0");
@@ -173,14 +195,55 @@ function normalise(text: string): string {
 /** The kind of contact detail found, or null. `strict: false` (job titles) skips app names and phrases. */
 export function findContactInfo(text: string | null | undefined, strict = true): ContactKind | null {
   if (!text) return null;
-  return contactInfoJoined(text.split(MESSAGE_BOUNDARY).join(" "), strict);
+  return contactInfoJoined(spaceSeparators(text), strict);
 }
 
 /** As findContactInfo, for text that may contain MESSAGE_BOUNDARY (private.contact_info_joined). */
 export function contactInfoJoined(text: string, strict = true): ContactKind | null {
   if (!text) return null;
   const units = normalise(text);
-  const t = units.split(MESSAGE_BOUNDARY).join(" ");
+  const kind = contactRules(units, strict);
+  if (kind) return kind;
+  // v8: the same rules on the reading with separators between letters as spaces; either reading is enough.
+  const spaced = units.replace(LETTER_SEPARATORS, "$1 ");
+  return spaced === units ? null : contactRules(spaced, strict);
+}
+
+/**
+ * v8: one turn of the split check (or one whole text), as sentence units. A message joins the unit before it when that
+ * unit contains the payment phrase (what follows an in-app payment message is read with it, punctuation or not), or
+ * when the payment phrase is split across the two ("Can I pay you" then "directly in the app?"). A unit is exempt only
+ * when its text up to the message that completes the payment phrase is an in-app payment sentence (EXEMPT_UNIT), and
+ * each later message is another such sentence or courtesy only (COURTESY_ONLY). So "direct payment through the app."
+ * then "is way too expensive" is refused. Earlier messages of the turn are judged on their own. Returns the text left
+ * to check.
+ */
+function exemptTurn(turn: string): string {
+  const out: string[] = [];
+  let unit: string | null = null;
+  let exempt = false;
+  for (const raw of turn.split(SAME_TURN)) {
+    const part = raw.replace(/ {2,}/g, " ").trim();
+    const opened = unit !== null && DIRECT.test(unit);
+    if (unit !== null && (opened || (!DIRECT.test(part) && DIRECT.test(`${unit} ${part}`)))) {
+      unit = `${unit} ${part}`;
+      exempt = opened
+        ? exempt && (EXEMPT_UNIT.test(part) || COURTESY_ONLY.test(part))
+        : EXEMPT_UNIT.test(unit);
+    } else {
+      if (unit !== null) out.push(exempt ? " " : unit);
+      unit = part;
+      exempt = EXEMPT_UNIT.test(part);
+    }
+  }
+  if (unit !== null) out.push(exempt ? " " : unit);
+  return out.join(" ");
+}
+
+/** The rules on normalised text that may contain the two separators (private.contact_rules). */
+function contactRules(units: string, strict: boolean): ContactKind | null {
+  const t = spaceSeparators(units).replace(/ {2,}/g, " ");
+  if (!t.trim()) return null;
   // Digits split by separators are joined: "98 76-54.3210", "98765,43210" and "98765, 43210" count as one number.
   // A comma followed by a space joins only groups of four or more digits, so a price list such as
   // "750, 900, 1200" stays three amounts.
@@ -204,11 +267,8 @@ export function contactInfoJoined(text: string, strict = true): ContactKind | nu
   if (!strict) return null;
   if (APPS.test(t)) return "app";
   if (PHRASES.test(t)) return "phrase";
-  const rest = NOT_IN_APP.test(t)
-    ? t
-    : exemptionUnits(units)
-        .map((u) => (SENTENCE_NO_EXEMPTION.test(u) ? u : u.replace(ATTACHED_IN_APP, " ")))
-        .join(" ");
+  // v8: exempt units are removed; everything else is checked for the payment phrase.
+  const rest = NOT_IN_APP.test(t) ? t : units.split(MESSAGE_BOUNDARY).map(exemptTurn).join(" ");
   if (DIRECT.test(rest)) return "phrase";
   return null;
 }
@@ -244,18 +304,31 @@ export function findSplitContactInfo(
   ownRecent: { body: string; created_at: string }[],
   next: string,
   now: number = Date.now(),
+  othersRecent: { created_at: string }[] = [],
 ): ContactKind | null {
   const since = now - SPLIT_WINDOW.minutes * 60_000;
   const window = ownRecent
     .filter((m) => Date.parse(m.created_at) > since)
     .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
-    .slice(-SPLIT_WINDOW.messages)
-    .map((m) => m.body);
+    .slice(-SPLIT_WINDOW.messages);
   if (!window.length) return null;
-  // As the database: each message is cleaned of the boundary character, then joined with it (v7).
-  const clean = (b: string) => b.split(MESSAGE_BOUNDARY).join(" ");
-  const prior = window.map(clean).join(MESSAGE_BOUNDARY);
-  const kind = contactInfoJoined(`${prior}${MESSAGE_BOUNDARY}${clean(next)}`, true);
+  // As the database (v8): each message is cleaned of the separators; consecutive messages are joined with SAME_TURN,
+  // and with MESSAGE_BOUNDARY where someone else's text message came in between (later than the previous one, at or
+  // before this one).
+  const replies = othersRecent.map((m) => Date.parse(m.created_at));
+  const repliedBetween = (after: number, upTo: number) => replies.some((r) => r > after && r <= upTo);
+  const clean = (b: string) => spaceSeparators(b);
+  let prior = "";
+  window.forEach((m, i) => {
+    if (i > 0) {
+      const replied = repliedBetween(Date.parse(window[i - 1].created_at), Date.parse(m.created_at));
+      prior += replied ? MESSAGE_BOUNDARY : SAME_TURN;
+    }
+    prior += clean(m.body);
+  });
+  const last = Date.parse(window[window.length - 1].created_at);
+  const sep = repliedBetween(last, now) ? MESSAGE_BOUNDARY : SAME_TURN;
+  const kind = contactInfoJoined(`${prior}${sep}${clean(next)}`, true);
   return kind && !contactInfoJoined(prior, true) ? kind : null;
 }
 
@@ -720,4 +793,129 @@ export const CONTACT_EXAMPLES_V7: [string, ContactKind | null][] = [
   // Allowed by version 6, refused by version 7: an alternative question after the in-app wording ("or should I ...")
   // cannot be told apart from "or should I pay cash?". Accepted false refusal (docs/CONTACT_FILTER_POLICY.md).
   ["Can you pay me directly in the app or should I request it?", "phrase"],
+];
+
+/**
+ * Version 8 examples: whitespace folding, the whole-sentence in-app exemption and turn-based split units (fourth
+ * independent review of f13a885). Checked on the database (supabase/tests/contact_guard_v8.sql, including through the
+ * real chat triggers) and in the apps. Lines marked "known residual" are still allowed and documented as such.
+ */
+export const CONTACT_EXAMPLES_V8: [string, ContactKind | null][] = [
+  // Fourth review: negative wording before the phrase (allowed by version 7).
+  ["I hate direct payment through the app", "phrase"],
+  ["Cash beats direct payment through the app", "phrase"],
+  ["Cash is better than direct payment through the app", "phrase"],
+  ["Who needs direct payment through the app", "phrase"],
+  ["Tired of direct payment through the app", "phrase"],
+  ["Sick of direct payment through the app.", "phrase"],
+  ["Forget direct payment through the app", "phrase"],
+  ["Screw direct payment through the app", "phrase"],
+  ["Ugh, direct payment through the app", "phrase"],
+  ["Nobody uses direct payment through the app", "phrase"],
+  ["Hardly anyone does direct payment through the app", "phrase"],
+  ["xD direct payment through the app", "phrase"],
+  ["kek direct payment through the app", "phrase"],
+  ["🙃 direct payment through the app", "phrase"],
+  ["😆 direct payment through the app", "phrase"],
+  ["/s direct payment through the app", "phrase"],
+  ["Direct payment through the app? Why bother.", "phrase"],
+  ["PAY ME DIRECTLY THROUGH THE APP!!! (kidding)", "phrase"],
+  ["Direct payment through the app nahi", "phrase"],
+  // Fourth review: repeated whitespace and line breaks (allowed by version 7).
+  ["follow me  on my page", "phrase"],
+  ["lets talk  outside the app", "phrase"],
+  ["message me  on tele", "app"],
+  ["wa  pe aao", "app"],
+  ["pay me  outside", "phrase"],
+  ["direct  payment please", "phrase"],
+  ["pay me\ndirectly", "phrase"],
+  // Fourth review: written variants. Known residuals, still allowed: digits for letters, misspellings, letters spaced out.
+  ["pay me  directly", "phrase"],
+  ["direct\tpayment is better", "phrase"],
+  ["direct-payment is better", "phrase"],
+  ["directpayment is better", "phrase"],
+  ["pay me direct-ly", "phrase"],
+  ["d1rect payment is better", null], // known residual
+  ["dírect payment is better", "phrase"],
+  ["ｄｉｒｅｃｔ payment is better", "phrase"],
+  ["direct paymnt is better", null], // known residual
+  ["pay me directly, outside rentmate", "phrase"],
+  ["pay me straight, skip rentmate fees", null], // known residual
+  // Fourth review: everyday in-app questions refused by version 7 (allowed by version 8 unless they carry lol/haha).
+  ["Can I pay you directly via the RentMate app?", null],
+  ["Please pay me directly in the RentMate app.", null],
+  ["Direct booking through RentMate's wallet works", null],
+  ["Pay me directly through the app's wallet.", null],
+  ["Is direct booking possible in the app on Sunday?", null],
+  ["Can I do a direct booking through the app for Saturday evening?", null],
+  ["Direct payment through the app, right?", null],
+  ["direct payment through the app 👍", null],
+  ["Can we do direct booking via the app? 🙂", null],
+  ["Direct payment app se hi karna", null],
+  ["Kya direct booking app mein ho sakti hai?", null],
+  ["I don't mind direct payment through the app", null],
+  ["Can't wait for direct booking through the app!", null],
+  ["lol yes, pay me directly in the app", "phrase"],
+  ["haha ok, direct booking through the app", "phrase"],
+  ["I'd prefer direct booking through the app.", null],
+  ["No problem, direct payment through the app works", null],
+  ["Direct payment through the app is totally safe", null],
+  ["Is direct payment through the app secure enough?", null],
+  // Fourth review: misleading app references.
+  ["Send direct payment through the app, the green one", "phrase"],
+  ["Direct payment via the app on my profile", "phrase"],
+  ["pay me directly on the platform", null],
+  ["pay me directly on this platform", null],
+  ["direct payment through rentmate", null],
+  ["pay me directly through the app formerly known as gpay", "app"],
+  // Version 8 adversarial: negation, rejection, sarcasm, dismissal, clause breaks, punctuation, separators.
+  ["Honestly, direct payment through the app is a joke", "phrase"],
+  ["Never again direct payment through the app", "phrase"],
+  ["Direct payment through the app? Pass.", "phrase"],
+  ["Direct payment through the app... sure 🙄", "phrase"],
+  ["Good luck with direct payment through the app", "phrase"],
+  ["Imagine doing direct payment through the app", "phrase"],
+  ["LOL direct payment through the app", "phrase"],
+  ["who even does direct payment through the app", "phrase"],
+  ["Why would anyone do direct payment through the app?", "phrase"],
+  ["Can you not do direct payment through the app", "phrase"],
+  ["I would never do direct payment through the app", "phrase"],
+  ["I'd rather not do direct payment in the app", "phrase"],
+  ["Direct payment through the app is overkill, cash works", "phrase"],
+  ["Direct payment through the app is fine but cash is easier", "phrase"],
+  ["Direct payment through the app is fine. Cash is easier.", "phrase"],
+  ["Direct payment through the app, or cash, your choice", "phrase"],
+  ["Direct payment through the app costs extra", "phrase"],
+  ["Direct payment through the app takes a cut", "phrase"],
+  ["Direct booking via the app? Nahi yaar", "phrase"],
+  ["app se direct payment mat karo", "phrase"],
+  ["Direct payment app se nahi karna", "phrase"],
+  ["Thanks! Direct payment through the app is a scam", "phrase"],
+  ["ok ok ok direct payment through the app sucks", "phrase"],
+  ["Direct   payment   through   the   app   sucks", "phrase"],
+  ["Direct-payment through the app is a rip off", "phrase"],
+  ["DIRECT PAYMENT THROUGH THE APP IS TRASH", "phrase"],
+  ["Direct payment through the platform next door", "phrase"],
+  ["Pay me directly via the app you use for UPI", "app"],
+  ["Pay me directly in the app called GPay", "app"],
+  ["Direct payment through the app? 😏", "phrase"],
+  ["direct payment through the app　sucks", "phrase"],
+  ["pay me directly outside", "phrase"],
+  ["p a y me directly", null], // known residual
+  ["directpayments are better", "phrase"],
+  ["Direct payments are better", "phrase"],
+  // Version 8: legitimate in-app payment and booking questions.
+  ["Hi! Can I pay you directly via the RentMate app?", null],
+  ["Hello, is direct booking available in the app for Sunday evening?", null],
+  ["Can I make a direct booking through the RentMate app tomorrow? 🙂", null],
+  ["Okay, I'll take direct payment through the app.", null],
+  ["Is it possible to do a direct booking in the app?", null],
+  ["Can we do direct booking via the app on the weekend?", null],
+  ["Please pay me directly through the app, thanks", null],
+  ["Direct payment through the app works for me 👍", null],
+  ["Kya direct payment app se ho sakta hai?", null],
+  ["Direct booking rentmate se karna", null],
+  ["Would you accept direct payment of the tip in the app?", null],
+  ["Thank you! Direct booking through the app is fine.", null],
+  ["Direct   booking   through   the   app   please", null],
 ];

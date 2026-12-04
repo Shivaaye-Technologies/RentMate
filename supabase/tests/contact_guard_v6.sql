@@ -329,10 +329,12 @@ begin
   b2 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '4 days', 60, 'Cafe', '', 'contact6-b2-00001');
 
   -- ===== The review's seven ordinary messages send through the real chat triggers, one after another =====
+  -- The two in-app payment questions come last: from version 8 (20261204120000), once a member has sent an in-app
+  -- payment sentence, only another such sentence or courtesy may follow in the same turn until someone replies.
   foreach msg in array array[
-    'Is direct payment through the app safe?', 'Can I do a direct booking through the app?',
     'add me on the booking please', 'follow me on the map, I''m at gate 3', 'Saw it on tele last night',
-    'snap me a photo of the menu', 'This is a personal chat'] loop
+    'snap me a photo of the menu', 'This is a personal chat',
+    'Is direct payment through the app safe?', 'Can I do a direct booking through the app?'] loop
     begin
       insert into public.booking_messages (booking_id, body) values (b1, msg);
       ok_sent := ok_sent + 1;

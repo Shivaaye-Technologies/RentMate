@@ -10,6 +10,8 @@ import {
   CONTACT_EXAMPLES_V5,
   CONTACT_EXAMPLES_V6,
   CONTACT_EXAMPLES_V7,
+  CONTACT_EXAMPLES_V8,
+  SAME_TURN,
   CONTACT_MESSAGES,
   MESSAGE_BOUNDARY,
   contactInfoJoined,
@@ -28,6 +30,7 @@ const ALL = [
   ...CONTACT_EXAMPLES_V5,
   ...CONTACT_EXAMPLES_V6,
   ...CONTACT_EXAMPLES_V7,
+  ...CONTACT_EXAMPLES_V8,
 ];
 
 describe("contact guard version 4", () => {
@@ -36,7 +39,8 @@ describe("contact guard version 4", () => {
   });
 
   it("the database suites are generated from exactly these examples", () => {
-    const v7 = ALL.length;
+    const v8 = ALL.length;
+    const v7 = v8 - CONTACT_EXAMPLES_V8.length;
     const v6 = v7 - CONTACT_EXAMPLES_V7.length;
     const v5 = v6 - CONTACT_EXAMPLES_V6.length;
     const v4 = v5 - CONTACT_EXAMPLES_V5.length;
@@ -45,6 +49,9 @@ describe("contact guard version 4", () => {
     expect(sql("contact_guard_v5.sql")).toContain(`all ${v5} shared examples`);
     expect(sql("contact_guard_v6.sql")).toContain(`all ${v6} shared examples`);
     expect(sql("contact_guard_v7.sql")).toContain(`all ${v7} shared examples`);
+    expect(sql("contact_guard_v8.sql")).toContain(`all ${v8} shared examples`);
+    for (const [text] of CONTACT_EXAMPLES_V8.filter(([t]) => /^[\x20-\x7e]*$/.test(t)))
+      expect(sql("contact_guard_v8.sql")).toContain(text.replace(/'/g, "''"));
     for (const [text] of CONTACT_EXAMPLES_V6)
       expect(sql("contact_guard_v6.sql")).toContain(text.replace(/'/g, "''"));
     for (const [text] of CONTACT_EXAMPLES_V7.filter(([t]) => /^[\x20-\x7e]*$/.test(t)))
@@ -426,16 +433,24 @@ describe("contact guard version 7: the in-app exemption must end the sentence (t
     const prior = (body: string) => [{ body, created_at: new Date(now - 60_000).toISOString() }];
     for (const next of ["is way too expensive", "sucks", "nope", "lol", "? nope"])
       expect(findSplitContactInfo(prior("direct payment through the app"), next, now), next).toBe("phrase");
-    for (const next of ["See you at 5", "lol ok", "thanks"])
+    for (const next of ["See you at 5", "thanks"])
       expect(
         findSplitContactInfo(prior("Is direct payment through the app safe?"), next, now),
         next,
       ).toBeNull();
+    // Version 8: until someone replies, only courtesy or another in-app sentence may follow an in-app payment message
+    // in the same turn, punctuation or not; version 7 allowed any message after a finished sentence ("lol ok").
+    expect(findSplitContactInfo(prior("Is direct payment through the app safe?"), "lol ok", now)).toBe(
+      "phrase",
+    );
     for (const next of ["ok", "thanks", "please"])
       expect(findSplitContactInfo(prior("pay me directly through the app"), next, now), next).toBeNull();
-    // Accepted trade-off: after an unfinished in-app payment sentence, an unrelated next message is read as its
-    // continuation and refused (docs/CONTACT_FILTER_POLICY.md).
-    expect(findSplitContactInfo(prior("pay me directly through the app please"), "see you at 5", now)).toBe(
+    // Courtesy such as "see you at 5" may follow (version 7 refused it after an unfinished sentence); an unrelated
+    // message is still read as a continuation and refused (docs/CONTACT_FILTER_POLICY.md).
+    expect(
+      findSplitContactInfo(prior("pay me directly through the app please"), "see you at 5", now),
+    ).toBeNull();
+    expect(findSplitContactInfo(prior("pay me directly through the app please"), "running late", now)).toBe(
       "phrase",
     );
     // Earlier split protections are unchanged.
@@ -463,5 +478,185 @@ describe("contact guard version 7: the in-app exemption must end the sentence (t
     const rb = readFileSync(join(root, "docs", "rollback", "20261204_contact_guard_v7.rollback.sql"), "utf8");
     expect(rb).toMatch(/^begin;$/m);
     expect(rb).toMatch(/^commit;$/m);
+  });
+});
+
+describe("contact guard version 8: whitespace, whole-sentence exemption, turns (fourth review)", () => {
+  const probes = JSON.parse(
+    readFileSync(join(root, "docs", "reviews", "evidence", "fourth-review-contact-probes.json"), "utf8"),
+  ) as Record<string, string[] | string[][]>;
+  const third = JSON.parse(
+    readFileSync(join(root, "docs", "reviews", "evidence", "third-review-contact-probes.json"), "utf8"),
+  ) as Record<string, string[]>;
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const at = (s: number) => new Date(now - s * 1000).toISOString();
+
+  it("refuses every fourth-review bypass: negative lead-ins, whitespace, punctuation splits", () => {
+    const negative = probes.prefix_negative as string[];
+    expect(negative.length).toBe(19);
+    for (const t of negative) expect(findContactInfo(t), t).not.toBeNull();
+    for (const t of probes.whitespace_phrase_rules as string[]) expect(findContactInfo(t), t).not.toBeNull();
+    for (const [first, second] of probes.split_punctuation as string[][])
+      expect(
+        findSplitContactInfo([{ body: first, created_at: at(60) }], second, now),
+        `${first} | ${second}`,
+      ).toBe("phrase");
+    for (const t of probes.misleading_app as string[])
+      if (!/on (the|this) platform$|through rentmate$/.test(t)) expect(findContactInfo(t), t).not.toBeNull();
+  });
+
+  it("allows the fourth review's false refusals, except those carrying lol or haha", () => {
+    for (const t of probes.false_refusal_candidates as string[])
+      if (/^(lol|haha)/.test(t)) expect(findContactInfo(t), t).toBe("phrase");
+      else expect(findContactInfo(t), t).toBeNull();
+    for (const t of [
+      "Can I pay you directly via the RentMate app?",
+      "I don't mind direct payment through the app",
+      "Is direct booking possible in the app on Sunday?",
+      "Direct payment through the app, right?",
+      "direct payment through the app 👍",
+      "Can we do direct booking via the app? 🙂",
+      "Please pay me directly through the app, thanks",
+    ])
+      expect(findContactInfo(t), t).toBeNull();
+  });
+
+  it("still refuses the third review's corpus and allows its legitimate messages", () => {
+    for (const t of [...third.review20, ...third.variations]) expect(findContactInfo(t), t).not.toBeNull();
+    for (const t of third.legit) expect(findContactInfo(t), t).toBeNull();
+  });
+
+  it("folds whitespace of every kind, compatibility forms, accents and separators between letters", () => {
+    for (const t of [
+      "pay me  directly",
+      "pay me\tdirectly",
+      "pay me\r\ndirectly",
+      "pay\u00a0me\u3000directly",
+      "pay me \u200b directly",
+      "ＰＡＹ ＭＥ ＤＩＲＥＣＴＬＹ",
+      "páy mé dírectly",
+      "pay-me-directly",
+      "pay_me_directly",
+      "direct-payment is better",
+      "directpayment is better",
+      "direct payments are better",
+      "follow  me on my page",
+      "message me\non tele",
+    ])
+      expect(findContactInfo(t), JSON.stringify(t)).not.toBeNull();
+    // Known residuals (docs/CONTACT_FILTER_POLICY.md): digits for letters, misspellings, letters spaced out.
+    for (const t of ["d1rect payment is better", "direct paymnt is better", "p a y me directly"])
+      expect(findContactInfo(t), t).toBeNull();
+    // Phone numbers and handles are unchanged.
+    expect(findContactInfo("call me at 98765\t43210")).toBe("phone");
+    expect(findContactInfo("my  insta  is asha_r")).toBe("app");
+  });
+
+  it("in the split check, a turn lasts until someone else replies; punctuation does not end it", () => {
+    const own = (...bodies: string[]) => bodies.map((body, i) => ({ body, created_at: at(100 - i * 10) }));
+    expect(findSplitContactInfo(own("direct payment through the app."), "is way too expensive", now)).toBe(
+      "phrase",
+    );
+    expect(findSplitContactInfo(own("direct payment through the app.", "thanks"), "sucks", now)).toBe(
+      "phrase",
+    );
+    // Known residual (docs/CONTACT_FILTER_POLICY.md): a lead-in sent as its own message before the payment message
+    // is judged on its own, so earlier small talk never blocks an in-app question.
+    expect(findSplitContactInfo(own("I hate"), "direct payment through the app", now)).toBeNull();
+    expect(
+      findSplitContactInfo(own("this is a personal chat"), "Is direct payment through the app safe?", now),
+    ).toBeNull();
+    expect(
+      findSplitContactInfo(own("Is direct payment through the app safe?"), "Thanks! 🙂", now),
+    ).toBeNull();
+    expect(
+      findSplitContactInfo(
+        own("Is direct payment through the app safe?"),
+        "Can I do a direct booking through the app?",
+        now,
+      ),
+    ).toBeNull();
+    expect(
+      findSplitContactInfo(
+        own("Hi!", "I'm near the gate."),
+        "Can I pay you directly via the RentMate app?",
+        now,
+      ),
+    ).toBeNull();
+    expect(findSplitContactInfo(own("Can I pay you"), "directly in the app?", now)).toBeNull();
+    // Accepted trade-off: an unrelated message in the same turn after an in-app payment message is refused ...
+    expect(
+      findSplitContactInfo(
+        own("Is direct payment through the app safe?"),
+        "add me on the booking please",
+        now,
+      ),
+    ).toBe("phrase");
+    // ... until the other person replies.
+    expect(
+      findSplitContactInfo(
+        own("Is direct payment through the app safe?"),
+        "add me on the booking please",
+        now,
+        [{ created_at: at(50) }],
+      ),
+    ).toBeNull();
+    // A reply before the first message, or after the new one, does not end the turn.
+    expect(
+      findSplitContactInfo(own("direct payment through the app."), "sucks", now, [{ created_at: at(200) }]),
+    ).toBe("phrase");
+    // Window: older than 15 minutes, or more than 5 messages back, no longer counts.
+    expect(
+      findSplitContactInfo(
+        [{ body: "direct payment through the app.", created_at: at(16 * 60) }],
+        "sucks",
+        now,
+      ),
+    ).toBeNull();
+    expect(
+      findSplitContactInfo(
+        own("direct payment through the app.", "ok", "ok", "ok", "ok", "ok"),
+        "sucks",
+        now,
+      ),
+    ).toBeNull();
+    // Contact splits still join across turns.
+    expect(findSplitContactInfo(own("98765"), "43210", now, [{ created_at: at(50) }])).toBe("phone");
+  });
+
+  it("separators cannot be forged by a member", () => {
+    expect(SAME_TURN).toBe("\u001f");
+    expect(MESSAGE_BOUNDARY).toBe("\u001e");
+    expect(findContactInfo(`direct payment through the app?${MESSAGE_BOUNDARY}see you later, bye`)).toBe(
+      "phrase",
+    );
+    expect(
+      contactInfoJoined(`Is direct payment through the app safe?${MESSAGE_BOUNDARY}nope, cash`),
+    ).toBeNull();
+    expect(contactInfoJoined(`direct payment through the app.${SAME_TURN}sucks`)).toBe("phrase");
+  });
+
+  it("both chat screens tell the check about the other person's replies", () => {
+    for (const f of [
+      join(root, "apps", "web", "src", "market", "BookingChat.tsx"),
+      join(root, "apps", "mobile", "app", "(app)", "booking", "chat", "[id].tsx"),
+    ])
+      expect(readFileSync(f, "utf8")).toContain("findSplitContactInfo(own, body, Date.now(), others)");
+  });
+
+  it("the migration, its rollback and the real-PostgreSQL suite are in place", () => {
+    const mig = readFileSync(
+      join(root, "supabase", "migrations", "20261204120000_contact_guard_v8_whole_sentence.sql"),
+      "utf8",
+    );
+    expect(mig).toContain("pg_advisory_xact_lock(hashtextextended('split:' || new.booking_id::text");
+    expect(mig).toContain("pg_advisory_xact_lock(hashtextextended('split:' || new.match_id::text");
+    expect(mig).toContain("drop function private.contact_exempt_in_app(text);");
+    const rb = readFileSync(join(root, "docs", "rollback", "20261204_contact_guard_v8.rollback.sql"), "utf8");
+    expect(rb).toMatch(/^begin;$/m);
+    expect(rb).toMatch(/^commit;$/m);
+    expect(readFileSync(join(root, "scripts", "test-db-postgres.sh"), "utf8")).toContain(
+      "contact_guard_v8.sql",
+    );
   });
 });
