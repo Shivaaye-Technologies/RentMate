@@ -182,11 +182,23 @@ safe only before real data exists; once members have used the feature, prefer a 
 ### Transactions, data loss and the migration-history row
 
 Every step deletes its migration's `supabase_migrations.schema_migrations` row with
-`scripts/rollback/delete-migration-history.sql`. It deletes rows only by exact version **and** name, and raises an
-error, which aborts the psql transaction it runs in, when a named row is missing or recorded under another version or
-name, when the number of rows it would delete differs from the number named, when a newer row would remain (out of
-order), or when a protected row is named. A missing or unexpected row therefore never passes silently. `-v
-ON_ERROR_STOP=1` is required so psql stops at the first error.
+`scripts/rollback/delete-migration-history.sql`. It first locks the history table (`SHARE ROW EXCLUSIVE`: readers are
+not blocked, writers wait until the transaction ends), then deletes rows only by exact version **and** name, and raises
+an error, which aborts the psql transaction it runs in, when:
+
+- it is not running inside one transaction (`--single-transaction`);
+- a named row is missing, or recorded under another version or name;
+- a named migration is recorded more than once (also under another version, as the dashboard or the connector
+  records it, or under its bare name);
+- the number of rows it would delete differs from the number named;
+- any row newer than the **oldest** named migration would remain: the named migrations must be exactly the newest
+  rows, so a list that skips one, or a rollback out of order, is refused;
+- a protected row is named, or the list is empty or malformed.
+
+A missing or unexpected row therefore never passes silently. `-v ON_ERROR_STOP=1` is required so psql stops at the
+first error of the rollback script; the helper also sets it for itself, so when it fails psql exits non-zero (3) and,
+with `--single-transaction`, nothing is committed. `npm run test:db:postgres` rehearses every one of these cases with
+real psql, including a failed rollback script, a missing `ON_ERROR_STOP` and a concurrent insert held off by the lock.
 
 - **Scripts without their own `begin;` ... `commit;`** (9-15, including the single-statement 15): run the script and
   the checked delete as **one** transaction, so either both happen or neither:
