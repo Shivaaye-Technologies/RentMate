@@ -5,6 +5,7 @@
 //   supabase/tests/contact_guard_v6.sql  <- CONTACT_EXAMPLES .. _V6 (includes the second review's probe corpus)
 //   supabase/tests/contact_guard_v7.sql  <- CONTACT_EXAMPLES .. _V7 (the third review's negative remarks)
 //   supabase/tests/contact_guard_v8.sql  <- CONTACT_EXAMPLES .. _V8 (the fourth review's probes)
+//   supabase/tests/contact_guard_v9.sql  <- CONTACT_EXAMPLES .. _V9 (the fifth review; _V9 also through the trigger)
 // node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -31,6 +32,7 @@ const V5 = [...V4, "CONTACT_EXAMPLES_V5"];
 const V6 = [...V5, "CONTACT_EXAMPLES_V6"];
 const V7 = [...V6, "CONTACT_EXAMPLES_V7"];
 const V8 = [...V7, "CONTACT_EXAMPLES_V8"];
+const V9 = [...V8, "CONTACT_EXAMPLES_V9"];
 
 export function examples(names = V8) {
   const src = readFileSync("apps/web/src/contactGuard.ts", "utf8");
@@ -49,8 +51,14 @@ export function examples(names = V8) {
 function write(names, template, out) {
   const rows = examples(names);
   const values = rows.map(([t, k]) => `    (${sqlLiteral(t)}, ${k ? `'${k}'` : "null"})`).join(",\n");
+  const only = examples(names.slice(-1))
+    .map(([t, k]) => `    (${sqlLiteral(t)}, ${k ? `'${k}'` : "null"})`)
+    .join(",\n");
   const tpl = readFileSync(template, "utf8");
-  writeFileSync(out, tpl.replace("--EXAMPLES--", values).replace("--COUNT--", String(rows.length)));
+  writeFileSync(
+    out,
+    tpl.replace("--EXAMPLES--", values).replace("--COUNT--", String(rows.length)).replace("--V9ONLY--", only),
+  );
   console.log(`wrote ${rows.length} examples to ${out}`);
 }
 
@@ -60,4 +68,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   write(V6, "supabase/tests/contact_guard_v6.template.sql", "supabase/tests/contact_guard_v6.sql");
   write(V7, "supabase/tests/contact_guard_v7.template.sql", "supabase/tests/contact_guard_v7.sql");
   write(V8, "supabase/tests/contact_guard_v8.template.sql", "supabase/tests/contact_guard_v8.sql");
+  write(V9, "supabase/tests/contact_guard_v9.template.sql", "supabase/tests/contact_guard_v9.sql");
 }

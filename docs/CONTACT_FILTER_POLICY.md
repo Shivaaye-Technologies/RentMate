@@ -7,14 +7,14 @@ apps run the same rules first (`apps/web/src/contactGuard.ts`) only to explain a
 
 ## What is always refused
 
-| Kind                    | Examples                                                                                                                                                                                                                                                    |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phone numbers           | `98765 43210`, `9 8 7 6 5 - 4 3 2 1 0`, `98765 432l0`, spelled-out digits, invisible characters between digits                                                                                                                                              |
-| Emails and UPI IDs      | `asha@gmail.com`, `asha at gmail dot com`, `asha@okaxis`                                                                                                                                                                                                    |
-| Handles and links       | `@asha_r`, `asha.in`, `wa.me/...`                                                                                                                                                                                                                           |
-| Outside apps            | WhatsApp, Telegram, Instagram, Snapchat and payment apps, with common misspellings (`telegrm`, `snapchet`) and shorthands with a handle (`tg asha_r`, `ig: asha.reads`)                                                                                     |
-| Moving off the platform | "let's talk outside the app", "pay me directly", "direct payment please", "move to personal chat"                                                                                                                                                           |
-| Split messages          | The sender's own last 5 text messages from the last 15 minutes in the same conversation are read together with the new one: "98765" then "43210" is refused. A per-sender, per-conversation lock means two halves sent at the same moment cannot both pass. |
+| Kind                    | Examples                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phone numbers           | `98765 43210`, `9 8 7 6 5 - 4 3 2 1 0`, `98765 432l0`, spelled-out digits, invisible characters between digits; since version 9 also stray digits around the number (`at 7 9876543210`), any script's digits and digit-only messages split by other messages                                                                                                                                                     |
+| Emails and UPI IDs      | `asha@gmail.com`, `asha at gmail dot com`, `asha@okaxis`                                                                                                                                                                                                                                                                                                                                                         |
+| Handles and links       | `@asha_r`, `asha.in`, `wa.me/...`                                                                                                                                                                                                                                                                                                                                                                                |
+| Outside apps            | WhatsApp, Telegram, Instagram, Snapchat and payment apps, with common misspellings (`telegrm`, `snapchet`) and shorthands with a handle (`tg asha_r`, `ig: asha.reads`)                                                                                                                                                                                                                                          |
+| Moving off the platform | "let's talk outside the app", "pay me directly", "direct payment please", "move to personal chat"                                                                                                                                                                                                                                                                                                                |
+| Split messages          | The sender's own last 5 text messages from the last 15 minutes in the same conversation are read together with the new one: "98765" then "43210" is refused. Since version 9 one lock per conversation serialises checking and storing, and `created_at` is set under it, so the stored order is the order checked: two halves sent at the same moment cannot both pass, in either order that reads as a number. |
 
 ## Context rules (version 5)
 
@@ -77,10 +77,61 @@ refused for the payment app, and a phone number is refused wherever it appears.
   someone else sent a text message between them (its time, never its text). It stores nothing and never changes or
   deletes earlier messages. A split spread over more than 5 messages or 15 minutes is not joined, by design, to keep
   the check bounded.
+- **Version 9 (fifth independent review of c116128).**
+  - **One normalisation** (`private.contact_normalise`, `normalise` in `apps/web/src/contactGuard.ts`; the website and
+    Android share the module): NFKD, combining marks removed, NFKC, lower case; every Unicode decimal digit (all
+    scripts) and the Unicode 16 outlined letters and digits become ASCII; common Cyrillic and Greek look-alikes become
+    Latin letters; characters that render as nothing are removed (format controls, bidi marks and isolates, the
+    Arabic letter mark, Mongolian vowel separator and variation selectors, Hangul and half-width fillers, the blank
+    Braille cell, variation selectors, tag characters, C0 and C1 control characters except the two split separators);
+    every run of whitespace is one space. Normalisation is for checking only: the stored message is exactly what was
+    sent. For every code point in U+0001–U+2FFFF and U+E0000–U+E01FF the apps and PostgreSQL 16 differ only in 61
+    case mappings of scripts newer than the database's Unicode tables, none of which produces a character any rule
+    reads (tested).
+  - **Phone numbers as digit groups.** Digits separated by spaces, dots, dashes, brackets, slashes, `#` or commas are
+    read as groups; a mobile number may start and end at any group boundary, so stray digits around it no longer hide
+    it ("at 7 9876543210", "9876543210 5", "1-9876543210"). In the split check, messages that are only digits are also
+    read together whatever was sent between them ("98765", "ok", "so", "yes", "43210").
+  - **More ways to say "pay me directly".** Common misspellings ("dirrectly", "d1rect", "directt", "paymnt", "pymnt"),
+    letters spaced out ("p a y", "d.i.r.e.c.t.l.y"), paying in cash, in person, by hand or "straight" (not "straight
+    away through the app"), and within one turn a word split across messages ("pay me di" then "rectly").
+  - **Fee avoidance and settling outside.** Skipping, avoiding or bypassing RentMate's fee or commission, "cut out the
+    middleman", "why give RentMate 20%", cancelling a booking for cash, settling, paying or dealing outside, offline,
+    off-app or between us, transferring money personally, and "cash on the day"/"cash when we meet". A question about
+    a fee inside the app ("Is there a cancellation fee?", "How much is the booking fee?") is allowed.
+  - **One authoritative order.** The split check takes one lock per conversation (both participants) and the chat
+    trigger sets `created_at` to the clock time under it, later than every message already stored. The lock is held
+    until commit, so the order stored is exactly the order checked. Version 8 stamped the transaction's start, which
+    could predate the lock, so two simultaneous halves were sometimes stored in the opposite order to the one checked
+    (the fifth review saw "98765 | 43210" both stored in 4 of 60 tries).
+  - **The split check never switches itself off.** Every run of recent messages ending with the new one is checked;
+    the new message is refused when it completes a contact detail that the same run without it did not contain.
+    Version 8 checked only the whole window, so once it already read as a contact detail nothing more was refused.
+- **Version 9 trade-offs (accepted false refusals).** Three space-separated amounts that read as a 10-digit mobile
+  number ("750 900 1200", or the three as separate messages) are refused, as in version 8: write "750, 900, 1200" or
+  "₹750 ₹900 ₹1200". "Can I pay you in cash or through the app?" and "I'll pay you in person" are refused. A misspelt
+  in-app question ("Can I pay you dirrectly in the app?") is refused; only the exact spellings can be exempt. Within one
+  turn, "Whats" then "app do you use?" reads as "whatsapp". The member is told why and can rephrase.
+- **Known residuals (version 9).** Still allowed: a negative lead-in sent as its own message before an in-app payment
+  message ("I hate" then "direct payment through the app"); sarcasm with no marker or with an allowed emoji ("Direct
+  payment through the app? 😀😀"); a remark after the other person replies ("nope lol"); misspellings in a different
+  word order ("pymnt direct"); a split spread over more than 5 messages or 15 minutes; digits sent in the opposite
+  order ("43210" then "98765"); and vague wording. These carry no contact detail except the last three; reports and
+  moderation are the backstop.
+
 - **Historical messages are never re-checked or altered** when the rules change.
 
 ## Tests
 
+- **Version 9.** `supabase/tests/contact_guard_v9.sql` checks all shared examples up to `CONTACT_EXAMPLES_V9` on the
+  database and sends `CONTACT_EXAMPLES_V9` (the fifth review's H1 examples, the 25-character corpus in five positions,
+  misspellings, fee avoidance and 155 ordinary messages) through the real booking chat trigger one at a time, counting
+  false negatives and false positives separately; it also checks that the stored message is unchanged, `created_at`
+  is set under the lock for both participants, a stored contact sequence never switches the split check off, filler
+  messages, stray digits and split words. `apps/web/src/contactGuardV9.test.ts` checks the same corpus
+  (`docs/reviews/evidence/fifth-review-remediation-corpus.json`) in the apps and compares normalisation with the
+  database for every code point. `scripts/test-contact-race.sh` sends simultaneous fragments through the real triggers
+  (300 trials in CI, 2,400 locally) and checks that the stored order equals the checked order.
 - **Version 8.** `supabase/tests/contact_guard_v8.sql` and `apps/web/src/contactGuardV4.test.ts` check all 476 shared
   examples on the database and in the apps (the fourth review's probes and 51 more). Through the real booking chat
   triggers, the suite sends 133 messages that must be refused (0 false negatives allowed), 52 that must send (0 false

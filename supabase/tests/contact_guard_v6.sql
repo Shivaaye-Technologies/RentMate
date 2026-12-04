@@ -323,10 +323,10 @@ begin
   insert into public.companion_availability (companion_id, weekday, start_minute, end_minute)
     select cm, d, 0, 1440 from generate_series(0, 6) d;
   perform set_config('request.jwt.claims', json_build_object('sub', mb, 'role', 'authenticated')::text, true);
-  b1 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '3 days', 60, 'Cafe', '', 'contact6-b1-00001');
+  b1 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '3 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact6-b1-00001');
   -- A second conversation: in this one test transaction every message shares now(), so the order in which the split
   -- check joins earlier messages is arbitrary; one scenario per conversation keeps the joined text deterministic.
-  b2 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '4 days', 60, 'Cafe', '', 'contact6-b2-00001');
+  b2 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '4 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact6-b2-00001');
 
   -- ===== The review's seven ordinary messages send through the real chat triggers, one after another =====
   -- The two in-app payment questions come last: from version 8 (20261204120000), once a member has sent an in-app

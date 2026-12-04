@@ -56,11 +56,11 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', mb, 'role', 'authenticated')::text, true);
   -- One scenario per conversation: in this one test transaction every message shares now(), so the order in which the
   -- split check joins earlier messages is arbitrary.
-  b1 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '3 days', 60, 'Cafe', '', 'contact7-b1-00001');
-  b2 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '4 days', 60, 'Cafe', '', 'contact7-b2-00001');
-  b3 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '5 days', 60, 'Cafe', '', 'contact7-b3-00001');
-  b4 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '6 days', 60, 'Cafe', '', 'contact7-b4-00001');
-  b5 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '7 days', 60, 'Cafe', '', 'contact7-b5-00001');
+  b1 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '3 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact7-b1-00001');
+  b2 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '4 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact7-b2-00001');
+  b3 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '5 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact7-b3-00001');
+  b4 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '6 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact7-b4-00001');
+  b5 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '7 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact7-b5-00001');
 
   -- ===== The third review's 20 negative remarks are refused through the real chat triggers =====
   foreach msg in array array[

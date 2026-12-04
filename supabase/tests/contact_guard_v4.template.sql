@@ -78,8 +78,8 @@ begin
   insert into public.companion_availability (companion_id, weekday, start_minute, end_minute)
     select cm, d, 0, 1440 from generate_series(0, 6) d;
   perform set_config('request.jwt.claims', json_build_object('sub', mb, 'role', 'authenticated')::text, true);
-  b1 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '3 days', 60, 'Cafe', '', 'contact4-b1-00001');
-  b2 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '4 days', 60, 'Cafe', '', 'contact4-b2-00001');
+  b1 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '3 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact4-b1-00001');
+  b2 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '4 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact4-b2-00001');
   insert into public.booking_messages (booking_id, body) values (b1, '98765');
   begin
     insert into public.booking_messages (booking_id, body) values (b1, '43210');

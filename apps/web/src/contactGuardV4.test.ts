@@ -11,6 +11,7 @@ import {
   CONTACT_EXAMPLES_V6,
   CONTACT_EXAMPLES_V7,
   CONTACT_EXAMPLES_V8,
+  CONTACT_EXAMPLES_V9,
   SAME_TURN,
   CONTACT_MESSAGES,
   MESSAGE_BOUNDARY,
@@ -31,6 +32,7 @@ const ALL = [
   ...CONTACT_EXAMPLES_V6,
   ...CONTACT_EXAMPLES_V7,
   ...CONTACT_EXAMPLES_V8,
+  ...CONTACT_EXAMPLES_V9,
 ];
 
 describe("contact guard version 4", () => {
@@ -39,7 +41,8 @@ describe("contact guard version 4", () => {
   });
 
   it("the database suites are generated from exactly these examples", () => {
-    const v8 = ALL.length;
+    const v9 = ALL.length;
+    const v8 = v9 - CONTACT_EXAMPLES_V9.length;
     const v7 = v8 - CONTACT_EXAMPLES_V8.length;
     const v6 = v7 - CONTACT_EXAMPLES_V7.length;
     const v5 = v6 - CONTACT_EXAMPLES_V6.length;
@@ -50,6 +53,9 @@ describe("contact guard version 4", () => {
     expect(sql("contact_guard_v6.sql")).toContain(`all ${v6} shared examples`);
     expect(sql("contact_guard_v7.sql")).toContain(`all ${v7} shared examples`);
     expect(sql("contact_guard_v8.sql")).toContain(`all ${v8} shared examples`);
+    expect(sql("contact_guard_v9.sql")).toContain(`all ${v9} shared examples`);
+    for (const [text] of CONTACT_EXAMPLES_V9.filter(([t]) => /^[\x20-\x7e]*$/.test(t)))
+      expect(sql("contact_guard_v9.sql")).toContain(text.replace(/'/g, "''"));
     for (const [text] of CONTACT_EXAMPLES_V8.filter(([t]) => /^[\x20-\x7e]*$/.test(t)))
       expect(sql("contact_guard_v8.sql")).toContain(text.replace(/'/g, "''"));
     for (const [text] of CONTACT_EXAMPLES_V6)
@@ -544,9 +550,9 @@ describe("contact guard version 8: whitespace, whole-sentence exemption, turns (
       "message me\non tele",
     ])
       expect(findContactInfo(t), JSON.stringify(t)).not.toBeNull();
-    // Known residuals (docs/CONTACT_FILTER_POLICY.md): digits for letters, misspellings, letters spaced out.
+    // Version 8's residuals (digits for letters, misspellings, letters spaced out) are refused since version 9.
     for (const t of ["d1rect payment is better", "direct paymnt is better", "p a y me directly"])
-      expect(findContactInfo(t), t).toBeNull();
+      expect(findContactInfo(t), t).toBe("phrase");
     // Phone numbers and handles are unchanged.
     expect(findContactInfo("call me at 98765\t43210")).toBe("phone");
     expect(findContactInfo("my  insta  is asha_r")).toBe("app");

@@ -55,13 +55,13 @@ begin
   insert into public.companion_availability (companion_id, weekday, start_minute, end_minute)
     select cm, d, 0, 1440 from generate_series(0, 6) d;
   perform set_config('request.jwt.claims', json_build_object('sub', mb, 'role', 'authenticated')::text, true);
-  b1 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '3 days', 60, 'Cafe', '', 'contact8-b1-00001');
-  b2 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '4 days', 60, 'Cafe', '', 'contact8-b2-00001');
-  b3 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '5 days', 60, 'Cafe', '', 'contact8-b3-00001');
-  b4 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '6 days', 60, 'Cafe', '', 'contact8-b4-00001');
-  b5 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '7 days', 60, 'Cafe', '', 'contact8-b5-00001');
-  b6 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '8 days', 60, 'Cafe', '', 'contact8-b6-00001');
-  b7 := public.booking_request_with_tokens(svc, date_trunc('hour', now()) + interval '9 days', 60, 'Cafe', '', 'contact8-b7-00001');
+  b1 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '3 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact8-b1-00001');
+  b2 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '4 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact8-b2-00001');
+  b3 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '5 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact8-b3-00001');
+  b4 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '6 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact8-b4-00001');
+  b5 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '7 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact8-b5-00001');
+  b6 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '8 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact8-b6-00001');
+  b7 := public.booking_request_with_tokens(svc, (date_trunc('day', now() at time zone 'Asia/Kolkata') + interval '9 days 12 hours') at time zone 'Asia/Kolkata', 60, 'Cafe', '', 'contact8-b7-00001');
 
   -- ===== Single messages through the real chat triggers. Each send is undone (raise after insert) so the next one is
   -- judged alone. False negatives (sent though it should be refused) and false positives (refused though allowed) are
@@ -284,10 +284,14 @@ begin
     begin
       insert into public.booking_messages (booking_id, body) values (b1, msg);
       raise exception 'contact8-sent';
-    exception when others then if sqlerrm = 'contact8-sent' then nres := nres + 1; else raise; end if;
+    exception
+      -- Version 9 (fifth review) refuses these four on purpose; under version 8 alone they are still sent.
+      when check_violation then
+        if to_regprocedure('private.contact_normalise(text)') is not null then nres := nres + 1; else raise; end if;
+      when others then if sqlerrm = 'contact8-sent' then nres := nres + 1; else raise; end if;
     end;
   end loop;
-  r := r || format('ok %s documented residuals are still sent, as documented; ', nres);
+  r := r || format('ok %s documented residuals behave as documented (sent by version 8, refused from version 9); ', nres);
 
   -- ===== Split messages: punctuation does not end a turn =====
   insert into public.booking_messages (booking_id, body) values (b2, 'direct payment through the app.');
