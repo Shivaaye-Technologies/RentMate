@@ -1,0 +1,55 @@
+{
+  "about": "scripts/test-contact-race.sh on PostgreSQL 16.15, 2026-12-05. 'v9' runs are this branch; 'c116128' is the same script against the candidate's migrations (version 8). The c116128 run used the first version of the script, in which check 1 counted both phone halves stored in either order; the final script fails only on the order that reads as the number ('98765|43210'), the same order sequential sends refuse.",
+  "v9_run_1": {
+    "trials": 2400,
+    "failures": 0,
+    "counts": {
+      "barrier both sent (43210|98765)": 192,
+      "barrier both sent (directly|pay me)": 203,
+      "barrier trials": 800,
+      "cross trials": 800,
+      "plain both sent (43210|98765)": 240,
+      "plain both sent (directly|pay me)": 197,
+      "plain trials": 800
+    }
+  },
+  "v9_final": {
+    "trials": 2400,
+    "failures": 0,
+    "counts": {
+      "barrier both sent (43210|98765)": 198,
+      "barrier both sent (directly|pay me)": 189,
+      "barrier trials": 800,
+      "cross trials": 800,
+      "plain both sent (43210|98765)": 224,
+      "plain both sent (directly|pay me)": 203,
+      "plain trials": 800
+    }
+  },
+  "c116128": {
+    "trials": 200,
+    "failure_lines": 249,
+    "by_kind": {
+      "barrier: sequential split phone after the race": 78,
+      "plain: sequential split phone after the race": 68,
+      "barrier: stored 'pay me|directly'": 16,
+      "barrier: stored order differs from checked order": 29,
+      "plain: both phone halves stored": 18,
+      "barrier: both phone halves stored": 28,
+      "plain: stored 'pay me|directly'": 3,
+      "plain: stored order differs from checked order": 9
+    },
+    "counts": {
+      "barrier both sent (43210|98765)": 15,
+      "barrier both sent (98765|43210)": 13,
+      "barrier both sent (directly|pay me)": 13,
+      "barrier both sent (pay me|directly)": 16,
+      "barrier trials": 100,
+      "plain both sent (43210|98765)": 12,
+      "plain both sent (98765|43210)": 6,
+      "plain both sent (directly|pay me)": 18,
+      "plain both sent (pay me|directly)": 3,
+      "plain trials": 100
+    }
+  }
+}
