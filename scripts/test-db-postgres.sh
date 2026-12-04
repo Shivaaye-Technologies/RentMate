@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 
 DB="rentmate_pgsuites_$$"
 PSQL=(psql -X -q -At -v ON_ERROR_STOP=1)
-SUITES=(contact_guard_v4.sql contact_guard_v5.sql contact_guard_v6.sql contact_guard_v7.sql contact_guard_v8.sql
+SUITES=(contact_guard_v4.sql contact_guard_v5.sql contact_guard_v6.sql contact_guard_v7.sql contact_guard_v8.sql contact_guard_v9.sql
   schema_security_audit.sql)
 cleanup() { "${PSQL[@]}" -d postgres -c "drop database if exists $DB" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -47,32 +47,73 @@ for s in "${SUITES[@]}"; do
   if [ "$bad" -eq 0 ]; then echo "ok   $s: $total/$total"; else echo "FAIL $s: $((total - bad))/$total"; fail=1; fi
 done
 
-# The checked migration-history delete from the rollback runbook, through real psql with --single-transaction and
-# ON_ERROR_STOP: a missing or unexpected row must fail and undo the rollback run in the same transaction.
+# The checked migration-history delete from the rollback runbook, through real psql: a missing, duplicated, misordered or
+# protected row, a run outside one transaction, a failed rollback script or a missing ON_ERROR_STOP must all fail and
+# leave the history (and anything run in the same transaction) unchanged; the table lock must hold off a concurrent
+# insert until the delete commits.
 HDB="rentmate_histdel_$$"
 "${PSQL[@]}" -d postgres -c "create database $HDB"
-hist() {
+HELPER=scripts/rollback/delete-migration-history.sql
+reset_history() { # $1: extra rows (SQL values list, may be empty)
   "${PSQL[@]}" -d "$HDB" -c "set client_min_messages = warning; drop table if exists marker; drop schema if exists supabase_migrations cascade;
     create schema supabase_migrations;
     create table supabase_migrations.schema_migrations (version text primary key, name text, statements text[]);
     insert into supabase_migrations.schema_migrations (version, name) values
       ('20261128191534', '20261128120000_contact_guard_v2'),
-      ('20261203230000', '20261203230000_contact_guard_v7'),
-      ('20261204120000', '20261204120000_contact_guard_v8_whole_sentence');"
-  if psql -X -q -At -v ON_ERROR_STOP=1 -d "$HDB" --single-transaction -c "create table marker (x int)" \
-    -v migrations="$2" -f scripts/rollback/delete-migration-history.sql >/dev/null 2>&1; then got=pass; else got=fail; fi
+      ('20261203200000', '20261203200000_contact_guard_v6_attached_exemption'),
+      ('20261204090000', '20261204090000_contact_guard_v7_anchored_exemption'),
+      ('20261204120000', '20261204120000_contact_guard_v8_whole_sentence') $1;"
+}
+hist() { # $1 expected "<pass|fail> <marker> <rows>", $2 migrations, $3 extra rows, $4 mode
+  reset_history "${3:-}"
+  local args
+  case "${4:-std}" in
+    std) args=(-v ON_ERROR_STOP=1 --single-transaction -c "create table marker (x int)") ;;
+    no_stop) args=(--single-transaction -c "create table marker (x int)") ;;
+    no_txn) args=(-v ON_ERROR_STOP=1 -c "create table marker (x int)") ;;
+    script_fails) args=(--single-transaction -c "create table marker (x int)" -c "select 1 / 0") ;;
+  esac
+  if psql -X -q -At -d "$HDB" "${args[@]}" -v migrations="$2" -f "$HELPER" >/dev/null 2>&1; then got=pass; else got=fail; fi
   state="$("${PSQL[@]}" -d "$HDB" -c "select (to_regclass('marker') is not null)::text || ' ' || count(*)
     from supabase_migrations.schema_migrations")"
-  if [ "$got $state" = "$1" ]; then echo "ok   history delete ($2): $got, marker+rows $state"; else
-    echo "FAIL history delete ($2): expected $1, got $got $state"
+  if [ "$got $state" = "$1" ]; then echo "ok   history delete (${4:-std}: ${2:-<none>}${3:+ + extra row}): $got, marker+rows $state"; else
+    echo "FAIL history delete (${4:-std}: $2 $3): expected $1, got $got $state"
     fail=1
   fi
 }
-hist "pass true 2" 20261204120000_contact_guard_v8_whole_sentence
-hist "fail false 3" 20261204120000_contact_guard_v9
-hist "fail false 3" 20261204999999_contact_guard_v8_whole_sentence
-hist "fail false 3" 20261203230000_contact_guard_v7
-hist "fail false 3" 20261128191534_contact_guard_v2
-hist "fail false 3" ""
+V8=20261204120000_contact_guard_v8_whole_sentence
+V7=20261204090000_contact_guard_v7_anchored_exemption
+V6=20261203200000_contact_guard_v6_attached_exemption
+hist "pass true 3" "$V8"
+hist "pass true 2" "$V8,$V7"
+hist "fail false 4" 20261204120000_contact_guard_v9
+hist "fail false 4" 20261204999999_contact_guard_v8_whole_sentence
+hist "fail false 4" "$V7"
+hist "fail false 4" "$V8,$V6"
+hist "fail false 4" 20261128191534_contact_guard_v2
+hist "fail false 4" ""
+hist "fail false 4" "v8; drop table supabase_migrations.schema_migrations"
+hist "fail false 5" "$V8" ", ('20261201000000', '$V8')"
+hist "fail false 5" "$V8" ", ('20261202000000', 'contact_guard_v8_whole_sentence')"
+hist "fail false 4" 20261204120000_contact_guard_v9 "" no_stop
+hist "fail true 4" "$V8" "" no_txn
+hist "fail false 4" "$V8" "" script_fails
+# A concurrent insert waits for the delete's lock and lands only after it commits.
+reset_history ""
+( psql -X -q -At -v ON_ERROR_STOP=1 --single-transaction -d "$HDB" -v migrations="$V8" -f "$HELPER" \
+    -c "select pg_sleep(1.5)" >/dev/null 2>&1 ) &
+sleep 0.4
+t0=$(date +%s%N)
+"${PSQL[@]}" -d "$HDB" -c "insert into supabase_migrations.schema_migrations (version, name) values ('20261206000000', '20261206000000_concurrent')"
+t1=$(date +%s%N)
+wait
+waited=$(((t1 - t0) / 1000000))
+rows="$("${PSQL[@]}" -d "$HDB" -c "select string_agg(version, ',' order by version) from supabase_migrations.schema_migrations")"
+if [ "$waited" -ge 800 ] && [ "$rows" = "20261128191534,20261203200000,20261204090000,20261206000000" ]; then
+  echo "ok   history delete holds off a concurrent insert until it commits (waited ${waited} ms)"
+else
+  echo "FAIL history delete lock: waited ${waited} ms, rows $rows"
+  fail=1
+fi
 "${PSQL[@]}" -d postgres -c "drop database if exists $HDB" >/dev/null
 exit "$fail"

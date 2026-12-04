@@ -7,20 +7,44 @@
 -- `migrations` is a comma-separated list of full migration file names without `.sql` (the form this process records in
 -- the `name` column, with the file's own version in `version`). It raises, and so rolls back the whole psql
 -- transaction (including a rollback script run in the same invocation), when:
---   - the list is empty or names a protected row (the contact_guard_v2 alias or the staging-only row);
+--   - it is not running inside one transaction (psql --single-transaction);
+--   - the list is empty, malformed, or names a protected row (the contact_guard_v2 alias or the staging-only row);
+--   - a named migration is recorded more than once (also under another version, as the dashboard or connector record
+--     it, or under its bare name);
 --   - any named migration has no row with exactly that version and name (missing row, or a row recorded differently);
 --   - more or fewer rows than named would be deleted;
---   - a row newer than the newest named migration would remain (rolling back out of order).
+--   - any row newer than the OLDEST named migration would remain: the named migrations must be exactly the newest
+--     rows, so a list that skips one ("v8,v6" leaving v7) is refused, as is rolling back out of order.
+-- The history table is locked (SHARE ROW EXCLUSIVE) for the rest of the transaction before anything is checked, so no
+-- other session can add, change or remove a row between the checks and the commit; readers are not blocked.
 -- psql does not substitute variables inside $$ bodies, so the list is passed through a transaction-local setting.
-select set_config('rentmate.rollback_migrations', :'migrations', true) is not null as list_received;
+
+-- Stop at the first error even when the caller forgot -v ON_ERROR_STOP=1: psql then exits non-zero (3) and, with
+-- --single-transaction, nothing is committed.
+\set ON_ERROR_STOP on
+
+select set_config('rentmate.rollback_migrations', :'migrations', true) is not null as list_received,
+       set_config('rentmate.rollback_txn', 'on', true) is not null as transaction_marked;
+
+do $$
+begin
+  -- Outside a transaction block the settings above were already discarded with their own statement.
+  if current_setting('rentmate.rollback_txn', true) is distinct from 'on' then
+    raise exception 'history delete: run this inside one transaction (psql --single-transaction); nothing was changed';
+  end if;
+end
+$$;
+
+lock table supabase_migrations.schema_migrations in share row exclusive mode;
 
 do $$
 declare
   raw text := coalesce(current_setting('rentmate.rollback_migrations', true), '');
   want text[];
   got text[];
-  newest text;
+  oldest text;
   newer text;
+  dup text;
 begin
   select coalesce(array_agg(m order by m), '{}') into want
     from (select distinct btrim(m) as m from unnest(string_to_array(raw, ',')) m where btrim(m) <> '') s;
@@ -32,6 +56,18 @@ begin
   end if;
   if exists (select 1 from unnest(want) m where split_part(m, '_', 1) in ('20261128191534', '20261128191440')) then
     raise exception 'history delete: refusing to delete a protected row (%)', raw;
+  end if;
+
+  -- The same migration recorded under another version (or under its bare name) as well as the expected row.
+  select s.version || ' ' || coalesce(s.name, '') into dup
+    from supabase_migrations.schema_migrations s, unnest(want) m
+    where (s.name = m
+           or s.name = regexp_replace(m, '^[0-9]{14}_', '')
+           or regexp_replace(coalesce(s.name, ''), '^[0-9]+_', '') = regexp_replace(m, '^[0-9]{14}_', ''))
+      and not (s.version = split_part(m, '_', 1) and s.name = m)
+    order by s.version limit 1;
+  if dup is not null then
+    raise exception 'history delete: % is recorded more than once (also as row %); resolve the ledger first, nothing was changed', raw, dup;
   end if;
 
   with d as (
@@ -46,11 +82,11 @@ begin
     raise exception 'history delete: expected to delete % but matched %; nothing was changed', want, got;
   end if;
 
-  newest := (select max(split_part(m, '_', 1)) from unnest(want) m);
+  oldest := (select min(split_part(m, '_', 1)) from unnest(want) m);
   select version || ' ' || coalesce(name, '') into newer
-    from supabase_migrations.schema_migrations where version > newest order by version limit 1;
+    from supabase_migrations.schema_migrations where version > oldest order by version limit 1;
   if newer is not null then
-    raise exception 'history delete: row % is newer than %; roll back newest first', newer, newest;
+    raise exception 'history delete: row % is newer than %; only the newest rows can be deleted, newest first', newer, oldest;
   end if;
 
   raise notice 'history delete: deleted % row(s): %', cardinality(got), got;

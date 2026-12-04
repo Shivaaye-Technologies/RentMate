@@ -11,6 +11,13 @@ const helper = readFileSync(
   "utf8",
 );
 const quote = (s: string) => `'${s.replace(/'/g, "''")}'`;
+// psql meta-commands (\set ON_ERROR_STOP on) are psql's, not SQL; scripts/test-db-postgres.sh covers them with real psql.
+const sqlOnly = (migrations: string) =>
+  helper
+    .split("\n")
+    .filter((line) => !line.startsWith("\\"))
+    .join("\n")
+    .replace(":'migrations'", quote(migrations));
 
 const V8 = "20261204120000_contact_guard_v8_whole_sentence";
 const V7 = "20261203230000_contact_guard_v7";
@@ -30,7 +37,7 @@ const rows = async () =>
 async function rollback(migrations: string) {
   await db.exec("begin; create table rolled_back_marker(x int);");
   try {
-    await db.exec(helper.replace(":'migrations'", quote(migrations)));
+    await db.exec(sqlOnly(migrations));
     await db.exec("commit");
   } catch (e) {
     await db.exec("rollback");
@@ -71,17 +78,47 @@ describe("checked migration-history delete", () => {
     [
       "a row recorded under another version",
       "20261204999999_contact_guard_v8_whole_sentence",
-      /matched \{\}/,
+      /recorded more than once/,
     ],
     ["a row recorded under another name", "20261204120000_contact_guard_v8", /matched \{\}/],
     ["one present and one missing row", `${V8},20261204130000_missing`, /expected to delete .* but matched/],
-    ["an out-of-order rollback", V7, /is newer than 20261203230000; roll back newest first/],
+    [
+      "an out-of-order rollback",
+      V7,
+      /is newer than 20261203230000; only the newest rows can be deleted, newest first/,
+    ],
     ["only one of the 5/6 rows", P5, /is newer than/],
+    ["a list that skips a row (v8 and 5, leaving v7 and 6)", `${V8},${P5}`, /is newer than 20261201100000/],
+    ["a duplicated list entry that still skips rows", `${V8},${V8},${P6}`, /is newer than/],
     ["the alias row", `20261128191534_contact_guard_v2`, /refusing to delete a protected row/],
     ["the staging-only row", "20261128191440_no_show", /refusing to delete a protected row/],
     ["an empty list", "", /no migrations named/],
     ["a malformed name", "v8", /is not a list of <14-digit version>_<name>/],
   ];
+  it("fails when the migration is also recorded under another version or its bare name", async () => {
+    for (const extra of [
+      `('20261130000000', '${V8}')`,
+      `('20261130000001', 'contact_guard_v8_whole_sentence')`,
+    ]) {
+      await db.exec(`insert into supabase_migrations.schema_migrations (version, name) values ${extra}`);
+      const before = await rows();
+      await expect(rollback(V8)).rejects.toThrow(/is recorded more than once/);
+      expect(await rows()).toEqual(before);
+      await db.exec(`delete from supabase_migrations.schema_migrations where version like '2026113000000%'`);
+    }
+  });
+
+  it("refuses to run outside one transaction", async () => {
+    // Each statement on its own, as psql runs a file without --single-transaction.
+    const statements = sqlOnly(V8).split(/;\s*\n(?=select|do|lock)/);
+    await expect(
+      (async () => {
+        for (const st of statements) await db.exec(st);
+      })(),
+    ).rejects.toThrow(/run this inside one transaction/);
+    expect(await rows()).toEqual([ALIAS, P5, P6, V7, V8]);
+  });
+
   for (const [what, migrations, error] of failures) {
     it(`fails loudly on ${what} and rolls back the whole transaction`, async () => {
       const before = await rows();
