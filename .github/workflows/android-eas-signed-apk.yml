@@ -18,12 +18,6 @@ on:
       - "scripts/apk-signing-cert.mjs"
       - "scripts/retry-expo-api.sh"
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch or commit to build
-        required: true
-        default: feature/rentmate-testing-apk
-        type: string
 
 permissions:
   contents: read
@@ -40,6 +34,7 @@ env:
 jobs:
   inspect:
     name: Inspect EAS builds and the Android keystore (read-only)
+    if: github.ref == 'refs/heads/feature/rentmate-testing-apk'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -47,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v7
         with:
@@ -75,7 +70,7 @@ jobs:
           jq -r '["id","profile","status","distribution","version","versionCode","commit","created"],
                  (.[] | [.id, .buildProfile, .status, .distribution, .appVersion, .appBuildVersion,
                          ((.gitCommitHash // "") | .[0:7]), .createdAt]) | @tsv' "$RUNNER_TEMP/builds.json" | column -t
-          jq -r '[.[] | select(.status=="FINISHED" and ((.artifacts.buildUrl // "") | endswith(".apk")))][0].artifacts.buildUrl // empty' \
+          jq -r '[.[] | select(.status=="FINISHED" and .buildProfile=="staging" and ((.artifacts.buildUrl // "") | endswith(".apk")))][0].artifacts.buildUrl // empty' \
             "$RUNNER_TEMP/builds.json" > "$RUNNER_TEMP/latest-apk-url.txt"
 
       - name: Read the Android keystore's public fingerprints
@@ -113,11 +108,17 @@ jobs:
           KEYSTORE_SHA256: ${{ steps.keystore.outputs.sha256 }}
         run: |
           url="$(cat "$RUNNER_TEMP/latest-apk-url.txt")"
-          if [ -z "$url" ]; then echo "No finished EAS APK build to inspect."; exit 0; fi
+          if [ -z "$url" ]; then
+            echo "::error::No finished EAS APK exists to verify. Refusing to build an update APK."
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/eas-apk"
-          curl -sSL -o "$RUNNER_TEMP/eas-apk/latest.apk" "$url"
-          sha256sum "$RUNNER_TEMP/eas-apk/latest.apk" | sed "s#$RUNNER_TEMP/eas-apk/##"
-          node scripts/apk-signing-cert.mjs "$RUNNER_TEMP/eas-apk/latest.apk" --expect "$KEYSTORE_SHA256" || true
+          apk="$RUNNER_TEMP/eas-apk/latest.apk"
+          curl --fail --location --silent --show-error --retry 2 --retry-all-errors -o "$apk" "$url"
+          test -s "$apk" || { echo "::error::Downloaded APK is empty."; exit 1; }
+          unzip -tq "$apk" || { echo "::error::Downloaded file is not a valid APK archive."; exit 1; }
+          sha256sum "$apk"
+          node scripts/apk-signing-cert.mjs "$apk" --expect "$KEYSTORE_SHA256"
 
   build:
     name: Build the EAS-signed update APK (staging profile, internal)
@@ -128,7 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v7
         with:
