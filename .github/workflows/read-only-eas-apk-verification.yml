@@ -96,7 +96,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/eas-apk"
           apk="$RUNNER_TEMP/eas-apk/candidate.apk"
           matched=false
-          while IFS="$(printf '\\t')" read -r build_id url; do
+          while IFS="$(printf '\t')" read -r build_id url; do
             [ -n "$build_id" ] && [ -n "$url" ] || continue
             echo "Checking existing staging build $build_id"
             rm -f "$apk"
