@@ -70,8 +70,11 @@ jobs:
           jq -r '["id","profile","status","distribution","version","versionCode","commit","created"],
                  (.[] | [.id, .buildProfile, .status, .distribution, .appVersion, .appBuildVersion,
                          ((.gitCommitHash // "") | .[0:7]), .createdAt]) | @tsv' "$RUNNER_TEMP/builds.json" | column -t
-          jq -r '[.[] | select(.status=="FINISHED" and .buildProfile=="staging" and ((.artifacts.buildUrl // "") | endswith(".apk")))][0].artifacts.buildUrl // empty' \
-            "$RUNNER_TEMP/builds.json" > "$RUNNER_TEMP/latest-apk-url.txt"
+          # Keep every finished staging APK candidate, newest first (EAS build:list is newest-first).
+          jq -r '[.[] | select(.status=="FINISHED" and .buildProfile=="staging" and
+                    ((.artifacts.buildUrl // "") | endswith(".apk")))] |
+                 .[] | [.id, .artifacts.buildUrl] | @tsv' \
+            "$RUNNER_TEMP/builds.json" > "$RUNNER_TEMP/staging-apk-candidates.tsv"
 
       - name: Read the Android keystore's public fingerprints
         id: keystore
@@ -103,22 +106,42 @@ jobs:
           fi
           echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
 
-      - name: Signing certificate of the latest EAS-built APK
+      - name: Find a downloadable staging APK signed by the current keystore
         env:
           KEYSTORE_SHA256: ${{ steps.keystore.outputs.sha256 }}
         run: |
-          url="$(cat "$RUNNER_TEMP/latest-apk-url.txt")"
-          if [ -z "$url" ]; then
-            echo "::error::No finished EAS APK exists to verify. Refusing to build an update APK."
+          candidates="$RUNNER_TEMP/staging-apk-candidates.tsv"
+          if [ ! -s "$candidates" ]; then
+            echo "::error::No finished EAS staging APK exists to verify. Refusing to build an update APK."
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/eas-apk"
-          apk="$RUNNER_TEMP/eas-apk/latest.apk"
-          curl --fail --location --silent --show-error --retry 2 --retry-all-errors -o "$apk" "$url"
-          test -s "$apk" || { echo "::error::Downloaded APK is empty."; exit 1; }
-          unzip -tq "$apk" || { echo "::error::Downloaded file is not a valid APK archive."; exit 1; }
-          sha256sum "$apk"
-          node scripts/apk-signing-cert.mjs "$apk" --expect "$KEYSTORE_SHA256"
+          apk="$RUNNER_TEMP/eas-apk/verified.apk"
+          matched=false
+          while IFS="$(printf '\t')" read -r build_id url; do
+            [ -n "$build_id" ] && [ -n "$url" ] || continue
+            echo "Checking staging build $build_id"
+            rm -f "$apk"
+            if ! curl --fail --location --silent --show-error --retry 1 --retry-all-errors -o "$apk" "$url"; then
+              echo "::warning::Artifact for EAS build $build_id is unavailable; trying the next finished staging build."
+              continue
+            fi
+            if [ ! -s "$apk" ] || ! unzip -tq "$apk"; then
+              echo "::warning::Artifact for EAS build $build_id is empty or not a valid APK; trying the next build."
+              continue
+            fi
+            if node scripts/apk-signing-cert.mjs "$apk" --expect "$KEYSTORE_SHA256"; then
+              echo "Verified existing EAS APK from build $build_id."
+              sha256sum "$apk"
+              matched=true
+              break
+            fi
+            echo "::warning::EAS build $build_id is not signed by the current default keystore; trying the next build."
+          done < "$candidates"
+          if [ "$matched" != true ]; then
+            echo "::error::No downloadable finished staging APK matched the current EAS keystore. Refusing to build an update APK."
+            exit 1
+          fi
 
   build:
     name: Build the EAS-signed update APK (staging profile, internal)
