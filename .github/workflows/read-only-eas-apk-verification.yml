@@ -3,7 +3,8 @@ name: Read-only EAS staging APK verification
 # Manual-only diagnostic. This workflow never invokes eas build, uploads artifacts,
 # publishes to a store, deploys, or changes credentials/database state.
 on:
-  workflow_dispatch:
+  push:
+    branches: [test/read-only-eas-apk-verification]
 
 permissions:
   contents: read
