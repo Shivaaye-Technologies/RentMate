@@ -1,0 +1,130 @@
+name: Read-only EAS staging APK verification
+
+# Manual-only diagnostic. This workflow never invokes eas build, uploads artifacts,
+# publishes to a store, deploys, or changes credentials/database state.
+on:
+  push:
+    branches: [test/read-only-eas-apk-verification]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rentmate-read-only-eas-apk-verification
+  cancel-in-progress: false
+
+env:
+  EAS_CLI: eas-cli@27.11.0
+  EXPO_PROJECT_ID: 8b134aa5-6f2c-4741-90d9-05d03dae3662
+  ANDROID_PACKAGE: com.shivaayetechnologies.rentmate
+
+jobs:
+  verify:
+    name: Inspect existing EAS APKs and verify signer (read-only)
+    if: github.ref == 'refs/heads/test/read-only-eas-apk-verification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install mobile dependencies
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Check the Expo token
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::The EXPO_TOKEN secret is not set."
+            exit 1
+          fi
+          bash scripts/retry-expo-api.sh npx --yes "$EAS_CLI" whoami
+
+      - name: List existing Android staging builds
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          bash ../../scripts/retry-expo-api.sh npx --yes "$EAS_CLI" build:list --platform android --limit 30 --json --non-interactive > "$RUNNER_TEMP/builds.json"
+          jq -r '["id","profile","status","distribution","version","versionCode","created"],
+                 (.[] | [.id, .buildProfile, .status, .distribution, .appVersion, .appBuildVersion, .createdAt]) | @tsv' \
+            "$RUNNER_TEMP/builds.json" | column -t
+          jq -r '[.[] | select(.status=="FINISHED" and ((.buildProfile // "") | ascii_downcase)=="staging" and
+                    ((.artifacts.buildUrl // "") | endswith(".apk")))] |
+                 .[] | [.id, .artifacts.buildUrl] | @tsv' \
+            "$RUNNER_TEMP/builds.json" > "$RUNNER_TEMP/staging-apk-candidates.tsv"
+
+      - name: Read public fingerprint of the existing default EAS keystore
+        id: keystore
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          query='query($appId: String!, $pkg: String!) { app { byId(appId: $appId) { androidAppCredentials(filter: { applicationIdentifier: $pkg }) { androidAppBuildCredentialsList { name isDefault androidKeystore { keyAlias sha1CertificateFingerprint sha256CertificateFingerprint } } } } } }'
+          body="$(jq -n --arg q "$query" --arg appId "$EXPO_PROJECT_ID" --arg pkg "$ANDROID_PACKAGE" \
+            '{query: $q, variables: {appId: $appId, pkg: $pkg}}')"
+          curl --fail --silent --show-error --retry 2 --retry-all-errors \
+            https://api.expo.dev/graphql \
+            -H "Authorization: Bearer $EXPO_TOKEN" \
+            -H 'content-type: application/json' \
+            -d "$body" > "$RUNNER_TEMP/creds.json"
+          if jq -e '.errors' "$RUNNER_TEMP/creds.json" >/dev/null; then
+            jq -r '.errors[].message' "$RUNNER_TEMP/creds.json"
+            echo "::error::Could not read EAS Android credentials."
+            exit 1
+          fi
+          sha256="$(jq -r '[.data.app.byId.androidAppCredentials[]?.androidAppBuildCredentialsList[]? |
+                     select(.isDefault) | .androidKeystore.sha256CertificateFingerprint // empty][0] // empty' \
+                     "$RUNNER_TEMP/creds.json")"
+          if [ -z "$sha256" ]; then
+            echo "::error::No default EAS Android keystore fingerprint found."
+            exit 1
+          fi
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "Read existing default EAS certificate fingerprint."
+
+      - name: Find an available staging APK signed by the existing keystore
+        env:
+          KEYSTORE_SHA256: ${{ steps.keystore.outputs.sha256 }}
+        run: |
+          candidates="$RUNNER_TEMP/staging-apk-candidates.tsv"
+          if [ ! -s "$candidates" ]; then
+            echo "::error::No finished staging APK candidates were returned by EAS."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/eas-apk"
+          apk="$RUNNER_TEMP/eas-apk/candidate.apk"
+          matched=false
+          while IFS="$(printf '\t')" read -r build_id url; do
+            [ -n "$build_id" ] && [ -n "$url" ] || continue
+            echo "Checking existing staging build $build_id"
+            rm -f "$apk"
+            if ! curl --fail --location --silent --show-error --retry 1 --retry-all-errors -o "$apk" "$url"; then
+              echo "::warning::Build $build_id artifact is unavailable; trying next candidate."
+              continue
+            fi
+            if [ ! -s "$apk" ] || ! unzip -tq "$apk"; then
+              echo "::warning::Build $build_id artifact is empty or invalid; trying next candidate."
+              continue
+            fi
+            if node scripts/apk-signing-cert.mjs "$apk" --expect "$KEYSTORE_SHA256"; then
+              digest="$(sha256sum "$apk" | awk '{print $1}')"
+              echo "Verified existing EAS staging APK: build $build_id"
+              echo "APK SHA-256: $digest"
+              echo "Verified build: $build_id" >> "$GITHUB_STEP_SUMMARY"
+              echo "APK SHA-256: $digest" >> "$GITHUB_STEP_SUMMARY"
+              matched=true
+              break
+            fi
+            echo "::warning::Build $build_id signer does not match; trying next candidate."
+          done < "$candidates"
+          if [ "$matched" != true ]; then
+            echo "::error::No downloadable staging APK matched the current default EAS keystore."
+            exit 1
+          fi
