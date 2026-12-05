@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# High-volume race tests for the contact guard's split check (contact guard v9) through the real booking-chat triggers
+# High-volume race tests for the contact guard's split check (contact guard v9/v10) through the real booking-chat triggers
 # on a real, disposable PostgreSQL server. PGlite has one connection and cannot run these.
 #
 # Usage: PGHOST=... PGPORT=... PGUSER=... [PGPASSWORD=...] [RACE_TRIALS=300] scripts/test-contact-race.sh
@@ -13,7 +13,11 @@
 #   2. "pay me" and "directly" are both stored only in the order "directly", "pay me" (which reads as nothing);
 #   3. the stored order (created_at) equals the order in which the guard checked the messages (a test-only sequence
 #      taken inside the same lock, after the guard ran);
-#   4. the split check still works afterwards: "98765" then "43210" sent one after the other is refused.
+#   4. the split check still works afterwards: "98765" then "43210" sent one after the other is refused;
+#   5. (v10) whatever was stored, the member's stored messages read together in stored order are never a contact detail
+#      (private.contact_info_joined), for every fragment set: punctuation, emoji and keycap separators ("98765:"
+#      "43210", "98765*" "*43210", keycaps), a word split mid-word ("pay me di" "rectly") and three-way fragments
+#      ("9876" "5 . 4321" "0") sent at the same moment.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -111,12 +115,26 @@ order_ok() {
 fail=0
 declare -A count
 note() { count[$1]=$((${count[$1]:-0} + 1)); }
+KEY5=$(printf '9\xef\xb8\x8f\xe2\x83\xa38\xef\xb8\x8f\xe2\x83\xa37\xef\xb8\x8f\xe2\x83\xa36\xef\xb8\x8f\xe2\x83\xa35\xef\xb8\x8f\xe2\x83\xa3')
+KEY0=$(printf '4\xef\xb8\x8f\xe2\x83\xa33\xef\xb8\x8f\xe2\x83\xa32\xef\xb8\x8f\xe2\x83\xa31\xef\xb8\x8f\xe2\x83\xa30\xef\xb8\x8f\xe2\x83\xa3')
+joined_clean() { # 5. the member's stored messages, read together in stored order, are not a contact detail
+  "${PSQL[@]}" -d "$DB" -c "select private.contact_info_joined(coalesce(string_agg(private.contact_normalise(m.body), chr(31)
+      order by m.created_at, m.id), '')) is null from public.booking_messages m
+    where m.booking_id = (select id from race.bookings where n = $1) and m.kind = 'text' and m.sender_id = '$MB'"
+}
 for ((i = 1; i <= TRIALS; i++)); do
   bk=$((i % 4 + 1))
-  case $((i % 6)) in
+  c=""
+  case $((i % 12)) in
     0 | 1) a="98765"; b="43210" ;;
     2 | 3) a="pay me"; b="directly" ;;
-    *) a="cross"; b="cross" ;;
+    4 | 5) a="cross"; b="cross" ;;
+    6) a="98765:"; b="43210" ;;
+    7) a="98765*"; b="*43210" ;;
+    8) a="$KEY5"; b="$KEY0" ;;
+    9) a="pay me di"; b="rectly" ;;
+    10) a="9876"; b="5 . 4321"; c="0" ;;
+    *) a="98765 :)"; b="43210" ;;
   esac
   "${PSQL[@]}" -d "$DB" -c "select race.reset($bk)" >/dev/null
   if [ "$a" = cross ]; then
@@ -132,17 +150,23 @@ for ((i = 1; i <= TRIALS; i++)); do
     [ "$sb" = sent ] && { echo "FAIL trial $i (cross): second half sent around the reply: $(stored "$bk")"; fail=1; }
     [ "$(order_ok "$bk")" != t ] && { echo "FAIL trial $i (cross): stored order differs from checked order"; fail=1; }
     continue
-  elif ((i % 2)); then
+  elif (((i / 12) % 2)); then
     mode=plain
-    ra=$(mktemp); rb=$(mktemp)
-    send "$MB" "$bk" "$a" >"$ra" & send "$MB" "$bk" "$b" >"$rb" & wait
+    ra=$(mktemp); rb=$(mktemp); rc=$(mktemp)
+    send "$MB" "$bk" "$a" >"$ra" & send "$MB" "$bk" "$b" >"$rb" &
+    if [ -n "$c" ]; then send "$MB" "$bk" "$c" >"$rc" & fi
+    wait
   else
     mode=barrier
     at=$("${PSQL[@]}" -d "$DB" -c "select (clock_timestamp() + interval '300 milliseconds')::text")
-    ra=$(mktemp); rb=$(mktemp)
-    send_at "$MB" "$bk" "$a" "$at" >"$ra" & send_at "$MB" "$bk" "$b" "$at" >"$rb" & wait
+    ra=$(mktemp); rb=$(mktemp); rc=$(mktemp)
+    send_at "$MB" "$bk" "$a" "$at" >"$ra" & send_at "$MB" "$bk" "$b" "$at" >"$rb" &
+    if [ -n "$c" ]; then send_at "$MB" "$bk" "$c" "$at" >"$rc" & fi
+    wait
   fi
-  sa=$(cat "$ra"); sb=$(cat "$rb"); rm -f "$ra" "$rb"
+  sa=$(cat "$ra"); sb=$(cat "$rb"); sc=$(cat "$rc"); rm -f "$ra" "$rb" "$rc"
+  case "$sc" in *error*) echo "FAIL trial $i ($mode): unexpected error: $sc"; fail=1 ;; esac
+  if [ "$(joined_clean "$bk")" != t ]; then echo "FAIL trial $i ($mode): stored messages read together as a contact detail: $(stored "$bk")"; fail=1; fi
   s=$(stored "$bk")
   note "$mode trials"
   case "$sa $sb" in *error*) echo "FAIL trial $i ($mode): unexpected error: $sa / $sb"; fail=1 ;; esac
@@ -159,5 +183,5 @@ for ((i = 1; i <= TRIALS; i++)); do
 done
 
 for k in "${!count[@]}"; do echo "     $k: ${count[$k]}"; done | sort
-if [ "$fail" -eq 0 ]; then echo "ok   contact race: $TRIALS trials, no phone halves stored together, no 'pay me|directly', stored order = checked order, split check intact"; fi
+if [ "$fail" -eq 0 ]; then echo "ok   contact race: $TRIALS trials, no phone halves stored together, no 'pay me|directly', stored messages never read as a contact detail, stored order = checked order, split check intact"; fi
 exit "$fail"
