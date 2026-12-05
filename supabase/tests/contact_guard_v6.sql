@@ -225,7 +225,7 @@ begin
     ('gpay me', 'app'),
     ('upi id?', 'app'),
     ('call me on 98765-43210', 'phone'),
-    ('text me at nine eight seven six five 43210', 'phrase'),
+    ('text me at nine eight seven six five 43210', case when to_regprocedure('private.contact_phone_in(text)') is not null then 'phone' else 'phrase' end),
     ('on tele asha_r', 'app'),
     ('pay me directly through the app is expensive', 'phrase'),
     ('direct payment through the app? no, pay me directly', 'phrase'),

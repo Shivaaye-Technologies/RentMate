@@ -6,6 +6,7 @@
 //   supabase/tests/contact_guard_v7.sql  <- CONTACT_EXAMPLES .. _V7 (the third review's negative remarks)
 //   supabase/tests/contact_guard_v8.sql  <- CONTACT_EXAMPLES .. _V8 (the fourth review's probes)
 //   supabase/tests/contact_guard_v9.sql  <- CONTACT_EXAMPLES .. _V9 (the fifth review; _V9 also through the trigger)
+//   supabase/tests/contact_guard_v10.sql <- CONTACT_EXAMPLES .. _V10 (the sixth review; _V10 also through the trigger)
 // node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -33,6 +34,7 @@ const V6 = [...V5, "CONTACT_EXAMPLES_V6"];
 const V7 = [...V6, "CONTACT_EXAMPLES_V7"];
 const V8 = [...V7, "CONTACT_EXAMPLES_V8"];
 const V9 = [...V8, "CONTACT_EXAMPLES_V9"];
+const V10 = [...V9, "CONTACT_EXAMPLES_V10"];
 
 export function examples(names = V8) {
   const src = readFileSync("apps/web/src/contactGuard.ts", "utf8");
@@ -41,18 +43,51 @@ export function examples(names = V8) {
     const start = src.indexOf(`export const ${name}:`);
     if (start < 0) throw new Error(`${name} not found`);
     const block = src.slice(start, src.indexOf("];", start));
-    for (const m of block.matchAll(/\["((?:[^"\\]|\\.)*)", (null|"[a-z]+")\]/g)) {
-      rows.push([JSON.parse(`"${m[1]}"`), m[2] === "null" ? null : m[2].slice(1, -1)]);
+    // Entries may be wrapped over several lines by the formatter; a single-line-only pattern silently dropped them.
+    // The formatter writes a string containing " in single quotes ('98765"43210').
+    let found = 0;
+    for (const m of block.matchAll(
+      /\[\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'),\s*(null|"[a-z]+"),?\s*\]/g,
+    )) {
+      const text =
+        m[1] !== undefined
+          ? JSON.parse(`"${m[1]}"`)
+          : JSON.parse(`"${m[2].replace(/\\'/g, "'").replace(/"/g, '\\"')}"`);
+      rows.push([text, m[3] === "null" ? null : m[3].slice(1, -1)]);
+      found++;
     }
+    // Every entry starts a line with "[": refuse to write a suite that silently lost one.
+    const entries = (block.match(/^\s*\[/gm) ?? []).length;
+    if (found !== entries) throw new Error(`${name}: parsed ${found} of ${entries} examples`);
   }
   return rows;
 }
 
+/**
+ * Examples whose kind changed in a later version while staying refused: [text, kind before, kind from that version,
+ * how to tell that version is installed]. The older suites still run after a rollback to the earlier version, so they
+ * expect whichever kind the installed version gives.
+ */
+const KIND_CHANGES = [
+  [
+    "text me at nine eight seven six five 43210",
+    "phrase",
+    "phone",
+    "to_regprocedure('private.contact_phone_in(text)') is not null",
+  ],
+];
+
+function kindSql(t, k) {
+  const change = KIND_CHANGES.find(([text]) => text === t);
+  if (change && k === change[2]) return `case when ${change[3]} then '${change[2]}' else '${change[1]}' end`;
+  return k ? `'${k}'` : "null";
+}
+
 function write(names, template, out) {
   const rows = examples(names);
-  const values = rows.map(([t, k]) => `    (${sqlLiteral(t)}, ${k ? `'${k}'` : "null"})`).join(",\n");
+  const values = rows.map(([t, k]) => `    (${sqlLiteral(t)}, ${kindSql(t, k)})`).join(",\n");
   const only = examples(names.slice(-1))
-    .map(([t, k]) => `    (${sqlLiteral(t)}, ${k ? `'${k}'` : "null"})`)
+    .map(([t, k]) => `    (${sqlLiteral(t)}, ${kindSql(t, k)})`)
     .join(",\n");
   const tpl = readFileSync(template, "utf8");
   writeFileSync(
@@ -69,4 +104,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   write(V7, "supabase/tests/contact_guard_v7.template.sql", "supabase/tests/contact_guard_v7.sql");
   write(V8, "supabase/tests/contact_guard_v8.template.sql", "supabase/tests/contact_guard_v8.sql");
   write(V9, "supabase/tests/contact_guard_v9.template.sql", "supabase/tests/contact_guard_v9.sql");
+  write(V10, "supabase/tests/contact_guard_v10.template.sql", "supabase/tests/contact_guard_v10.sql");
 }

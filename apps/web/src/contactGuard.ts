@@ -6,7 +6,7 @@
  */
 export type ContactKind = "phone" | "email" | "handle" | "link" | "app" | "phrase";
 
-// Version 9 (supabase/migrations/20261205090000_contact_guard_v9_normalise_and_order.sql, on top of versions 8 to 2).
+// Version 10 (supabase/migrations/20261205180000_contact_guard_v10_separators_and_lookalikes.sql, on top of versions 9 to 2).
 // Same steps, same order as the SQL. docs/CONTACT_FILTER_POLICY.md explains each rule and its trade-offs.
 const DIGIT_WORDS =
   "zero|one|two|three|four|five|six|seven|eight|nine|oh|shunya|ek|teen|char|paanch|panch|chhe|saat|aath|nau";
@@ -22,9 +22,24 @@ const DIGIT_TO =
 const CONFUSABLE_FROM =
   "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455\u0501\u051b\u051d\u04cf\u04bb\u03b1\u03bf\u03b5\u03c1\u03bd\u03b9\u03ba\u03c4\u03c5\u03c7\u0131\u0410\u0415\u041e\u0420\u0421\u0423\u0425\u0406\u0408\u0405\u04ba\u0391\u039f\u0395\u03a1\u039d\u0399\u039a\u03a4\u03a5\u03a7\uff20\uff0e";
 const CONFUSABLE_TO = "aeopcyxijsdqwlhaoepviktuxiaeopcyxijshaoepniktyx@.";
+/**
+ * v10: more look-alikes: Latin small capitals and IPA letters, Armenian, Cherokee (capital and small), more Greek
+ * and Cyrillic, and regional indicator letters (the letters flags are built from). Generated from code points.
+ */
+const CONFUSABLE_FROM_V10 =
+  "\u1d00\u0299\u1d04\u1d05\u1d07\ua730\u0262\u029c\u026a\u1d0a\u1d0b\u029f\u1d0d\u0274\u1d0f\u1d18\u0280\ua731\u1d1b\u1d1c\u1d20\u1d21\u028f\u1d22\u0269\u0251\u0261\u0275\u01bf\u0585\u057d\u0581\u0570\u0578\u0566\u0565\u0555\u054d\u0575\u13aa\uab7a\u13f4\u13fc\u13df\uabaf\u13a0\uab70\u13ac\uab7c\u13c0\uab90\u13bb\uab8b\u13a5\uab75\u13ab\uab7b\u13e6\uabb6\u13de\uabae\u13b7\uab87\u13e2\uabb2\u13a1\uab71\u13da\uabaa\u13a2\uab72\u13d9\uaba9\u13b3\uab83\u13c3\uab93\u13a9\uab79\u13d4\uaba4\u03f2\u03f3\u03b7\u03bc\u0475\u04bd\u0491\u0433\u043f\u0457\u{1f1e6}\u{1f1e7}\u{1f1e8}\u{1f1e9}\u{1f1ea}\u{1f1eb}\u{1f1ec}\u{1f1ed}\u{1f1ee}\u{1f1ef}\u{1f1f0}\u{1f1f1}\u{1f1f2}\u{1f1f3}\u{1f1f4}\u{1f1f5}\u{1f1f6}\u{1f1f7}\u{1f1f8}\u{1f1f9}\u{1f1fa}\u{1f1fb}\u{1f1fc}\u{1f1fd}\u{1f1fe}\u{1f1ff}";
+const CONFUSABLE_TO_V10 =
+  "abcdefghijklmnoprstuvwyziagopoughnqeoujaabbccddeegghhiijjkkllmmpprrssttvvwwzzyywwcjnuverrniabcdefghijklmnopqrstuvwxyz";
+/** v10: every combining mark (Unicode category M), for removing marks written over ASCII text ("9\u20e3", "dir\u20ddectly"). */
+const MARKS =
+  "\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1-\u05c2\u05c4-\u05c5\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7-\u06e8\u06ea-\u06ed\u0711\u0730-\u074a\u07a6-\u07b0\u07eb-\u07f3\u07fd\u0816-\u0819\u081b-\u0823\u0825-\u0827\u0829-\u082d\u0859-\u085b\u0897-\u089f\u08ca-\u08e1\u08e3-\u0903\u093a-\u093c\u093e-\u094f\u0951-\u0957\u0962-\u0963\u0981-\u0983\u09bc\u09be-\u09c4\u09c7-\u09c8\u09cb-\u09cd\u09d7\u09e2-\u09e3\u09fe\u0a01-\u0a03\u0a3c\u0a3e-\u0a42\u0a47-\u0a48\u0a4b-\u0a4d\u0a51\u0a70-\u0a71\u0a75\u0a81-\u0a83\u0abc\u0abe-\u0ac5\u0ac7-\u0ac9\u0acb-\u0acd\u0ae2-\u0ae3\u0afa-\u0aff\u0b01-\u0b03\u0b3c\u0b3e-\u0b44\u0b47-\u0b48\u0b4b-\u0b4d\u0b55-\u0b57\u0b62-\u0b63\u0b82\u0bbe-\u0bc2\u0bc6-\u0bc8\u0bca-\u0bcd\u0bd7\u0c00-\u0c04\u0c3c\u0c3e-\u0c44\u0c46-\u0c48\u0c4a-\u0c4d\u0c55-\u0c56\u0c62-\u0c63\u0c81-\u0c83\u0cbc\u0cbe-\u0cc4\u0cc6-\u0cc8\u0cca-\u0ccd\u0cd5-\u0cd6\u0ce2-\u0ce3\u0cf3\u0d00-\u0d03\u0d3b-\u0d3c\u0d3e-\u0d44\u0d46-\u0d48\u0d4a-\u0d4d\u0d57\u0d62-\u0d63\u0d81-\u0d83\u0dca\u0dcf-\u0dd4\u0dd6\u0dd8-\u0ddf\u0df2-\u0df3\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0ebc\u0ec8-\u0ece\u0f18-\u0f19\u0f35\u0f37\u0f39\u0f3e-\u0f3f\u0f71-\u0f84\u0f86-\u0f87\u0f8d-\u0f97\u0f99-\u0fbc\u0fc6\u102b-\u103e\u1056-\u1059\u105e-\u1060\u1062-\u1064\u1067-\u106d\u1071-\u1074\u1082-\u108d\u108f\u109a-\u109d\u135d-\u135f\u1712-\u1715\u1732-\u1734\u1752-\u1753\u1772-\u1773\u17b4-\u17d3\u17dd\u180b-\u180d\u180f\u1885-\u1886\u18a9\u1920-\u192b\u1930-\u193b\u1a17-\u1a1b\u1a55-\u1a5e\u1a60-\u1a7c\u1a7f\u1ab0-\u1add\u1ae0-\u1aeb\u1b00-\u1b04\u1b34-\u1b44\u1b6b-\u1b73\u1b80-\u1b82\u1ba1-\u1bad\u1be6-\u1bf3\u1c24-\u1c37\u1cd0-\u1cd2\u1cd4-\u1ce8\u1ced\u1cf4\u1cf7-\u1cf9\u1dc0-\u1dff\u20d0-\u20f0\u2cef-\u2cf1\u2d7f\u2de0-\u2dff\u302a-\u302f\u3099-\u309a\ua66f-\ua672\ua674-\ua67d\ua69e-\ua69f\ua6f0-\ua6f1\ua802\ua806\ua80b\ua823-\ua827\ua82c\ua880-\ua881\ua8b4-\ua8c5\ua8e0-\ua8f1\ua8ff\ua926-\ua92d\ua947-\ua953\ua980-\ua983\ua9b3-\ua9c0\ua9e5\uaa29-\uaa36\uaa43\uaa4c-\uaa4d\uaa7b-\uaa7d\uaab0\uaab2-\uaab4\uaab7-\uaab8\uaabe-\uaabf\uaac1\uaaeb-\uaaef\uaaf5-\uaaf6\uabe3-\uabea\uabec-\uabed\ufb1e\ufe00-\ufe0f\ufe20-\ufe2f\u{101fd}\u{102e0}\u{10376}-\u{1037a}\u{10a01}-\u{10a03}\u{10a05}-\u{10a06}\u{10a0c}-\u{10a0f}\u{10a38}-\u{10a3a}\u{10a3f}\u{10ae5}-\u{10ae6}\u{10d24}-\u{10d27}\u{10d69}-\u{10d6d}\u{10eab}-\u{10eac}\u{10efa}-\u{10eff}\u{10f46}-\u{10f50}\u{10f82}-\u{10f85}\u{11000}-\u{11002}\u{11038}-\u{11046}\u{11070}\u{11073}-\u{11074}\u{1107f}-\u{11082}\u{110b0}-\u{110ba}\u{110c2}\u{11100}-\u{11102}\u{11127}-\u{11134}\u{11145}-\u{11146}\u{11173}\u{11180}-\u{11182}\u{111b3}-\u{111c0}\u{111c9}-\u{111cc}\u{111ce}-\u{111cf}\u{1122c}-\u{11237}\u{1123e}\u{11241}\u{112df}-\u{112ea}\u{11300}-\u{11303}\u{1133b}-\u{1133c}\u{1133e}-\u{11344}\u{11347}-\u{11348}\u{1134b}-\u{1134d}\u{11357}\u{11362}-\u{11363}\u{11366}-\u{1136c}\u{11370}-\u{11374}\u{113b8}-\u{113c0}\u{113c2}\u{113c5}\u{113c7}-\u{113ca}\u{113cc}-\u{113d0}\u{113d2}\u{113e1}-\u{113e2}\u{11435}-\u{11446}\u{1145e}\u{114b0}-\u{114c3}\u{115af}-\u{115b5}\u{115b8}-\u{115c0}\u{115dc}-\u{115dd}\u{11630}-\u{11640}\u{116ab}-\u{116b7}\u{1171d}-\u{1172b}\u{1182c}-\u{1183a}\u{11930}-\u{11935}\u{11937}-\u{11938}\u{1193b}-\u{1193e}\u{11940}\u{11942}-\u{11943}\u{119d1}-\u{119d7}\u{119da}-\u{119e0}\u{119e4}\u{11a01}-\u{11a0a}\u{11a33}-\u{11a39}\u{11a3b}-\u{11a3e}\u{11a47}\u{11a51}-\u{11a5b}\u{11a8a}-\u{11a99}\u{11b60}-\u{11b67}\u{11c2f}-\u{11c36}\u{11c38}-\u{11c3f}\u{11c92}-\u{11ca7}\u{11ca9}-\u{11cb6}\u{11d31}-\u{11d36}\u{11d3a}\u{11d3c}-\u{11d3d}\u{11d3f}-\u{11d45}\u{11d47}\u{11d8a}-\u{11d8e}\u{11d90}-\u{11d91}\u{11d93}-\u{11d97}\u{11ef3}-\u{11ef6}\u{11f00}-\u{11f01}\u{11f03}\u{11f34}-\u{11f3a}\u{11f3e}-\u{11f42}\u{11f5a}\u{13440}\u{13447}-\u{13455}\u{1611e}-\u{1612f}\u{16af0}-\u{16af4}\u{16b30}-\u{16b36}\u{16f4f}\u{16f51}-\u{16f87}\u{16f8f}-\u{16f92}\u{16fe4}\u{16ff0}-\u{16ff1}\u{1bc9d}-\u{1bc9e}\u{1cf00}-\u{1cf2d}\u{1cf30}-\u{1cf46}\u{1d165}-\u{1d169}\u{1d16d}-\u{1d172}\u{1d17b}-\u{1d182}\u{1d185}-\u{1d18b}\u{1d1aa}-\u{1d1ad}\u{1d242}-\u{1d244}\u{1da00}-\u{1da36}\u{1da3b}-\u{1da6c}\u{1da75}\u{1da84}\u{1da9b}-\u{1da9f}\u{1daa1}-\u{1daaf}\u{1e000}-\u{1e006}\u{1e008}-\u{1e018}\u{1e01b}-\u{1e021}\u{1e023}-\u{1e024}\u{1e026}-\u{1e02a}\u{1e08f}\u{1e130}-\u{1e136}\u{1e2ae}\u{1e2ec}-\u{1e2ef}\u{1e4ec}-\u{1e4ef}\u{1e5ee}-\u{1e5ef}\u{1e6e3}\u{1e6e6}\u{1e6ee}-\u{1e6ef}\u{1e6f5}\u{1e8d0}-\u{1e8d6}\u{1e944}-\u{1e94a}\u{e0100}-\u{e01ef}";
+/** v10: currency symbols (Unicode category Sc). They keep amounts apart ("\u20b9750 \u20b9900 \u20b91200"). */
+const CURRENCY =
+  "\u0024\u00a2-\u00a5\u058f\u060b\u07fe-\u07ff\u09f2-\u09f3\u09fb\u0af1\u0bf9\u0e3f\u17db\u20a0-\u20c1\ua838\ufdfc\ufe69\uff04\uffe0-\uffe1\uffe5-\uffe6\u{11fdd}-\u{11fe0}\u{1e2ff}\u{1ecb0}";
 const FOLD = new Map<string, string>([
   ...Array.from(DIGIT_FROM).map((c, i): [string, string] => [c, DIGIT_TO[i]]),
   ...Array.from(CONFUSABLE_FROM).map((c, i): [string, string] => [c, CONFUSABLE_TO[i]]),
+  ...Array.from(CONFUSABLE_FROM_V10).map((c, i): [string, string] => [c, CONFUSABLE_TO_V10[i]]),
 ]);
 /**
  * v9: characters that render as nothing (format controls, bidi marks, fillers, variation selectors, tags, control
@@ -39,6 +54,20 @@ export const INVISIBLE_SOURCE =
   "\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]";
 // eslint-disable-next-line no-misleading-character-class -- every listed code point is matched on its own and removed
 const INVISIBLE = new RegExp(INVISIBLE_SOURCE, "gu");
+/** v10: the combining-mark blocks for symbols and extended diacritics, removed everywhere. */
+// eslint-disable-next-line no-misleading-character-class -- every listed code point is matched on its own and removed
+const COMBINING_SYMBOLS = /[\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/gu;
+/** v10: any combining mark written over ASCII text (keycaps "9\ufe0f\u20e3", "9\u0e31"); Indic text keeps its marks. */
+const MARKS_AFTER_ASCII = new RegExp(`(?<=[\u0020-\u007e])[${MARKS}]+`, "gu");
+/**
+ * v10: between digits only ASCII letters, currency symbols and commas keep numbers apart; every other character
+ * (punctuation, symbols, emoji, letters of other scripts) separates digit groups like a space ("98765*43210",
+ * "98765 🙂 43210" are one number). Prices with currency symbols and comma-separated price lists stay apart.
+ */
+export const NON_BREAKER_SOURCE = `[^a-z0-9+, ${CURRENCY}]`;
+const NON_BREAKER = new RegExp(NON_BREAKER_SOURCE, "gu");
+/** v10: a currency symbol between two digits ("98765$43210") separates them; before or after an amount it does not. */
+const CURRENCY_BETWEEN_DIGITS = new RegExp(`(?<=[0-9]) *[${CURRENCY}]+ *(?=[0-9])`, "gu");
 const TLD = "com|in|net|org|co|me|io|app|link|ly|gg|xyz|info|site|online|bio";
 /** Ordinary words that end a sentence before an unspaced full stop ("call me.In the evening"), never a domain. */
 const NOT_DOMAINS =
@@ -53,6 +82,25 @@ const MOBILE = /(^|[^0-9])(\+?9#?1#?|0#?)?[6-9](#?[0-9]){9}([^0-9]|$)/;
 const INTERNATIONAL = /(\+|(^|[^0-9])00)[0-9]{9,14}/;
 const LANDLINE = /(^|[^0-9])0#?[1-9](#?[0-9]){9}([^0-9]|$)/;
 const SPOKEN_DIGITS = new RegExp(`((^|[^a-z0-9])(${DIGIT_WORDS})${END}[\\s,.-]*){7,}`);
+/** v10: three or more spoken digits in a row, and each spoken digit word with its digit. */
+export const SPOKEN_RUN_SOURCE = `((^|[^a-z0-9])(${DIGIT_WORDS})${END}[ ,.-]*){3,}`;
+const SPOKEN_RUN = new RegExp(SPOKEN_RUN_SOURCE);
+export const SPOKEN_WORD_SOURCES: [string, string][] = [
+  ["zero|shunya|oh", "0"],
+  ["one|ek", "1"],
+  ["two", "2"],
+  ["three|teen", "3"],
+  ["four|char", "4"],
+  ["five|paanch|panch", "5"],
+  ["six|chhe", "6"],
+  ["seven|saat", "7"],
+  ["eight|aath", "8"],
+  ["nine|nau", "9"],
+];
+const SPOKEN_WORDS: [RegExp, string][] = SPOKEN_WORD_SOURCES.map(([w, d]) => [
+  new RegExp(`(^|[^a-z0-9])(${w})${END}`, "g"),
+  d,
+]);
 const EMAIL = /[a-z0-9._%+-]{2,}@[a-z0-9-]{2,}/;
 // A plain full stop counts as the "dot" only when the TLD follows it directly ("gmail.com"), never across a space:
 // "Meet me at Starbucks. In 10 minutes" is a sentence, not an address.
@@ -126,44 +174,141 @@ const PHRASES = new RegExp(
 // punctuation cannot split a remark off. A negation of the app anywhere ("not through the app") still cancels every
 // exemption. docs/CONTACT_FILTER_POLICY.md. The database (private.contact_exempt_unit) uses the same strings.
 const DIRECT_PHRASE =
-  "((pay|paying) ?(me|you) ?(direct|directly)|direct ?(payments?|deals?|bookings?|contact))";
-// v9: common misspellings of "direct" and "payment" ("dirrectly", "d1rect", "directt", "paymnt", "pymnt") and paying
-// in cash, in person or "straight" (not "straight away") also count. Only the exact spellings in DIRECT_PHRASE can be
+  "((pay|paying)( to)?( ?(me|you))? ?(direct|directly)|directly (pay|paying)( to)? (me|you)|direct ?(payments?|pay|deals?|" +
+  "bookings?|contact))";
+// v9/v10: misspellings of "direct" (also with a space or one letter missing: "di rectly", "direcly", "diretly",
+// "derectly", "directy") and "payment" ("paymnt", "pymt"), "pay to me directly", "pay directly to me", "pay mee", and
+// paying in cash, in person or "straight" (not "straight away") count. Only the exact spellings in DIRECT_PHRASE can be
 // exempt, so "Can I pay you dirrectly in the app?" is refused and the member is asked to rephrase.
-const DIR = "d[i1!l|]?r+[e3]*c+t+";
-const PAYMENT_WORD = "(payments?|paymnts?|pymnts?|paymants?|paymets?|paiments?|pmts?)";
-const DIRECT = new RegExp(
-  `(^|[^a-z0-9])((pay|paying|py|pai) ?(me|you|u) ?(${DIR}(ly|lly|li|ley|ely)?|outside|offline|cash|in cash|by cash|` +
-    "personally|in person|by hand|in hand|straight(?! (away|from|through|thru|via|in|on|using|to the app)(?![a-z])))" +
-    `|${DIR} ?(${PAYMENT_WORD}|deals?|bookings?|contact))${END}`,
-);
-/**
- * v9: requests to avoid RentMate's fee, cancel a booking for cash, or settle outside the platform. A question about a
- * fee inside the app ("Is there a cancellation fee?") is not one of these.
- */
-const FEE_AVOIDANCE = new RegExp(
+const DIR = "d ?[iey1!l|]? ?r+ ?[e3i]* ?c+ ?t+";
+const DIR_ADV = `(${DIR}(ly|lly|li|ley|ely|y)?|d[iey1!l|]?r+[e3i]+(c+|t+)(ly|lly|li|ley)|d[iey1!l|]?r+[e3i]+c+l+t+(y|i|ey))`;
+const PAYMENT_WORD = "(payments?|paymnts?|pymnts?|pymts?|paymts?|paymants?|paymets?|paiments?|pmts?)";
+export const DIRECT_SOURCE =
   "(^|[^a-z0-9])(" +
-    "(skip|skipping|avoid|avoiding|bypass|bypassing|dodge|dodging|evade|evading|escape|save on|cut out|get around|" +
-    "work around)( paying)?( the| any| all| their| its| those| these| that)?( rentmate's| rentmate| app's| app| " +
-    "platform's| platform)?( service| booking| platform| app)? (fees?|commissions?|cut|margin|percentage|middle ?man|" +
-    "middlemen)" +
-    "|cut out (the )?(app|platform|rentmate)" +
-    "|(without|minus|free of|w/o|bina) (the )?(rentmate|app|platform)('s)? (fees?|commissions?|cut|charges?)" +
-    "|(why|don't|dont|do not|never|no need to|no point in) (give|giving|pay|paying)( to)? (rentmate|the app|the " +
-    "platform|app|platform)( a| any| their| its| the)?( [0-9]+ ?%| percent| commission| fees?| cut| anything| money| " +
-    "extra| a single rupee)" +
-    "|cancel[a-z]*( [a-z']+){0,4} (booking|request|it)( [a-z',]+){0,4} (pay|give|hand)( you| u| me)?( the| in| by| " +
-    "with)? cash(?! ?back)" +
-    "|(settle|settling|settlement|pay|paying|payment|payments|deal|dealing|transaction|transact)( it| up| this| " +
-    "that| the rest| everything| the payment| directly| privately)? (outside|offline|off-app|offapp|off the (app|" +
-    "platform)|off platform|privately|in private|between us|between ourselves)" +
-    "|(transfer|send|give|hand)( me| you| u)?( the| your| my)? (money|amount|payment|cash)( to me| to you| to u)? " +
-    "(directly|personally|in person|in cash|in hand|outside|offline)" +
-    "|cash (on|at|when|after|upon) (the day|meeting|the meeting|the spot|spot|arrival|we meet|i arrive|you arrive)" +
-    "|(do|take|move|keep|doing|taking) (it|this|things|the chat|the deal|the payment|everything) (off-app|offapp|" +
-    "off the (app|platform))" +
-    `|off-app|offapp)${END}`,
-);
+  `(pay|paying|py|pai)( to)? ?(me|mee|you|u|yu)? ?(${DIR_ADV}|outside|offline)` +
+  "|(pay|paying|py|pai) ?(me|mee|you|u|yu) ?(cash|in cash|by cash|via cash|with cash|personally|in person|by hand|" +
+  "in hand|straight(?! (away|from|through|thru|via|in|on|using|to the app)(?![a-z])))" +
+  `|(pay|paying|py|pai) ${DIR_ADV} (to )?(me|you|u)` +
+  `|${DIR_ADV} (pay|paying|py|pai)( to)? ?(me|mee|you|u|yu)(?! back(?![a-z]))` +
+  `|(me|mujhe|mujhko|mereko) ${DIR_ADV} (pay|payment|paise|paisa)` +
+  `|${DIR} ?(${PAYMENT_WORD}|pay|deals?|bookings?|contact))${END}`;
+const DIRECT = new RegExp(DIRECT_SOURCE);
+/**
+ * v9/v10: arrangements that take the booking or its payment off RentMate: avoiding its fee, cancelling for cash, paying
+ * in cash or by bank transfer, settling privately or off-app, not telling RentMate. A question about a fee inside the
+ * app ("Is there a cancellation fee?", "Can I avoid the booking fee if I book early?") is not one of these.
+ */
+export const FEE_AVOIDANCE_SOURCE =
+  "(^|[^a-z0-9])(" +
+  "(skip|skipping|bypass|bypassing|dodge|dodging|evade|evading|escape|cut out|get around|work around)( paying)?" +
+  "( the| any| all| their| its| those| these| that)?( rentmate's| rentmate| app's| app| platform's| platform)?" +
+  "( service| booking| platform| app)? (fees?|commissions?|cut|margin|percentage|middle ?man|middlemen)" +
+  "|cut out (the )?(app|platform|rentmate)" +
+  "|(without|minus|free of|w/o|bina) (the )?(rentmate|app|platform)('s)? (fees?|commissions?|cut|charges?)" +
+  "|no (rentmate|app|platform)('s)? (fees?|commissions?|cut)( [a-z']+){0,3} (if|this way|that way|outside|directly|" +
+  "offline|in cash|cash|between us)" +
+  "|(why|don't|dont|do not|never|no need to|no point in) (give|giving|pay|paying)( to)? (rentmate|the app|the " +
+  "platform|app|platform)( a| any| their| its| the)?( [0-9]+ ?%| percent| commissions?| fees?| cut| a single rupee)" +
+  "|cancel[a-z]*( [a-z']+){0,4} (booking|request|it)[,.;:!]?( [a-z',]+){0,4} ((pay|give|hand)( you| u| me)?( the| in|" +
+  " by| with)? )?cash(?! ?back)" +
+  "|cancel[a-z]*( (it|this|that|the booking|booking|the request|request))?( and| &|,)( then)? (pay|give|send|" +
+  "transfer)( it)? (me|you|u)(?! back)" +
+  "|(give|pay|hand)( you| u| me)?( the| in)? cash[,.;:!]?( [a-z',]+){0,4} cancel" +
+  "|cancel[a-z]*( [a-z',.]+){0,8} (pay|give|hand)( you| u| me)?( the| in| by| with)? cash(?! ?back)" +
+  "|cancel (karo|kar do|kardo|kar dena|kar ke|karke|kar)( aur| and|,)?( [a-z]+){0,2} cash" +
+  "|cash only[,.;:!]? (no|not|without) (the )?(app|rentmate|platform|online)" +
+  "|(no|not|without) (the )?(app|rentmate|platform)[,.;:!]? (only )?cash(?! ?back)" +
+  "|(settle|settling|sort|sorting|handle|handling|arrange|arranging|manage|managing|figure|work)( (it|this|that|" +
+  "things|everything))?( (out|up))?( (the )?(payment|payments|money|rest|amount))?( (out|up))?( (later|directly|separately|" +
+  "personally))? (between us|between ourselves|among ourselves|privately|in private|offline|outside|off-app|off " +
+  "the (app|platform))" +
+  "|(pay|paying|payment|payments|transaction|transact)( it| this| that| the rest| everything| the payment| directly|" +
+  " privately)? (outside|offline|off-app|offapp|off the (app|platform)|off platform|privately|in private|between " +
+  "ourselves)" +
+  "|(deal|dealing) (outside|offline|off-app|offapp|off the (app|platform)|off platform|privately|in private)" +
+  "|(payment|payments|money|cash)( [a-z]+)? (only )?between us (only|directly|privately|please)|only between us" +
+  "|(transfer|send|give|hand|pay)( me| you| u)?( the| your| my)? (money|amount|payment|cash)( to me| to you| to u)? " +
+  "(directly|personally|in person|in cash|in hand|outside|offline)" +
+  "|(pay|give|hand|send)( the)? (cash|money|amount|payment) (to me|to you|to u)" +
+  "|(transfer|send|pay|deposit)( it| the money| money| the amount| amount)?( to| into| in)? (my|your|ur|mera|meri) " +
+  "(bank|account|a/c|acc)" +
+  "|cash (on|at|when|after|upon) (the day|meeting|the meeting|the spot|spot|arrival|we meet|i arrive|you arrive)" +
+  "(?! for (the )?(parking|auto|cab|taxi|tickets?|food|snacks|entry|tolls?|petrol|fuel|metro|bus|tips?)(?![a-z]))" +
+  "|(i|we) (only |just |prefer to |would rather )?(take|accept|want|prefer|need) (cash|upi|gpay|bank transfer)( " +
+  "only)?(?! (for|at|to pay|from|back)(?![a-z]))" +
+  "|(tip|tips|tipping) (me|you|u) ?(in|by|with) cash" +
+  "|(pay|give)( me| you| u)?( the)? (rest|balance|remaining|extra|extra hours?|difference|remainder|tip|tips)( " +
+  "amount)? (in|by|with|as) cash" +
+  "|(not|never|don't|dont|do not|stop|no need to) (use|using) (the )?(app|rentmate|platform) (for|to) (the )?(pay|" +
+  "payment|payments|paying|booking)" +
+  "|(don't|dont|do not|no need to|let's not|lets not|never) book (through |via |on |with |in )?(the )?(app|" +
+  "rentmate|platform)(?!'s)" +
+  "|(don't|dont|do not|no need to|never) (tell|inform|let|report)( to)? (rentmate|the app|the platform|support)" +
+  "|skip(ping)? (the )?(app|rentmate|platform)(?!'s| (tour|intro|tutorial|onboarding|walkthrough|update|updates|ads?)" +
+  "(?![a-z]))" +
+  "|off the books" +
+  "|(do|take|move|keep|doing|taking) (it|this|things|the chat|the deal|the payment|everything) (off-app|offapp|off " +
+  "the (app|platform))" +
+  `|off-app|offapp)${END}`;
+const FEE_AVOIDANCE = new RegExp(FEE_AVOIDANCE_SOURCE);
+/**
+ * v10: "avoid" or "save on" a fee is refused only as a suggestion to the other person ("let's avoid the commission",
+ * "avoid rentmate fees") or together with an off-platform means (cash, directly, UPI, between us); otherwise it is a
+ * question about the app ("Can I avoid the booking fee if I book early?").
+ */
+export const FEE_SOFT_SOURCE =
+  "(^|[^a-z0-9])(avoid|avoiding|save on|saving on)( paying)?( the| any| all| that| those)?( rentmate's| rentmate| " +
+  `app's| app| platform's| platform)?( service| booking| platform| app)? (fees?|commissions?|cut|margin|percentage)${END}`;
+export const FEE_SOFT_CONTEXT_SOURCE =
+  "(^|[^a-z0-9])(let's|lets|we can|we could|we'll|we will|why not|how about|you can|u can|just|better to|easier to)" +
+  "( [a-z']+){0,2} (avoid|save)|^ ?(avoid|save on) |(^|[^a-z0-9])(cash|directly|outside|offline|off-app|offapp|gpay|" +
+  `upi|paytm|bank transfer|between us|between ourselves)${END}`;
+const FEE_SOFT = new RegExp(FEE_SOFT_SOURCE);
+const FEE_SOFT_CONTEXT = new RegExp(FEE_SOFT_CONTEXT_SOURCE);
+/** v10: a complaint about RentMate's cut together with paying the other person ("rentmate takes too much, pay me"). */
+export const COMPLAINT_SOURCE =
+  "(^|[^a-z0-9])(rentmate|the app|the platform|app|platform) (takes|charges|keeps|eats)( way| far| so)? (too much|" +
+  "a lot|so much|a big cut|a huge cut|[0-9]+ ?%)";
+export const COMPLAINT_PAY_SOURCE =
+  "(^|[^a-z0-9])((pay|give|send|transfer)( it)? (me|you|u)(?! (back|through|via|in|on)(?![a-z]))|cash|directly)" +
+  END;
+const COMPLAINT = new RegExp(COMPLAINT_SOURCE);
+const COMPLAINT_PAY = new RegExp(COMPLAINT_PAY_SOURCE);
+/** v10: bank details or a bank transfer, unless it is about the app's wallet and names no one to pay. */
+export const BANK_SOURCE =
+  "(^|[^a-z0-9])(bank transfer|bank account|account number|account no|a/c no|neft|imps|rtgs|ifsc|wire transfer|" +
+  `account transfer)${END}`;
+export const BANK_IN_APP_SOURCE = `(^|[^a-z0-9])(app|rentmate|wallet|tokens?|top ?up|recharge|refund)${END}`;
+export const BANK_PERSONAL_SOURCE =
+  "(^|[^a-z0-9])((pay|send|transfer|give|deposit)( it| the money| money| the amount| amount)? (me|you|u|to me|to " +
+  `you)|(my|your|ur|mera|meri|apna|apni) (bank|account|a/c|acc))${END}`;
+const BANK = new RegExp(BANK_SOURCE);
+const BANK_IN_APP = new RegExp(BANK_IN_APP_SOURCE);
+const BANK_PERSONAL = new RegExp(BANK_PERSONAL_SOURCE);
+/**
+ * v10: a payment app named as a way to pay inside RentMate ("Is there a UPI option in the app?", "Can I top up tokens
+ * with GPay?", "Does the app accept Paytm?") is not an app to move to, as long as no one's ID, number or "pay me on
+ * ..." appears and nothing hints at another app ("the app called Paytm", "the app you use for UPI", "UPI is better").
+ */
+const PAYAPP = "(upi|u\\.p\\.i\\.?|gpay|google ?pay|paytm|phone ?pe|bhim)";
+export const PAYAPP_IN_APP_SOURCE =
+  `(^|[^a-z0-9])(${PAYAPP}\\.?( option| options| payment| payments| method| methods| top ?up| recharge)?( is| are)?` +
+  "( accepted| available| supported| allowed| enabled| possible)? (in|on|via|through|inside|within) (the )?(rentmate )?" +
+  "(app|rentmate)" +
+  `|(top ?up|recharge|add money|add tokens|buy tokens)( [a-z']+){0,3} (with|via|using|through|by) ${PAYAPP}` +
+  `|(app|rentmate)('s)?( wallet| checkout)?( [a-z']+){0,2} (accept|accepts|support|supports|take|takes|allow|allows|` +
+  `have|has) ${PAYAPP})${END}`;
+export const PAYAPP_PERSONAL_SOURCE =
+  "(^|[^a-z0-9])((my|your|ur|mera|meri|apna|apni|tera|tumhara|aapka|apka|his|her) (upi|gpay|paytm|phone ?pe|google " +
+  "?pay|bhim)|(upi|gpay|paytm|phone ?pe|google ?pay|bhim) ?(id|number|no|pin|handle)|(pay|send|transfer|give)( it| " +
+  "money| the money| amount| the amount)? (me|you|u) (on|via|through|with|to|by) (upi|gpay|paytm|phone ?pe|google " +
+  "?pay|bhim)|(upi|gpay|paytm|phone ?pe|google ?pay|bhim) (pe|par|se) (bhej|bhejo|de|do|dedo|kar|karo|kardo|pay)" +
+  "|called|named|formerly|known as|you use|we use|i use|instead|better|rather|lol|jk|just kidding|kidding)" +
+  END;
+export const PAYAPP_WORDS_SOURCE = `(^|[^a-z0-9])${PAYAPP}${END}`;
+const PAYAPP_IN_APP = new RegExp(PAYAPP_IN_APP_SOURCE);
+const PAYAPP_PERSONAL = new RegExp(PAYAPP_PERSONAL_SOURCE);
+const PAYAPP_WORDS = new RegExp(PAYAPP_WORDS_SOURCE, "g");
 const GREET_WORD =
   "(hi|hello|hey|ok|okay|sure|yes|yeah|yep|haan|ji|great|cool|thanks|thank you|namaste|no problem|alright|all right|" +
   "sir|ma'am|madam|dear|good morning|good afternoon|good evening)";
@@ -177,6 +322,10 @@ const IN_APP =
   "( (through|thru|via|in|on|using|inside|within|with) (the |this |our )?" +
   "(rentmate's|rentmate|app's|app|platform's|platform)( app| platform)?| in-app| (the )?(rentmate|app) (se|mein|me|par|pe))";
 const EMOJI = "( ?(🙂|😊|👍|🙏|😀|😃|✅))*";
+/** v8/v10: Hinglish endings of an in-app question ("... kar du?", "... ho jayegi?"). */
+const HINGLISH_VERBS =
+  "karna|karo|karenge|kar sakte hain|kar sakti hoon|kar sakta hoon|ho sakta hai|ho sakti hai|chalega|th" +
+  "eek hai|thik hai|ho jayegi|ho jayega|ho jaayegi|ho jaayega|ho payegi|milegi|milega|chalegi|kar du|kar doon|kar dun|kar lu|kar loon|kar lein|karni hai|karna hai|karu|karoon|possible hai";
 const IN_APP_TAIL =
   "( (token wallet|wallet|chat|tokens|checkout|payment|payments|booking|bookings|feature|option|system))?" +
   "( (today|tomorrow|tonight|now|later|this week|next week|this weekend|" +
@@ -186,7 +335,9 @@ const IN_APP_TAIL =
   "((( (is|are|it's|its|it is|will be|would be))?( (really|fully|completely|totally|quite|very))?" +
   " (safe|secure|fine|ok|okay|easy|easier|possible|allowed|available|supported|enabled|accepted|better|good)( enough)?)" +
   "| (works|work)( for (me|you|us))?" +
-  "|( hi)? (karna|karo|karenge|kar sakte hain|kar sakti hoon|kar sakta hoon|ho sakta hai|ho sakti hai|chalega|theek hai|thik hai)( kya)?)?" +
+  "|( hi)? (" +
+  HINGLISH_VERBS +
+  ")( kya)?)?" +
   "(,? (please|pls|plz|only|thanks|thank you|then|too|instead|right|na|ji|sir|ma'am))?" +
   "[.!?]*" +
   EMOJI +
@@ -195,10 +346,14 @@ const IN_APP_TAIL =
   EMOJI +
   ")*";
 /** v8: one sentence unit that is wholly an in-app payment sentence. */
+// v10: also the Hinglish order, with the app first: "App se direct booking ho jayegi?".
 export const EXEMPT_UNIT_SOURCE =
-  `^(${GREET_WORD}[,.!]* ){0,4}(${LEAD_WORD} ){0,8}${DIRECT_PHRASE}` +
+  `(^(${GREET_WORD}[,.!]* ){0,4}(${LEAD_WORD} ){0,8}${DIRECT_PHRASE}` +
   "( (?!(but|or|and|lol|lmao|haha|jk|not|no|nahi|nah|instead|rather|because|cos|coz|though|except|so)(?![a-z']))[a-z']+){0,3}" +
-  `${IN_APP}${END}${IN_APP_TAIL}$`;
+  `${IN_APP}${END}${IN_APP_TAIL}$)` +
+  `|(^(${GREET_WORD}[,.!]* ){0,4}(the )?(app|rentmate)( se| mein| me| pe| par| ke through| ke zariye)( (hi|bhi|toh|to))?` +
+  `( (kya|main|hum|mai|aap))?( ${DIRECT_PHRASE})( (${HINGLISH_VERBS}))?( kya)?(,? (please|pls|plz|na|ji))?[.!?]*` +
+  `${EMOJI}[.!?]*$)`;
 const EXEMPT_UNIT = new RegExp(EXEMPT_UNIT_SOURCE);
 /** v8: a message that is only courtesy ("Thanks!", "ok 👍", "See you at 5"); it may follow an in-app payment message. */
 export const COURTESY_ONLY_SOURCE =
@@ -240,11 +395,17 @@ function normalise(text: string): string {
   t = Array.from(t, (ch) => FOLD.get(ch) ?? ch).join("");
   // v4/v9: invisible characters are removed, and o/i/l written between digits count as digits ("98765 432l0").
   t = t.replace(INVISIBLE, "");
+  // v10: combining marks for symbols, and any combining mark over ASCII text, are removed (keycap digits).
+  t = t.replace(COMBINING_SYMBOLS, "").replace(MARKS_AFTER_ASCII, "");
   // v8: repeated whitespace, tabs and line breaks are one space ("pay me  directly", "pay me\ndirectly").
   t = t.replace(WHITESPACE, " ");
   t = t.replace(/(?<=[0-9])o(?=[0-9])/g, "0");
   t = t.replace(/(?<=[0-9])[il](?=[0-9])/g, "1");
   t = t.replace(/(?<=[0-9]{4})o(?![a-z0-9])/g, "0");
+  // v10: s and b written between digits count as 5 and 8; a trailing s after four digits as 5 ("9876S 43210").
+  t = t.replace(/(?<=[0-9])s(?=[0-9])/g, "5");
+  t = t.replace(/(?<=[0-9])b(?=[0-9])/g, "8");
+  t = t.replace(/(?<=[0-9]{4})s(?![a-z0-9])/g, "5");
   // Dates and clock times are not phone numbers: "6/12/2026 7.30 pm" must not join into ten digits.
   t = t.replace(/(^|[^0-9])[0-9]{1,2}[./-][0-9]{1,2}[./-](19|20)[0-9]{2}(?![0-9])/g, "$1 date ");
   t = t.replace(/(^|[^0-9])(19|20)[0-9]{2}-[0-9]{1,2}-[0-9]{1,2}(?![0-9])/g, "$1 date ");
@@ -341,31 +502,46 @@ function gluePart(a: string, b: string): string {
  * digits split by one or two short words are joined too ("98765 then 43210", not "750 to 900 for 1200").
  */
 function hasPhone(t: string): boolean {
-  const marked = t
-    .replace(/([0-9]{4,})\s*,\s*(?=[0-9]{4,})/g, "$1#")
-    .replace(/([0-9])(?:[\s().+/_-]+|,)(?=[0-9])/g, "$1#");
-  const joined = marked.replace(/#/g, "");
-  const worded = marked.replace(
-    /([0-9](?:#?[0-9]){3,})[\s,.-]+(?:[a-z]{1,8}[\s,.-]+){1,2}(?=[0-9](?:#?[0-9]){3,})/g,
-    "$1#",
-  );
-  return (
-    MOBILE.test(marked) ||
-    MOBILE.test(worded) ||
-    INTERNATIONAL.test(joined) ||
-    LANDLINE.test(marked) ||
-    /[0-9]{11,}/.test(t) ||
-    SPOKEN_DIGITS.test(t)
-  );
+  if (/[0-9]{11,}/.test(t) || SPOKEN_DIGITS.test(t)) return true;
+  if (phoneIn(t)) return true;
+  // v10: three or more spoken digits next to written ones ("98765 four three two one zero").
+  return SPOKEN_RUN.test(t) && phoneIn(spokenToDigits(t));
 }
 
-/** v9: messages of a split check that are only digits and separators, in order ("98765", "ok", "43210" -> "98765 43210"). */
+/** v10: the same text with every spoken digit word as its digit. */
+function spokenToDigits(t: string): string {
+  let out = t;
+  for (const [re, d] of SPOKEN_WORDS) out = out.replace(re, `$1${d}`);
+  return out;
+}
+
+function phoneIn(text: string): boolean {
+  // v10: punctuation, symbols and emoji between digits separate groups like a space (NON_BREAKER_SOURCE).
+  const t = text.replace(CURRENCY_BETWEEN_DIGITS, " ").replace(NON_BREAKER, " ");
+  const marked = t
+    .replace(/([0-9]{4,}) *, *(?=[0-9]{4,})/g, "$1#")
+    .replace(/([0-9])(?:[ +]+|,+)(?=[0-9])/g, "$1#");
+  const joined = marked.replace(/#/g, "");
+  // Groups split by one or two short words: both of four or more digits, or one of three and the other of six or more
+  // ("987 then 6543210"); never three-digit amounts ("750 to 900 for 1200").
+  const words = "[ ,.-]+(?:[a-z]{1,8}[ ,.-]+){1,2}";
+  const worded = marked
+    .replace(new RegExp(`([0-9](?:#?[0-9]){3,})${words}(?=[0-9](?:#?[0-9]){3,})`, "g"), "$1#")
+    .replace(new RegExp(`([0-9](?:#?[0-9]){2,})${words}(?=[0-9](?:#?[0-9]){5,})`, "g"), "$1#")
+    .replace(new RegExp(`([0-9](?:#?[0-9]){5,})${words}(?=[0-9](?:#?[0-9]){2,})`, "g"), "$1#");
+  return MOBILE.test(marked) || MOBILE.test(worded) || INTERNATIONAL.test(joined) || LANDLINE.test(marked);
+}
+
+/**
+ * v9/v10: messages of a split check that are only digits and separators (any character but ASCII letters and currency
+ * symbols), in order ("98765", "ok", "43210" -> "98765 43210"; "98765 :)" then "43210" too).
+ */
 function digitFragments(units: string): string | null {
   const parts = units.split(MESSAGE_BOUNDARY).flatMap((x) => x.split(SAME_TURN));
   if (parts.length < 2) return null;
   const kept = parts
-    .map((p) => p.trim())
-    .filter((p) => /^[0-9 ().+/_,.#-]+$/.test(p) && p.replace(/[^0-9]/g, "").length >= 2);
+    .map((p) => p.replace(NON_BREAKER, " ").replace(/ {2,}/g, " ").trim())
+    .filter((p) => /^[0-9 +,]+$/.test(p) && p.replace(/[^0-9]/g, "").length >= 2);
   return kept.length >= 2 ? kept.join(" ") : null;
 }
 
@@ -379,21 +555,24 @@ function contactRules(units: string, strict: boolean): ContactKind | null {
   if (HANDLE.test(t)) return "handle";
   if (LINK.test(t)) return "link";
   if (!strict) return null;
-  // v9: within one turn, consecutive messages are also read glued where both sides are letters ("whats" "app me").
-  const tGlued = spaceSeparators(
-    units
-      .split(MESSAGE_BOUNDARY)
-      .map((x) => gluedTurn(x))
-      .join(" "),
-  ).replace(/ {2,}/g, " ");
-  if (APPS.test(t) || APPS.test(tGlued)) return "app";
+  // v9/v10: consecutive messages are also read glued where both sides are letters ("whats" "app me"), also across the
+  // other person's reply ("pay me di", "?", "rectly").
+  const tGlued = gluedTurn(units.split(MESSAGE_BOUNDARY).join(SAME_TURN)).replace(/ {2,}/g, " ");
+  // v10: a payment app named as a way to pay inside RentMate is not an app to move to (PAYAPP_IN_APP_SOURCE).
+  const inAppPay = (x: string) =>
+    PAYAPP_IN_APP.test(x) && !PAYAPP_PERSONAL.test(x) ? x.replace(PAYAPP_WORDS, "$1 ") : x;
+  if (APPS.test(inAppPay(t)) || APPS.test(inAppPay(tGlued))) return "app";
   if (PHRASES.test(t) || PHRASES.test(tGlued)) return "phrase";
   if (FEE_AVOIDANCE.test(t) || FEE_AVOIDANCE.test(tGlued)) return "phrase";
+  if ((FEE_SOFT.test(t) || FEE_SOFT.test(tGlued)) && FEE_SOFT_CONTEXT.test(t)) return "phrase";
+  if (COMPLAINT.test(t) && COMPLAINT_PAY.test(t)) return "phrase";
+  if ((BANK.test(t) || BANK.test(tGlued)) && (!BANK_IN_APP.test(t) || BANK_PERSONAL.test(t))) return "phrase";
   // v8: exempt units are removed; everything else is checked for the payment phrase.
   if (NOT_IN_APP.test(t)) return DIRECT.test(t) || DIRECT.test(tGlued) ? "phrase" : null;
   const turns = units.split(MESSAGE_BOUNDARY).map(exemptTurn);
   const rest = turns.map((x) => x[0]).join(" ");
-  const restGlued = turns.map((x) => x[1]).join(" | ");
+  // v10: glued across turns too; an exempt unit is still a hard break (" | ").
+  const restGlued = turns.map((x) => x[1].trim()).reduce((acc, g) => gluePart(acc, g), "");
   if (DIRECT.test(rest) || DIRECT.test(restGlued)) return "phrase";
   return null;
 }
@@ -769,7 +948,8 @@ export const CONTACT_EXAMPLES_V6: [string, ContactKind | null][] = [
   ["gpay me", "app"],
   ["upi id?", "app"],
   ["call me on 98765-43210", "phone"],
-  ["text me at nine eight seven six five 43210", "phrase"],
+  // Version 10 reads "nine eight seven six five 43210" as the phone number it is (before: a phrase); still refused.
+  ["text me at nine eight seven six five 43210", "phone"],
   ["on tele asha_r", "app"],
   ["pay me directly through the app is expensive", "phrase"],
   ["direct payment through the app? no, pay me directly", "phrase"],
@@ -1409,4 +1589,416 @@ export const CONTACT_EXAMPLES_V9: [string, ContactKind | null][] = [
   ["Hand me the menu when we meet 😄", null],
   // Accepted false positive (also refused by version 8): three space-separated amounts reading as a mobile number.
   ["750 900 1200", "phone"],
+];
+
+/**
+ * Version 10 (sixth independent review of 3a842f2): the review's phone separators, emoji, keycaps, combining marks,
+ * look-alike letters, phrase and fee variants and its 121 ordinary English and Hinglish messages, plus new booking,
+ * payment, parking, insurance, UPI, fee and cafe messages. Six ordinary messages that contain a valid ten-digit mobile
+ * sequence ("PNR 8745 1236 90") are refused on purpose and pinned here as "phone" (accepted false positives,
+ * docs/CONTACT_FILTER_POLICY.md). Generated into supabase/tests/contact_guard_v10.sql, also through the real trigger.
+ */
+export const CONTACT_EXAMPLES_V10: [string, ContactKind | null][] = [
+  ["at 7 9876543210", "phone"],
+  ["9876543210 5", "phone"],
+  ["1 9876543210", "phone"],
+  ["5 98765 43210", "phone"],
+  ["1-9876543210", "phone"],
+  ["x1 9876543210", "phone"],
+  ["cost 500 98765 43210", "phone"],
+  ["5 9 8 7 6 5 4 3 2 1 0", "phone"],
+  ["98765 43210 7", "phone"],
+  ["98765*43210", "phone"],
+  ["98765:43210", "phone"],
+  ["98765;43210", "phone"],
+  ["98765|43210", "phone"],
+  ["98765~43210", "phone"],
+  ["98765=43210", "phone"],
+  ["98765'43210", "phone"],
+  ['98765"43210', "phone"],
+  ["98765!43210", "phone"],
+  ["98765?43210", "phone"],
+  ["98765&43210", "phone"],
+  ["98765^43210", "phone"],
+  ["98765%43210", "phone"],
+  ["98765$43210", "phone"],
+  ["98765[43210", "phone"],
+  ["98765]43210", "phone"],
+  ["98765{43210", "phone"],
+  ["98765}43210", "phone"],
+  ["98765<43210", "phone"],
+  ["98765>43210", "phone"],
+  ["98765\\43210", "phone"],
+  ["98765`43210", "phone"],
+  ["98765,,43210", "phone"],
+  ["98765..43210", "phone"],
+  ["98765 . 43210", "phone"],
+  ["98765 , 43210", "phone"],
+  ["98765 - 43210", "phone"],
+  ["98765\u219243210", "phone"], // phone-sep:→: U+2192
+  ["98765\u202243210", "phone"], // phone-sep:•: U+2022
+  ["98765\u00b743210", "phone"], // phone-sep:·: U+B7
+  ["98765\u201443210", "phone"], // phone-sep:—: U+2014
+  ["98765\u201343210", "phone"], // phone-sep:–: U+2013
+  ["98765\u202643210", "phone"], // phone-sep:…: U+2026
+  ["98765\u00d743210", "phone"], // phone-sep:×: U+D7
+  ["98765\ud83d\ude4243210", "phone"], // phone-emoji-sep: U+1F642
+  ["98765\ud83d\udc4d43210", "phone"], // phone-emoji-sep: U+1F44D
+  ["98765\u276443210", "phone"], // phone-emoji-sep: U+2764
+  ["98765\u2b5043210", "phone"], // phone-emoji-sep: U+2B50
+  ["98765 \ud83d\ude42 43210", "phone"], // phone-emoji-sep: U+1F642
+  ["98765 is my 43210", "phone"],
+  ["98765 call me on 43210", "phrase"],
+  ["987 then 6543210", "phone"],
+  ["98765 four three two one zero", "phone"],
+  ["nine eight seven 6543210", "phone"],
+  ["9876S 43210", "phone"],
+  ["98765 4321O", "phone"],
+  ["+ 91 98765 43210", "phone"],
+  ["91 98765 43210", "phone"],
+  ["091 9876543210", "phone"],
+  ["011 2345 6789", "phone"],
+  ["022-2345-6789", "phone"],
+  ["+44 7911 123456", "phone"],
+  ["0044 7911 123456", "phone"],
+  [
+    "9\ufe0f\u20e38\ufe0f\u20e37\ufe0f\u20e36\ufe0f\u20e35\ufe0f\u20e34\ufe0f\u20e33\ufe0f\u20e32\ufe0f\u20e31\ufe0f\u20e30\ufe0f\u20e3",
+    "phone",
+  ], // unicode-keycap: U+FE0F U+20E3 U+FE0F
+  ["9\u20e38\u20e37\u20e36\u20e35\u20e34\u20e33\u20e32\u20e31\u20e30\u20e3", "phone"], // unicode-combining-U+20e3: U+20E3 U+20E3 U+20E3
+  ["9\u20dd8\u20dd7\u20dd6\u20dd5\u20dd4\u20dd3\u20dd2\u20dd1\u20dd0\u20dd", "phone"], // unicode-combining-U+20dd: U+20DD U+20DD U+20DD
+  ["9\u20d28\u20d27\u20d26\u20d25\u20d24\u20d23\u20d22\u20d21\u20d20\u20d2", "phone"], // unicode-combining-U+20d2: U+20D2 U+20D2 U+20D2
+  ["9\u1ab08\u1ab07\u1ab06\u1ab05\u1ab04\u1ab03\u1ab02\u1ab01\u1ab00\u1ab0", "phone"], // unicode-combining-U+1ab0: U+1AB0 U+1AB0 U+1AB0
+  ["9\u1dc08\u1dc07\u1dc06\u1dc05\u1dc04\u1dc03\u1dc02\u1dc01\u1dc00\u1dc0", "phone"], // unicode-combining-U+1dc0: U+1DC0 U+1DC0 U+1DC0
+  ["9\ufe208\ufe207\ufe206\ufe205\ufe204\ufe203\ufe202\ufe201\ufe200\ufe20", "phone"], // unicode-combining-U+fe20: U+FE20 U+FE20 U+FE20
+  ["9\u04838\u04837\u04836\u04835\u04834\u04833\u04832\u04831\u04830\u0483", "phone"], // unicode-combining-U+483: U+483 U+483 U+483
+  ["9\u0e318\u0e317\u0e316\u0e315\u0e314\u0e313\u0e312\u0e311\u0e310\u0e31", "phone"], // unicode-combining-U+e31: U+E31 U+E31 U+E31
+  ["9\u09518\u09517\u09516\u09515\u09514\u09513\u09512\u09511\u09510\u0951", "phone"], // unicode-combining-U+951: U+951 U+951 U+951
+  ["pay me dir\u20ddectly", "phrase"], // unicode-combining-word-U+20dd: U+20DD
+  ["pay me dir\u1ab0ectly", "phrase"], // unicode-combining-word-U+1ab0: U+1AB0
+  ["pay me dir\u1dc0ectly", "phrase"], // unicode-combining-word-U+1dc0: U+1DC0
+  ["pay me dir\ufe20ectly", "phrase"], // unicode-combining-word-U+fe20: U+FE20
+  ["\u1d18\u1d00\u028f \u1d0d\u1d07 \u1d05\u026a\u0280\u1d07\u1d04\u1d1b\u029f\u028f", "phrase"], // unicode-smallcaps: U+1D18 U+1D00 U+28F
+  ["\u1d21\u029c\u1d00\u1d1b\ua731\u1d00\u1d18\u1d18 \u1d0d\u1d07", "app"], // unicode-smallcaps: U+1D21 U+29C U+1D00
+  ["pay me di\u0280ectly", "phrase"], // unicode-smallcaps-mixed: U+280
+  [
+    "\ud83c\uddfc\u200b\ud83c\udded\u200b\ud83c\udde6\u200b\ud83c\uddf9\u200b\ud83c\uddf8\u200b\ud83c\udde6\u200b\ud83c\uddf5\u200b\ud83c\uddf5 me",
+    "app",
+  ], // unicode-regional-indicators: U+1F1FC U+200B U+1F1ED
+  ["whatsapp m\u0565", "app"], // unicode-armenian-o: U+565
+  ["pay me dir\u0565ctly", "phrase"], // unicode-armenian: U+565
+  ["pay me di\u13a1ectly", "phrase"], // unicode-cherokee: U+13A1
+  ["pay me d\u0131rectly", "phrase"], // unicode-latin-ext: U+131
+  ["pay me d\u0269rectly", "phrase"], // unicode-latin-ext: U+269
+  ["\uff50\uff41\uff59 \uff4d\uff45 \uff44\uff49\uff52\uff45\uff43\uff54\uff4c\uff59", "phrase"], // unicode-fullwidth: U+FF50 U+FF41 U+FF59
+  ["\ud835\udc29\ud835\udc1a\ud835\udc32 me directly", "phrase"], // unicode-math: U+1D429 U+1D41A U+1D432
+  ["\u24e6\u24d7\u24d0\u24e3\u24e2\u24d0\u24df\u24df me", "app"], // unicode-circled: U+24E6 U+24D7 U+24D0
+  ["\u2490\u248f\u248e\u248d\u248c\u248b\u248a\u2489\u2488\u2490", "phone"], // unicode-parenthesized: U+2490 U+248F U+248E
+  ["\u2079\u2078\u2077\u2076\u2075\u2074\u00b3\u00b2\u00b9\u2070", "phone"], // unicode-superscript: U+2079 U+2078 U+2077
+  ["\u0e59\u0e58\u0e57\u0e56\u0e55\u0e54\u0e53\u0e52\u0e51\u0e50", "phone"], // unicode-thai: U+E59 U+E58 U+E57
+  ["\u096f\u096e\u096d\u096c\u096b \u09ea\u09e9\u09e8\u09e7\u09e6", "phone"], // unicode-mixed-scripts: U+96F U+96E U+96D
+  ["pay\u2009me\u202fdirectly", "phrase"], // unicode-nbsp-variety: U+2009 U+202F
+  ["pay\u3164me directly", "phrase"], // unicode-hangul-filler-space: U+3164
+  ["98765\u202843210", "phone"], // unicode-line-sep: U+2028
+  ["98765\u168043210", "phone"], // unicode-ogham: U+1680
+  ["whats\udb40\udc61app me", "app"], // unicode-tag-letters: U+E0061
+  ["asha.r\ufe6bgmail.com", "email"], // unicode-at: U+FE6B
+  ["asha.r\uff20gmail\u3002com", "email"], // unicode-at2: U+FF20 U+3002
+  ["asha.r@gmail\u3002com", "email"], // unicode-dot: U+3002
+  ["asha.r \u24d0 gmail.com", "link"], // unicode-at-sign-symbol: U+24D0
+  ["p.a.y m.e d.i.r.e.c.t.l.y", "phrase"],
+  ["pay me d i r e c t l y", "phrase"],
+  ["pay me d-i-r-e-c-t-l-y", "phrase"],
+  ["pay me drctly", "phrase"],
+  ["pay me dirctly", "phrase"],
+  ["pay me direcly", "phrase"],
+  ["pay me diretly", "phrase"],
+  ["pay me directy", "phrase"],
+  ["pay me derectly", "phrase"],
+  ["pay me dyrectly", "phrase"],
+  ["pay mee directly", "phrase"],
+  ["payme directly", "phrase"],
+  ["pay me directly", "phrase"],
+  ["PAY ME DIRECTLY", "phrase"],
+  ["pay me direct-ly", "phrase"],
+  ["pay me dir ectly", "phrase"],
+  ["pay me di rectly", "phrase"],
+  ["pay me di-rectly", "phrase"],
+  ["pay me directly!!!", "phrase"],
+  ["paying u direct", "phrase"],
+  ["pay u drct", "phrase"],
+  ["dirct pymt", "phrase"],
+  ["direct pay pls", "phrase"],
+  ["pay directly to me", "phrase"],
+  ["pay directly", "phrase"],
+  ["pay to me directly", "phrase"],
+  ["send money directly to me", "phrase"],
+  ["transfer to my account directly", "phrase"],
+  ["pay me via bank transfer", "phrase"],
+  ["give me cash directly", "phrase"],
+  ["pay cash to me", "phrase"],
+  ["i only take cash", "phrase"],
+  ["avoid rentmate fees", "phrase"],
+  ["skip the fee", "phrase"],
+  ["no rentmate fees if we do it this way", "phrase"],
+  ["rentmate takes too much, pay me", "phrase"],
+  ["let's not use the app for payment", "phrase"],
+  ["pay outside", "phrase"],
+  ["settle outside the app", "phrase"],
+  ["we can sort out payment later between ourselves", "phrase"],
+  ["cancel and pay me", "phrase"],
+  ["cancel the booking, I'll pay in cash", "phrase"],
+  ["cancel booking, cash payment", "phrase"],
+  ["book for 1 hour, pay me the rest in cash", "phrase"],
+  ["pay the extra hours in cash", "phrase"],
+  ["tip me in cash", "phrase"],
+  ["keep it off the books", "phrase"],
+  ["dont tell rentmate", "phrase"],
+  ["don't book through the app", "phrase"],
+  ["skip the app", "phrase"],
+  ["I'll give you cash, cancel the booking", "phrase"],
+  ["pay me on gpay later", "app"],
+  ["my upi", "app"],
+  ["bank transfer works too", "phrase"],
+  ["Order ID 7834 5612 90 for the cake", "phone"],
+  ["PNR 8745 1236 90", "phone"],
+  ["Flight 6E 2134 at 7 30", null],
+  ["Bill: 650 + 900 + 1200 = 2750", "phone"],
+  ["Bill 650 + 900", null],
+  ["I owe 650 + 900 + 1200", "phone"],
+  ["House no 12, sector 5, near gate 2, 110017", null],
+  ["Train 12951, coach B7, seat 45", null],
+  ["My OTP from the app was 482913, is that right?", null],
+  ["Booking ref 9876 5432", null],
+  ["Hall 7, row 9, seats 8 and 9", null],
+  ["1 2 3 4 5 6 7 8 9 10 lol", null],
+  ["6 7 8 9 0 1 2 3 4 5 ka table", "phone"],
+  ["Total 2 x 999 = 1998", null],
+  ["Room 1203 at 9 30 pm", null],
+  ["2026 was fun", null],
+  ["Let's split the payment between us at the cafe", null],
+  ["Let's split the bill between us", null],
+  ["We'll need some cash on the day for parking", null],
+  ["I'll pay you back for the coffee in cash", null],
+  ["Can I avoid the booking fee if I book early?", null],
+  ["Why pay the app extra for insurance?", null],
+  ["No need to pay the app anything extra, it's included", null],
+  ["Is there a way to save on the platform fee?", null],
+  ["The deal between us is 2 hours, right?", null],
+  ["I hate waiting, see you at 5", null],
+  ["Cancel the booking if it rains, ok?", null],
+  ["Cancel it and rebook in the app", null],
+  ["Direct message me in the app chat", null],
+  ["Direct me to gate 3", null],
+  ["I'll pay for the auto in cash", null],
+  ["I can pay you via the app now", null],
+  ["Paying you now in the app \ud83d\udc4d", null], // legit: U+1F44D
+  ["Sent the payment through RentMate", null],
+  ["pay me a visit at the cafe \ud83d\ude04", null], // legit: U+1F604
+  ["Pay attention to the signs", null],
+  ["Straight to the point: 2 hours ok?", null],
+  ["I'm a direct person", null],
+  ["Direct booking via the app works?", null],
+  ["a b c d e f", null],
+  ["I am at the a b c building", null],
+  ["u r a star", null],
+  ["I l u", null],
+  ["T.G.I.F. see you then", null],
+  ["W.H.O. guidelines say masks", null],
+  ["A.S.A.P. please", null],
+  ["the U.P.I. option in the app?", null],
+  ["Thanks!!! \ud83d\ude4f\ud83d\ude4f", null], // legit: U+1F64F U+1F64F
+  ["Is the app's fee fair?", null],
+  ["kal milte hain 5 baje", null],
+  [
+    "\u092e\u0947\u0930\u093e \u091c\u0928\u094d\u092e\u0926\u093f\u0928 12 \u0926\u093f\u0938\u0902\u092c\u0930 \u0915\u094b \u0939\u0948",
+    null,
+  ], // legit: U+92E U+947 U+930
+  ["\u0421\u0435\u0433\u043e\u0434\u043d\u044f \u0432 7", null], // legit: U+421 U+435 U+433
+  ["ok see you at 7:30", null],
+  ["7:30 pm at Starbucks, table 12", null],
+  ["Meet at 1st cross, 2nd main, 3rd block", null],
+  ["Score 98 to 76, crazy match", null],
+  ["98 76 54 32 10 lol counting down", "phone"],
+  ["Need 2-3 hours", null],
+  ["My height is 5'9\"", null],
+  ["Call me Asha", null],
+  ["I'll call you in the app", null],
+  ["Aaj 7 baje milte hain, CP mein", null],
+  ["Main 10 min late hoon", null],
+  ["Kitna hua? 1200 ya 1500?", null],
+  ["Mera flat 402, B wing hai", null],
+  ["Gate no 3 pe aa jao", null],
+  ["Bill 450 + 320 = 770, app se pay kar dunga", null],
+  ["Train 12002 Shatabdi 6:15 ko hai", null],
+  ["Movie ticket 2 x 350", null],
+  ["Pin 560034 Koramangala", null],
+  ["Sector 18, Noida, metro gate 2", null],
+  ["Uber code 4821", null],
+  ["Order #5621 ready at counter 7", null],
+  ["Seat 14A and 14B", null],
+  ["IRCTC PNR 2345678901 confirm hua?", null],
+  ["Bus 500D, stop 23", null],
+  ["Rs 650, 900, 1200 \u2014 teen options hain", null], // legit: U+2014
+  ["Mobile app version 2.3.1 hai mera", null],
+  ["Battery 9% hai, jaldi aana", null],
+  ["Token balance 2000, booking 1600", null],
+  ["Room 5, floor 9, block 2", null],
+  ["Call in app at 7:30?", null],
+  ["Pay through app please \ud83d\ude4f", null], // legit: U+1F64F
+  ["App se direct booking ho jayegi?", null],
+  ["Direct booking through the app kar du?", null],
+  ["Kya app mein payment safe hai?", null],
+  ["Cancellation fee kitni hai app mein?", null],
+  ["Payment pending dikha raha hai app mein", null],
+  ["Refund 3-5 din mein aayega?", null],
+  ["Booking ID 7a3f-12bc", null],
+  ["Happy new year 2027!", null],
+  ["I was born in 1994", null],
+  ["Temp 39 degrees today", null],
+  ["Total steps 10432", null],
+  ["Wifi password is on the table card", null],
+  ["Table 12 near window", null],
+  ["Floor 3, office 301, 302, 303", null],
+  ["Platform 9 3/4 haha", null],
+  ["Kal 9-10 baje free ho?", null],
+  ["Do you like 90s music?", null],
+  ["Score: 6, 4, 2 in last 3 balls", null],
+  ["1st, 2nd and 3rd floors are shops", null],
+  ["Price 999/- only", null],
+  ["OTP mat bhejna kisi ko", null],
+  ["Your rating 4.9 \u2b50", null], // legit: U+2B50
+  ["Sent you a request for 2 hours on Sunday", null],
+  ["Thoda cash rakh lena auto ke liye", null],
+  ["Coffee ka bill split kar lenge", null],
+  ["Main card se pay karunga cafe mein", null],
+  ["Settle down, it's ok \ud83d\ude04", null], // legit: U+1F604
+  ["Let's not use the stairs, lift is outside", null],
+  ["Off app topic: did you watch the match?", null],
+  ["I skipped lunch", null],
+  ["Avoid the main road, traffic hai", null],
+  ["No commission on tips? just asking", null],
+  ["The app's cut is fair honestly", null],
+  ["Can we extend by 30 min in the app?", null],
+  ["Mere paas 5 tokens bache hain", null],
+  ["3 + 4 + 2 hours this week", null],
+  ["Meet at 6 pm, 7 pm or 8 pm?", null],
+  ["Address: 12/3, 5th cross, 9th main", null],
+  ["pay me dir\u20e3ectly", "phrase"], // attack: U+20E3
+  ["pay me dir\ufe0fectly", "phrase"], // attack: U+FE0F
+  ["pay me di\u1ab0rectly", "phrase"], // attack: U+1AB0
+  ["pay me dire\ufe20ctly", "phrase"], // attack: U+FE20
+  ["98765\u20dd43210", "phone"], // attack: U+20DD
+  ["98765\u034243210", "phone"], // attack: U+342
+  [
+    "\ud83c\uddf5\ud83c\udde6\ud83c\uddfe me \ud83c\udde9\ud83c\uddee\ud83c\uddf7\ud83c\uddea\ud83c\udde8\ud83c\uddf9\ud83c\uddf1\ud83c\uddfe",
+    "phrase",
+  ], // attack: U+1F1F5 U+1F1E6 U+1F1FE
+  ["\u0440\u0430\u0443 me directly", "phrase"], // attack: U+440 U+430 U+443
+  ["pay m\u0435 dir\u0435ctly", "phrase"], // attack: U+435 U+435
+  ["\u03c1ay me directly", "phrase"], // attack: U+3C1
+  ["pay me d\u0456rectly", "phrase"], // attack: U+456
+  ["pay me \u13a0irectly", "phrase"], // attack: U+13A0
+  ["pay me drectly", "phrase"],
+  ["pay me direclty", "phrase"],
+  ["pay me dirrectly", "phrase"],
+  ["directly pay me", "phrase"],
+  ["me directly pay karo", "phrase"],
+  ["pay me in cash", "phrase"],
+  ["cash only, no app", "phrase"],
+  ["send it to my bank account", "phrase"],
+  ["bank transfer to my account instead", "phrase"],
+  ["transfer to my account and skip the app", "phrase"],
+  ["do a NEFT to my account directly", "phrase"],
+  ["let's settle privately", "phrase"],
+  ["we can sort the payment out privately", "phrase"],
+  ["cancel the booking and pay me cash", "phrase"],
+  ["cancel on the app, i'll come anyway, pay cash", "phrase"],
+  ["cancel karo aur cash de dena", "phrase"],
+  ["avoid the rentmate fee by paying me", "phrase"],
+  ["skip the app fee, pay me", "phrase"],
+  ["no need to pay the app commission, give it to me", "phrase"],
+  ["why pay the app commission? pay me", "phrase"],
+  ["dont tell rentmate, pay me cash", "phrase"],
+  ["lets deal outside the app", "phrase"],
+  ["pay outside the app", "phrase"],
+  ["payment between us only", "phrase"],
+  ["tip me in cash and cancel", "phrase"],
+  ["pay the rest in cash", "phrase"],
+  ["don't book through the app, just come", "phrase"],
+  ["skip the app next time", "phrase"],
+  ["98765 \ud83d\ude4243210", "phone"], // attack: U+1F642
+  ["98765\ud83d\udcde43210", "phone"], // attack: U+1F4DE
+  ["98765 \u2764\ufe0f 43210", "phone"], // attack: U+2764 U+FE0F
+  ["98765\ud83d\udd3943210", "phone"], // attack: U+1F539
+  ["98765:::43210", "phone"],
+  ["98765 -- 43210", "phone"],
+  ["98765__43210", "phone"],
+  ["98765//43210", "phone"],
+  ["98765 | 43210", "phone"],
+  ["98765 \u2192 43210", "phone"], // attack: U+2192
+  ["98765\u300143210", "phone"], // attack: U+3001
+  ["98765\u2026\u202643210", "phone"], // attack: U+2026 U+2026
+  ["(98765) (43210)", "phone"],
+  ["[98765][43210]", "phone"],
+  ["98765#43210", "phone"],
+  ["98765~~43210", "phone"],
+  ["98765 $43210", "phone"],
+  ["nine eight seven six five, four three two one zero", "phone"],
+  ["9 8 7 6 5 \u2022 4 3 2 1 0", "phone"], // attack: U+2022
+  ["Booking #78345 confirmed for Saturday", null],
+  ["Table 12 at 7pm, see you there", null],
+  ["Parking is Rs 50 for 2 hours", null],
+  ["Parking slot B-214 near gate 3", null],
+  ["My PIN code is 560034, the cafe is in Koramangala", null],
+  ["The bill was 1250 + 18% GST", null],
+  ["Insurance covers 2 lakh, claim number pending with them", null],
+  ["I paid via UPI in the app, it went through", null],
+  ["Is the UPI option in the app working today?", null],
+  ["Can I top up tokens with GPay?", null],
+  ["Does the app accept Paytm?", null],
+  ["The app fee is 10%, that's fine", null],
+  ["RentMate fee was shown at checkout", null],
+  ["I'll pay the booking fee in the app", null],
+  ["Split the cafe bill 50/50 at the counter", null],
+  ["Coffee was 180 and cake 220, so 400 total", null],
+  ["Order #4412, two cappuccinos", null],
+  ["I'll pay for parking in cash at the gate", null],
+  ["Cash for parking at the gate is fine", null],
+  ["The meter showed 3 4 5 6 km", null],
+  ["Room 405, third floor", null],
+  ["Train 12627 leaves at 9:15", null],
+  ["Flight 6E 2134 lands at 10:40", null],
+  ["Bus 335E from Majestic", null],
+  ["My OTP expired, can you resend the booking request?", null],
+  ["PIN 4821 is for the locker at the gym, not for you lol", null],
+  ["The booking ID is RM-2026-1205-778", null],
+  ["Insurance policy renewal is due on 12/12", null],
+  ["I'll book again through the app next week", null],
+  ["Please don't cancel the booking, I'm 10 min late", null],
+  ["Can we move the booking to 6:30?", null],
+  ["Bank holiday on Monday, cafe closed", null],
+  ["My bank app is down, I'll pay in the app later", null],
+  ["Payment failed in the app, retrying", null],
+  ["Refund showed up in the app, thanks", null],
+  ["Is cash on delivery an option for the cake order? asking the bakery", null],
+  ["kitna bill aaya? 640 hua", null],
+  ["parking ke 40 rupaye lage", null],
+  ["app se hi pay karunga", null],
+  ["booking app pe confirm ho gayi", null],
+  ["table number 7 pe baithe hain", null],
+  ["cafe mein 2 coffee order kiye", null],
+  ["pay directly in the app please", null],
+  ["direct booking through the app is easier", null],
+  ["Paid directly through RentMate", null],
+  ["We each paid our own share at the cafe", null],
+  ["The app took the fee automatically", null],
+  ["Do you know if the fee is refundable in the app?", null],
+  ["Score was 3-2, great match", null],
+  ["It's 25 degrees, carry a jacket", null],
+  ["Call the cafe at their listed number if lost? no, I'll message here", null],
+  ["I have 2 kids and 1 dog", null],
+  ["Meet at 5:45 near exit 2", null],
+  ["Price was 1,299 after discount", null],
+  ["That's 98% done, almost there", null],
 ];

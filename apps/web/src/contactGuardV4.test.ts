@@ -221,7 +221,8 @@ describe("contact guard version 5: context, not keywords", () => {
       ["follow me", "on my page", "phrase"],
       ["message me", "on tele", "app"],
       ["let's move to", "personal chat", "phrase"],
-      ["pay me", "directly, skip the app", "phrase"],
+      // Version 10 refuses "skip the app" on its own (sixth review), so the split half is now "directly, it's cheaper".
+      ["pay me", "directly, it's cheaper", "phrase"],
       ["98765", "43210", "phone"],
     ] as const) {
       expect(findContactInfo(first), first).toBeNull();
@@ -231,6 +232,7 @@ describe("contact guard version 5: context, not keywords", () => {
         `${first} | ${second}`,
       ).toBe(kind);
     }
+    expect(findContactInfo("directly, skip the app")).toBe("phrase");
     expect(
       findSplitContactInfo([{ body: "follow me", created_at: at(1) }], "on the map, gate 3", now),
     ).toBeNull();
