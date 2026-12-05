@@ -56,7 +56,7 @@ jobs:
           jq -r '["id","profile","status","distribution","version","versionCode","created"],
                  (.[] | [.id, .buildProfile, .status, .distribution, .appVersion, .appBuildVersion, .createdAt]) | @tsv' \
             "$RUNNER_TEMP/builds.json" | column -t
-          jq -r '[.[] | select(.status=="FINISHED" and .buildProfile=="staging" and
+          jq -r '[.[] | select(.status=="FINISHED" and ((.buildProfile // "") | ascii_downcase)=="staging" and
                     ((.artifacts.buildUrl // "") | endswith(".apk")))] |
                  .[] | [.id, .artifacts.buildUrl] | @tsv' \
             "$RUNNER_TEMP/builds.json" > "$RUNNER_TEMP/staging-apk-candidates.tsv"
