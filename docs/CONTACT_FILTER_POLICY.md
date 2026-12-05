@@ -118,11 +118,62 @@ refused for the payment app, and a phone number is refused wherever it appears.
   word order ("pymnt direct"); a split spread over more than 5 messages or 15 minutes; digits sent in the opposite
   order ("43210" then "98765"); and vague wording. These carry no contact detail except the last three; reports and
   moderation are the backstop.
+- **Version 10 (sixth independent review of 3a842f2).** Migration `20261205180000`; the website and Android share
+  `apps/web/src/contactGuard.ts`, and every rule's regular expression is exported as a `*_SOURCE` string that the
+  migration uses verbatim (`apps/web/src/contactGuardV10.test.ts` checks this). The v9 conversation lock, `created_at`
+  under the lock and the suffix split check are unchanged.
+  - **Any separator between digit groups.** Every character that is not an ASCII letter or digit, `+`, a comma or a
+    currency symbol separates digit groups like a space: punctuation of any script (`:` `;` `*` `|` `~` `=` quotes,
+    `!` `?` `&` `^` `%` brackets, `\`, backticks, `→` `•` `·` `—` `–` `…` `×` `、`), repeated separators (`..`, `,,`,
+    `--`, `__`, `//`) and emoji (`98765 🙂 43210`). A currency symbol between two digit groups also separates them
+    (`98765$43210`, `98765 $43210`). Groups split by one or two short words are joined only when both have four or
+    more digits, or one has three and the other six or more, so prices ("750 to 900 for 1200") stay apart. This is not
+    "strip everything and concatenate": letters still end a number, and a mobile number must still be ten digits
+    starting 6-9 (optionally after +91, 91 or 0) at group boundaries; other national and landline formats as before.
+  - **Keycaps, enclosing and combining marks.** Enclosing marks and combining symbols (U+20D0–U+20FF, U+1AB0–U+1AFF,
+    U+1DC0–U+1DFF, U+FE20–U+FE2F) are removed, and so is any combining mark directly after an ASCII letter or digit,
+    for checking only: keycap digits (`9️⃣8️⃣…`), "pay me dir⃝ectly", "dir͂ectly". Combining marks after other letters
+    are kept, so Hindi, Thai and Arabic vowel signs read as before.
+  - **More look-alike letters.** 117 more code points map to Latin letters: small capitals and IPA letters
+    (`ᴘᴀʏ ᴍᴇ ᴅɪʀᴇᴄᴛʟʏ`), regional indicator letters (🇵🇦🇾), Armenian, Cherokee and further Greek and Cyrillic
+    look-alikes. The code point tables are generated from the same Unicode data for the apps and the SQL.
+  - **Phrase and fee variants.** More misspellings ("direclty"), word orders ("directly pay me", Hinglish "me directly
+    pay karo"), "pay to me directly", "cash only, no app", "not through the app, only cash", bank details or a bank
+    transfer to a person (account number, NEFT/IMPS/RTGS, IFSC, "send it to my account"), settling or sorting the
+    payment out privately, cancelling for cash in either order or with words between ("cancel on the app, I'll come
+    anyway, pay cash", "cancel karo aur cash de dena"), "payment between us only", "I only take cash", the tip or the
+    rest in cash, "don't book through the app", "skip the app", "don't tell RentMate", "off the books" and
+    avoiding the fee as a suggestion or with an off-platform means. Words glued across turns are read for these too.
+  - **In-app payment apps.** A payment app named as a way to pay inside RentMate ("Is the UPI option in the app
+    working?", "Can I top up tokens with GPay?", "Does the app accept Paytm?") is allowed when no one's ID, number or
+    "pay me on ..." appears and nothing points to another app ("the app called Paytm", "UPI is better", "jk").
+- **Version 10 trade-offs (accepted false refusals).** Six of the sixth review's 121 ordinary messages contain a
+  valid ten-digit mobile sequence and stay refused: "Order ID 7834 5612 90 for the cake", "PNR 8745 1236 90",
+  "Bill: 650 + 900 + 1200 = 2750", "I owe 650 + 900 + 1200", "6 7 8 9 0 1 2 3 4 5 ka table" and
+  "98 76 54 32 10 lol counting down" (and the same amounts as separate messages). Relaxing these would let the same
+  digits through as a phone number. "Is the UPI option" sent alone (without "in the app") is refused as naming a
+  payment app. The other 115 and every new ordinary booking, payment, parking, insurance, UPI, fee and cafe message in
+  the corpus are allowed.
+- **Known residuals (version 10).** A split spread over more than 5 of the sender's messages or 15 minutes is still
+  not joined ("98765", five fillers, "43210"; ten one-digit messages), by design, to keep the check bounded; digits in
+  the opposite order; "pymnt direct"; sarcasm with an allowed emoji; and a negative lead-in sent as its own message.
+  One review probe ("Ⅸ Ⅷ", Roman numerals) contains no contact detail and is allowed.
 
 - **Historical messages are never re-checked or altered** when the rules change.
 
 ## Tests
 
+- **Version 10.** `supabase/tests/contact_guard_v10.sql` checks all 1,199 shared examples up to
+  `CONTACT_EXAMPLES_V10` on the database and sends `CONTACT_EXAMPLES_V10` (390 messages: the sixth review's separators,
+  emoji, keycaps, combining marks, look-alikes, phrase and fee variants and its 121 ordinary messages, plus new
+  ordinary and attack messages) through the real booking chat trigger, counting false negatives and false positives
+  separately; it also sends the review's three real-trigger splits, keycap and three-way splits, a word split across
+  the other participant's reply, a three-message cancel-for-cash arrangement and an ordinary two-person conversation,
+  and checks that messages with keycaps and combining accents are stored exactly as sent.
+  `apps/web/src/contactGuardV10.test.ts` checks the corpus
+  (`docs/reviews/evidence/sixth-review-remediation-corpus.json`) in the apps and that every shared regular expression
+  is in the migration. `scripts/test-contact-race.sh` now also races punctuation, emoji and keycap fragments, a word
+  split mid-word and three-way fragments, and checks that the member's stored messages never read as a contact detail.
 - **Version 9.** `supabase/tests/contact_guard_v9.sql` checks all shared examples up to `CONTACT_EXAMPLES_V9` on the
   database and sends `CONTACT_EXAMPLES_V9` (the fifth review's H1 examples, the 25-character corpus in five positions,
   misspellings, fee avoidance and 155 ordinary messages) through the real booking chat trigger one at a time, counting
