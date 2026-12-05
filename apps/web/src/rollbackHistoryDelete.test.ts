@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -74,13 +76,19 @@ describe("checked migration-history delete", () => {
   });
 
   const failures: [string, string, RegExp][] = [
-    ["a missing row", "20261204120000_contact_guard_v9", /expected to delete .* but matched \{\}/],
+    // The version exists under another name: refused as a ledger mismatch before anything is deleted.
+    ["a missing row", "20261204120000_contact_guard_v9", /is recorded as row 20261204120000 .* another name/],
+    [
+      "a missing version",
+      "20261204130000_contact_guard_v9",
+      /is newer than|expected to delete .* but matched \{\}/,
+    ],
     [
       "a row recorded under another version",
       "20261204999999_contact_guard_v8_whole_sentence",
       /recorded more than once/,
     ],
-    ["a row recorded under another name", "20261204120000_contact_guard_v8", /matched \{\}/],
+    ["a row recorded under another name", "20261204120000_contact_guard_v8", /is recorded as row/],
     ["one present and one missing row", `${V8},20261204130000_missing`, /expected to delete .* but matched/],
     [
       "an out-of-order rollback",
@@ -108,6 +116,39 @@ describe("checked migration-history delete", () => {
     }
   });
 
+  it("fails when a duplicate is written with .sql, in another case, with spaces or with no name (sixth review)", async () => {
+    for (const extra of [
+      `('20261130000000', '${V8}.sql')`,
+      `('20261130000001', 'Contact_Guard_V8_Whole_Sentence')`,
+      `('20261130000002', ' 20261204120000_CONTACT_GUARD_V8_WHOLE_SENTENCE.SQL ')`,
+      `('20261130000003', 'contact_guard_v8_whole_sentence.sql')`,
+    ]) {
+      await db.exec(`insert into supabase_migrations.schema_migrations (version, name) values ${extra}`);
+      const before = await rows();
+      await expect(rollback(V8), extra).rejects.toThrow(/is recorded more than once/);
+      expect(await rows()).toEqual(before);
+      expect(await markerExists()).toBe(false);
+      await db.exec(`delete from supabase_migrations.schema_migrations where version like '2026113000000%'`);
+    }
+  });
+
+  it("fails when the named version has no name or an empty name, and when a nameless row is newer", async () => {
+    for (const name of ["null", "''"]) {
+      await db.exec(
+        `update supabase_migrations.schema_migrations set name = ${name} where version = '20261204120000'`,
+      );
+      await expect(rollback(V8)).rejects.toThrow(/is recorded as row 20261204120000 <no name>/);
+      await db.exec(
+        `update supabase_migrations.schema_migrations set name = '${V8}' where version = '20261204120000'`,
+      );
+    }
+    await db.exec(
+      `insert into supabase_migrations.schema_migrations (version, name) values ('20261205000000', null)`,
+    );
+    await expect(rollback(V8)).rejects.toThrow(/row 20261205000000 {2}is newer than/);
+    expect(await markerExists()).toBe(false);
+  });
+
   it("refuses to run outside one transaction", async () => {
     // Each statement on its own, as psql runs a file without --single-transaction.
     const statements = sqlOnly(V8).split(/;\s*\n(?=select|do|lock)/);
@@ -127,4 +168,42 @@ describe("checked migration-history delete", () => {
       expect(await markerExists()).toBe(false);
     });
   }
+});
+
+describe("scripts/rollback/run-rollback.sh preflight (sixth review)", () => {
+  const root = join(__dirname, "..", "..", "..");
+  const run = (...args: string[]) =>
+    spawnSync("bash", [join(root, "scripts", "rollback", "run-rollback.sh"), ...args], {
+      cwd: root,
+      encoding: "utf8",
+    });
+
+  it("accepts every rollback script in docs/rollback without touching a database", () => {
+    const files = readdirSync(join(root, "docs", "rollback")).filter((f) => f.endsWith(".rollback.sql"));
+    expect(files.length).toBeGreaterThanOrEqual(40);
+    for (const f of files) expect(run("--check", `docs/rollback/${f}`).status, f).toBe(0);
+  });
+
+  it("refuses extra transaction control, psql meta-commands and malformed migration lists before connecting", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rb-"));
+    const base = readFileSync(
+      join(root, "docs", "rollback", "20261205_contact_guard_v10.rollback.sql"),
+      "utf8",
+    );
+    for (const [name, text] of [
+      ["extra-commit", `${base}\nbegin;\ncommit;\n`],
+      ["inner-rollback", base.replace("\ncommit;\n", "\nrollback;\ncommit;\n")],
+      ["savepoint", base.replace("begin;\n", "begin;\nsavepoint s;\n")],
+      ["meta", `\\set ON_ERROR_STOP off\n${base}`],
+    ]) {
+      const file = join(dir, `${name}.rollback.sql`);
+      writeFileSync(file, text);
+      const r = run("--check", file);
+      expect(r.status, name).toBe(2);
+    }
+    expect(run("docs/rollback/20261205_contact_guard_v10.rollback.sql", "v10").status).toBe(2);
+    expect(run("docs/rollback/20261205_contact_guard_v10.rollback.sql", "20261205180000_x.sql").status).toBe(
+      2,
+    );
+  });
 });

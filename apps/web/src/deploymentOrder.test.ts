@@ -160,7 +160,15 @@ describe("deployment and migration order document", () => {
   it("every documented history delete goes through the checked helper", () => {
     const tx = doc.slice(doc.indexOf("### Transactions"), doc.indexOf("## Deployment order"));
     expect(tx).not.toMatch(/delete from supabase_migrations/);
-    const blocks = [...tx.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
+    const all = [...tx.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
+    // The preferred wrapper (sixth review): a dry run first, then the run; it calls the checked helper itself.
+    const wrapper = all.filter((b) => b.includes("scripts/rollback/run-rollback.sh"));
+    expect(wrapper).toHaveLength(1);
+    expect(wrapper[0]).toMatch(/run-rollback\.sh --dry-run \\\n\s+docs\/rollback\/<script> <version>_<name>/);
+    expect(readFileSync(join(root, "scripts", "rollback", "run-rollback.sh"), "utf8")).toContain(
+      "scripts/rollback/delete-migration-history.sql",
+    );
+    const blocks = all.filter((b) => !b.includes("scripts/rollback/run-rollback.sh"));
     expect(blocks.length).toBe(2);
     for (const b of blocks) {
       expect(b).toMatch(

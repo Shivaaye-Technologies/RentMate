@@ -10,7 +10,8 @@
 --   - it is not running inside one transaction (psql --single-transaction);
 --   - the list is empty, malformed, or names a protected row (the contact_guard_v2 alias or the staging-only row);
 --   - a named migration is recorded more than once (also under another version, as the dashboard or connector record
---     it, or under its bare name);
+--     it, or under its bare name), compared without case, without a ".sql" suffix and without a version prefix;
+--   - a named version is recorded with no name, an empty name or another name;
 --   - any named migration has no row with exactly that version and name (missing row, or a row recorded differently);
 --   - more or fewer rows than named would be deleted;
 --   - any row newer than the OLDEST named migration would remain: the named migrations must be exactly the newest
@@ -18,6 +19,8 @@
 -- The history table is locked (SHARE ROW EXCLUSIVE) for the rest of the transaction before anything is checked, so no
 -- other session can add, change or remove a row between the checks and the commit; readers are not blocked.
 -- psql does not substitute variables inside $$ bodies, so the list is passed through a transaction-local setting.
+-- Prefer scripts/rollback/run-rollback.sh, which runs a rollback script and this file in one transaction with the
+-- right psql flags, refuses rollback scripts with their own extra transaction control, and has a --dry-run.
 
 -- Stop at the first error even when the caller forgot -v ON_ERROR_STOP=1: psql then exits non-zero (3) and, with
 -- --single-transaction, nothing is committed.
@@ -58,12 +61,22 @@ begin
     raise exception 'history delete: refusing to delete a protected row (%)', raw;
   end if;
 
-  -- The same migration recorded under another version (or under its bare name) as well as the expected row.
+  -- A named version recorded with no name, an empty name or another name: the ledger does not say what that row is.
+  select s.version || ' ' || coalesce(nullif(s.name, ''), '<no name>') into dup
+    from supabase_migrations.schema_migrations s, unnest(want) m
+    where s.version = split_part(m, '_', 1) and s.name is distinct from m
+    order by s.version limit 1;
+  if dup is not null then
+    raise exception 'history delete: version of % is recorded as row % (no name or another name); resolve the ledger first, nothing was changed', raw, dup;
+  end if;
+
+  -- The same migration recorded under another version (or under its bare name) as well as the expected row. Names are
+  -- compared as the dashboard, the connector and people write them: any case, with or without ".sql", with or without
+  -- a version prefix, surrounding spaces ignored.
   select s.version || ' ' || coalesce(s.name, '') into dup
     from supabase_migrations.schema_migrations s, unnest(want) m
-    where (s.name = m
-           or s.name = regexp_replace(m, '^[0-9]{14}_', '')
-           or regexp_replace(coalesce(s.name, ''), '^[0-9]+_', '') = regexp_replace(m, '^[0-9]{14}_', ''))
+    where lower(regexp_replace(regexp_replace(btrim(coalesce(s.name, '')), '\.sql$', '', 'i'), '^[0-9]+_', ''))
+          = lower(regexp_replace(m, '^[0-9]{14}_', ''))
       and not (s.version = split_part(m, '_', 1) and s.name = m)
     order by s.version limit 1;
   if dup is not null then
