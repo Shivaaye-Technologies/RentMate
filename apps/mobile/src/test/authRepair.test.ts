@@ -698,3 +698,29 @@ describe("Google: which Supabase project a build talks to", () => {
     expect(open).not.toHaveBeenCalled();
   });
 });
+
+describe("eighth review: small fixes", () => {
+  it("the code cache never forgets an exchange that is still in progress", async () => {
+    const { client, auth } = fakeAuth();
+    let release!: () => void;
+    vi.mocked(auth.exchangeCodeForSession).mockImplementationOnce(
+      () => new Promise((res) => (release = () => res({ error: null }))),
+    );
+    const slow = exchangeCodeOnce(client, "slow-code");
+    for (let i = 0; i < 30; i++) await exchangeCodeOnce(client, `c${i}`);
+    // The slow exchange is still the one a second caller joins (no second exchange of the same code).
+    const again = exchangeCodeOnce(client, "slow-code");
+    release();
+    expect(await Promise.all([slow, again])).toEqual([{ ok: true }, { ok: true }]);
+    expect(
+      vi.mocked(auth.exchangeCodeForSession).mock.calls.filter((c) => c[0] === "slow-code"),
+    ).toHaveLength(1);
+  });
+
+  it("Supabase's email-not-authorized wording is recognised with or without the address, other 'not authorized' is not", () => {
+    for (const m of ["Email address not authorized", 'Email address "a@b.co" is not authorized'])
+      expect(classifyAuthError({ message: m }).kind, m).toBe("email_send_failed");
+    for (const m of ["User not authorized", "Provider is not authorized"])
+      expect(classifyAuthError({ message: m }).kind, m).not.toBe("email_send_failed");
+  });
+});

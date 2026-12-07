@@ -254,7 +254,13 @@ export function exchangeCodeOnce(client: AuthClient, code: string, flowId?: stri
   const entry = { run, settled: false };
   exchanges.set(code, entry);
   pending.add(run);
-  while (exchanges.size > MAX_REMEMBERED) exchanges.delete(exchanges.keys().next().value as string);
+  // Eighth review: only settled codes are forgotten to keep the map small; an exchange in progress always stays.
+  if (exchanges.size > MAX_REMEMBERED) {
+    for (const [k, v] of exchanges) {
+      if (exchanges.size <= MAX_REMEMBERED) break;
+      if (v.settled) exchanges.delete(k);
+    }
+  }
   void run.then((r) => {
     entry.settled = true;
     pending.delete(run);

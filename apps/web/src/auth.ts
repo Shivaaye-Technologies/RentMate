@@ -155,7 +155,7 @@ export function classifyAuthError(err: ErrorLike | null | undefined): AuthProble
     if (
       code === "email_address_not_authorized" ||
       msg.includes("error sending") ||
-      /^email address .* not authorized/.test(msg) ||
+      /^email address\b.*\bnot authorized/.test(msg) ||
       msg.includes("smtp")
     ) {
       return "email_send_failed";

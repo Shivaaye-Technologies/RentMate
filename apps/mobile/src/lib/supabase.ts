@@ -8,6 +8,7 @@ import { AppState } from "react-native";
 import { readConfig, type ConfigResult } from "./config";
 import { boundedFetch } from "./fetchWithTimeout";
 import { createChunkedStorage } from "./secureSession";
+import { SUPABASE_AUTH_OPTIONS } from "./supabaseOptions";
 
 export const configResult: ConfigResult = readConfig(
   {
@@ -26,19 +27,7 @@ const storage = createChunkedStorage({
 
 export const supabase: SupabaseClient | null = configResult.ok
   ? createClient(configResult.config.supabaseUrl, configResult.config.supabaseKey, {
-      auth: {
-        storage,
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: false,
-        flowType: "pkce",
-        // Seventh review: every PKCE redirect (sign-up confirmation, password reset, Google) carries its own flow id
-        // (sb_flow_id), so a link always finishes with the verifier of the flow that sent it, even after another flow
-        // was started. REQUIRES the Supabase redirect allow-list to use wildcards (rentmate://auth/callback**,
-        // rentmate://auth/reset**): an exact entry stops matching once the parameter is added
-        // (docs/AUTH_REDIRECT_SETTINGS.md). Change the allow-list before shipping a build with this.
-        experimental: { appendPkceFlowIdToRedirects: true },
-      },
+      auth: { ...SUPABASE_AUTH_OPTIONS, storage },
       global: { fetch: boundedFetch() },
     })
   : null;

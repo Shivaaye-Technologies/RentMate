@@ -4,8 +4,10 @@
 // is used. This proves the app's code and the SDK together; it does not prove the hosted project's redirect allow-list
 // (that needs Supabase settings, docs/AUTH_REDIRECT_SETTINGS.md, and a device).
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   GOOGLE_CANCELLED,
   GOOGLE_TIMED_OUT,
@@ -18,6 +20,7 @@ import {
   signInWithGoogle,
   type AuthClient,
 } from "../lib/auth";
+import { SUPABASE_AUTH_OPTIONS } from "../lib/supabaseOptions";
 
 vi.mock("../lib/diagnostics", () => ({ record: () => undefined }));
 
@@ -112,8 +115,14 @@ function fakeServer() {
   };
 }
 
-/** The app's own createClient options (src/lib/supabase.ts) with memory storage and the fake server. */
-function realClient(server: ReturnType<typeof fakeServer>, appendFlowId = true) {
+/**
+ * The app's own auth settings (SUPABASE_AUTH_OPTIONS, imported, not copied) with memory storage and the fake server.
+ * `override` changes one setting for the test that shows what the flow-id setting fixes; nothing else is replaced.
+ */
+function realClient(
+  server: ReturnType<typeof fakeServer>,
+  override: Partial<Record<keyof typeof SUPABASE_AUTH_OPTIONS, unknown>> = {},
+) {
   const mem = new Map<string, string>();
   const storage = {
     getItem: async (k: string) => mem.get(k) ?? null,
@@ -121,22 +130,31 @@ function realClient(server: ReturnType<typeof fakeServer>, appendFlowId = true) 
     removeItem: async (k: string) => void mem.delete(k),
   };
   const client = createClient(URL_, "sb_publishable_test", {
-    auth: {
-      storage,
-      persistSession: true,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-      flowType: "pkce",
-      experimental: { appendPkceFlowIdToRedirects: appendFlowId },
+    auth: { ...SUPABASE_AUTH_OPTIONS, storage, ...override } as typeof SUPABASE_AUTH_OPTIONS & {
+      storage: typeof storage;
     },
     global: { fetch: server.fetchImpl as typeof fetch },
   });
+  clients.push(client);
   return client as unknown as AuthClient;
 }
+const clients: { auth: { stopAutoRefresh(): Promise<void> } }[] = [];
+afterEach(async () => {
+  for (const c of clients.splice(0)) await c.auth.stopAutoRefresh();
+});
 
 const signedIn = async (c: AuthClient) => Boolean((await c.auth.getSession()).data.session);
 
 beforeEach(() => resetCodeExchanges());
+
+describe("the app's Supabase client settings", () => {
+  it("supabase.ts builds its client from SUPABASE_AUTH_OPTIONS, which turns the flow id on", () => {
+    const src = readFileSync(join(__dirname, "..", "lib", "supabase.ts"), "utf8");
+    expect(src).toContain("auth: { ...SUPABASE_AUTH_OPTIONS, storage }");
+    expect(SUPABASE_AUTH_OPTIONS.experimental.appendPkceFlowIdToRedirects).toBe(true);
+    expect(SUPABASE_AUTH_OPTIONS.flowType).toBe("pkce");
+  });
+});
 
 describe("PKCE flow ids with the real SDK (seventh review M: reset link after a Google attempt)", () => {
   it("the app's client sends sb_flow_id on the reset redirect, and the reset link still works after Google was started", async () => {
@@ -155,7 +173,7 @@ describe("PKCE flow ids with the real SDK (seventh review M: reset link after a 
 
   it("without appendPkceFlowIdToRedirects (the reviewed build) the same sequence fails: what the setting fixes", async () => {
     const server = fakeServer();
-    const client = realClient(server, false);
+    const client = realClient(server, { experimental: { appendPkceFlowIdToRedirects: false } });
     await requestPasswordReset(client, "m@x.test", RESET);
     const reset = server.started[0];
     expect(reset.redirectTo).toBe(RESET);
