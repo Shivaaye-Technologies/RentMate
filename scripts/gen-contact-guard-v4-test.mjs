@@ -7,6 +7,7 @@
 //   supabase/tests/contact_guard_v8.sql  <- CONTACT_EXAMPLES .. _V8 (the fourth review's probes)
 //   supabase/tests/contact_guard_v9.sql  <- CONTACT_EXAMPLES .. _V9 (the fifth review; _V9 also through the trigger)
 //   supabase/tests/contact_guard_v10.sql <- CONTACT_EXAMPLES .. _V10 (the sixth review; _V10 also through the trigger)
+//   supabase/tests/contact_guard_v11.sql <- CONTACT_EXAMPLES .. _V11 (the seventh review; _V11 also through the trigger)
 // node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -35,6 +36,7 @@ const V7 = [...V6, "CONTACT_EXAMPLES_V7"];
 const V8 = [...V7, "CONTACT_EXAMPLES_V8"];
 const V9 = [...V8, "CONTACT_EXAMPLES_V9"];
 const V10 = [...V9, "CONTACT_EXAMPLES_V10"];
+const V11 = [...V10, "CONTACT_EXAMPLES_V11"];
 
 export function examples(names = V8) {
   const src = readFileSync("apps/web/src/contactGuard.ts", "utf8");
@@ -75,12 +77,28 @@ const KIND_CHANGES = [
     "phone",
     "to_regprocedure('private.contact_phone_in(text)') is not null",
   ],
+  // Version 11 reads the two groups within its window (a phone number); version 10 found the phrase.
+  [
+    "98765 call me on 43210",
+    "phrase",
+    "phone",
+    "to_regprocedure('private.contact_window_phone(text)') is not null",
+  ],
+  // Version 11 no longer ends a number at a separator inside a list of amounts; version 10 refused this bill.
+  [
+    "Bill: 650 + 900 + 1200 = 2750",
+    "phone",
+    null,
+    "to_regprocedure('private.contact_window_phone(text)') is not null",
+  ],
 ];
 
+const kindLiteral = (k) => (k ? `'${k}'` : "null");
 function kindSql(t, k) {
   const change = KIND_CHANGES.find(([text]) => text === t);
-  if (change && k === change[2]) return `case when ${change[3]} then '${change[2]}' else '${change[1]}' end`;
-  return k ? `'${k}'` : "null";
+  if (change && k === change[2])
+    return `case when ${change[3]} then ${kindLiteral(change[2])} else ${kindLiteral(change[1])} end`;
+  return kindLiteral(k);
 }
 
 function write(names, template, out) {
@@ -105,4 +123,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   write(V8, "supabase/tests/contact_guard_v8.template.sql", "supabase/tests/contact_guard_v8.sql");
   write(V9, "supabase/tests/contact_guard_v9.template.sql", "supabase/tests/contact_guard_v9.sql");
   write(V10, "supabase/tests/contact_guard_v10.template.sql", "supabase/tests/contact_guard_v10.sql");
+  write(V11, "supabase/tests/contact_guard_v11.template.sql", "supabase/tests/contact_guard_v11.sql");
 }

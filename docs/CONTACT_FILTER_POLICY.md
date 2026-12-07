@@ -158,6 +158,43 @@ refused for the payment app, and a phone number is refused wherever it appears.
   not joined ("98765", five fillers, "43210"; ten one-digit messages), by design, to keep the check bounded; digits in
   the opposite order; "pymnt direct"; sarcasm with an allowed emoji; and a negative lead-in sent as its own message.
   One review probe ("Ⅸ Ⅷ", Roman numerals) contains no contact detail and is allowed.
+- **Corrections to the version 10 text (seventh review).** Version 10 read spoken digits next to written ones only
+  after three spoken digits in a row ("nine 8 seven 6 …" and "nine8765four3210" were allowed), and price lists such as
+  "700 800 900 1000" or "750 / 900 / 1200 / 1500" were refused (a number could end at the separator inside the list).
+  Version 11 fixes both.
+- **Version 11 (seventh independent review of 529f90c).** Migration `20261207120000`; the rules it changes are
+  generated from the module's `*_SOURCE` strings (`apps/web/src/contactGuardV11.test.ts` checks them verbatim, and
+  `supabase/tests/contact_guard_v11.sql` sends the shared examples through the real trigger).
+  - **Windowed numbers.** Up to four groups of two or more digits within 40 characters are read together whatever is
+    written between them (letters, words, one letter, other separators): "98765x43210", "98765 something 43210",
+    "987 then 654 then 3210", "first part 98765 and the rest is 43210". A run whose digits are exactly a mobile number
+    (ten digits starting 6-9, optionally after 91 or 0) is refused unless two or more of its groups are amounts or
+    labels: ending in 00 or 50; a currency symbol, `/-` or a unit after it (Rs, rupees, tokens, hours, people, km, …);
+    a label before it (flat, PIN, booking, order, table, seat, room, …). Single digits ("at 7pm", "2 hours") take no
+    part. One letter written directly between digits separates them like a space ("98765x43210").
+  - **Separators inside amount lists.** A `#` (where a separator was) starts or ends a number only next to a single
+    stray digit, so "700 800 900 1000" is not "8009001000"; "at 7 9876543210" and "9876543210 5" are still refused.
+  - **Spoken digits.** Any spoken digit word next to a digit, spaced or glued ("nine 8", "nine8765four3210"), turns
+    every spoken digit word into its digit; the Hindi "do" (2), "chaar" (4), "chhah"/"chah" (6) and "sunya" (0) are
+    digit words. Away from digits "do", "teen" and "char" are ordinary words.
+  - **Look-alikes from Unicode's table.** 824 more code points map to ASCII: Unicode UTS #39 `confusables.txt`
+    (10.0.0, via the npm package `unicode-confusables` 0.1.1, vendored in `scripts/data/`) plus every Latin letter with
+    a stroke, hook, bar or similar mark by its Unicode name ("đirectly", "ɗirectly", "direcŧly", insular "ꝺ"), and
+    Armenian "ժ". One generated table (`scripts/gen-contact-lookalikes.py`) feeds both the app and the SQL. Indic
+    scripts (U+0900–U+0DFF), Arabic and Hebrew are never rewritten.
+  - **Fewer false refusals.** "bank account" alone ("my bank account was debited twice", "got blocked") is allowed;
+    a transfer to a person, "to my account" or asking for someone's account is still refused. "We need cash. Any ATM
+    nearby?" is allowed; "I only accept cash", "I need the payment in cash" and "we need cash from you" are refused.
+  - **Bounded split check.** The split check reads the last 200 characters of each earlier message (from a word start),
+    so a long conversation costs a bounded amount of work; a number split at the end of a long message is still joined.
+- **Version 11 trade-offs (accepted false refusals).** Still refused on purpose, and all already refused by version
+  10: "flat 9034, pin 560034" and "Booking 78345", "2 hours", "1500 tokens" sent as three messages (two digit groups of
+  four or more across one or two short words), "PNR 8745123690" (a ten-digit mobile sequence) and "I owe 650 + 900 +
+  1200" (exactly ten digits joined only by separators). "Bill: 650 + 900 + 1200 = 2750" is now allowed.
+- **Known residuals (version 11).** Five or more two-digit groups split by words ("98 then 76 then 54 then 32 then
+  10"); single digits each separated by a spaced letter ("9 a 8 b 7 c …"); homophones of digits ("nine ate seven six five for three to one zero"); a number disguised as two or more
+  labelled amounts ("seat 98, coach 765, gate 43210"); and version 10's split residuals (more than 5 messages or 15
+  minutes). All are in `docs/reviews/evidence/seventh-review-remediation-corpus.json` so a change is noticed.
 
 - **Historical messages are never re-checked or altered** when the rules change.
 

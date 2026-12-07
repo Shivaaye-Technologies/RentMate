@@ -140,7 +140,7 @@ end;
 $$;
 revoke execute on function private.contact_normalise(text) from public, anon, authenticated;
 
-create function private.contact_phone_in(p_text text)
+create or replace function private.contact_phone_in(p_text text)
 returns boolean
 language plpgsql
 immutable

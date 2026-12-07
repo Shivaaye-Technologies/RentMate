@@ -8,3 +8,6 @@ apps/mobile/.expo
 apps/mobile/expo-env.d.ts
 apps/mobile/android
 apps/mobile/ios
+
+# Vendored Unicode data (unicode-confusables 0.1.1, byte-identical to the npm package; see scripts/gen-contact-lookalikes.py)
+scripts/data/unicode-confusables.json
