@@ -196,6 +196,47 @@ refused for the payment app, and a phone number is refused wherever it appears.
   labelled amounts ("seat 98, coach 765, gate 43210"); and version 10's split residuals (more than 5 messages or 15
   minutes). All are in `docs/reviews/evidence/seventh-review-remediation-corpus.json` so a change is noticed.
 
+- **Corrections to the version 11 text (eighth review).** Version 11 allowed off-platform bank requests ("bank account
+  de do", "transfer to bank account", "ur bank account?", "which bank account should I send to?") although this
+  document said asking for someone's account was refused, and it refused price lists with prices ending in 99 ("Options
+  699, 799, 999 and 1299"); the claim that every accepted false refusal was already refused by version 10 was wrong for
+  those. Version 12 fixes both.
+- **Version 12 (eighth independent review of 1218fd1).** Migration `20261207190000`; changed rules are the module's
+  `*_SOURCE` strings, checked verbatim by `apps/web/src/contactGuardV12.test.ts`, and `supabase/tests/contact_guard_v12.sql`
+  sends the shared examples through the real trigger. App and database decisions were compared on 4,658 messages
+  (every corpus, every shared example, 320 price lists, 1,800 generated attacks and fuzz): no difference.
+  - **Bank accounts.** "bank account" (or bank/account details) is refused when written with a request or a transfer:
+    another person's account ("your/ur/tera/aapka … account"), asking for one ("share", "send", "drop", "batao",
+    "de do", "bhejo", "which/what/kaun sa … account"), or moving money into one ("transfer/send/deposit/pay/put … to/
+    into/in … account", "account me/pe … bhej/transfer"). Without a request it is allowed only about one's own account's
+    problems or a refund ("debited", "blocked", "failed", "refund", "block ho gaya") or about the app; otherwise (a bare
+    "my bank account is SBI", "my account details: HDFC") it is refused as sharing bank details. "refund to my bank
+    account please" and "the refund came to my bank account" are allowed; "send the refund to my bank account" is not.
+  - **Cash.** "I need/want cash payment" is refused; "We need cash. Any ATM nearby?" is allowed.
+  - **Price lists.** Three or more prices in a row (three or four digits ending in 0, 25, 75, 95, 99 or 49), separated
+    only by punctuation, spaces or joining words (and, or, aur, ya, to, se, then, rs, …), are a price list and are never
+    joined into a number; a round number of thousands (65000) is an amount wherever it stands. In the window, an amount
+    is a group with a currency symbol, `/-`, a unit after it (rupees, tokens, hours, people, coins, points, sqft, …) or a
+    label before it (flat, room, house, street, level, seat, …), or one ending in 00, 50, 99 or 49 (three or four digits)
+    or 000, 500 or 999 (four to six); two amounts, or three or more prices, make a run a list.
+  - **Remaining bypasses closed.** Up to five two-digit groups in the window ("98 then 76 then 54 then 32 then 10");
+    two halves of four or more digits up to 120 characters apart unless either is labelled or both are round amounts;
+    ten single digits, each at most 12 characters from the next ("9 then 8 then 7 …", "9 a 8 b 7 …"); a trailing single
+    digit after a group of four or more ("98765 and also 4321 and 0"); words made only of spoken digits, written
+    together or with doubled letters ("nineeightseven…", "ninee eightt sevenn …"), read as digits.
+- **Version 12 trade-offs (accepted false refusals).** Refused on purpose: a comma list of five two-digit numbers that
+  is exactly a mobile number ("Rooms 72, 81, 64, 55 and 90"); "flat 9034, pin 560034" (two groups of four or more
+  across short words, refused since version 10); a ten-digit sequence such as "PNR 8745123690"; and a bank account
+  named with no request and no problem ("my account details: HDFC"). Price lists whose prices have unusual endings
+  (not 0, 25, 75, 95, 99 or 49) and no currency or unit, and whose three prices together are exactly a valid mobile
+  number starting 6–9 within 40 characters, can still be refused: on 1,000 random such lists 166 were refused, against
+  0 of the 320 realistic lists. Allowing them would let a phone number split into three groups through.
+- **Known residuals (version 12).** Homophones of digits ("nine ate seven six five for three to one zero"); a number
+  disguised as two or more labelled amounts ("seat 98, coach 765, gate 43210"); halves more than 120 characters apart;
+  digit words with other letters mixed in; a number split into three or more groups that each end like a price
+  (about 1 in 100 numbers can be split that way); and the split check's limits (more than 5 messages or 15 minutes).
+  All are in the eighth-review corpus or described here so a change is noticed.
+
 - **Historical messages are never re-checked or altered** when the rules change.
 
 ## Tests

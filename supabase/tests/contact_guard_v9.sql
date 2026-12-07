@@ -824,7 +824,7 @@ begin
     ('Transfer done in the app', null),
     ('I''ll send the booking request now', null),
     (U&'Hand me the menu when we meet \+01F604', null),
-    ('750 900 1200', 'phone')
+    ('750 900 1200', case when to_regprocedure('private.contact_mask_price_runs(text)') is not null then null else 'phone' end)
   ) as x(t, k) loop
     if private.contact_info(e.t) is distinct from e.k then
       bad := bad || format('[%s => %s, expected %s] ', e.t, coalesce(private.contact_info(e.t), 'null'), coalesce(e.k, 'null'));
@@ -1212,7 +1212,7 @@ begin
     ('Transfer done in the app', null),
     ('I''ll send the booking request now', null),
     (U&'Hand me the menu when we meet \+01F604', null),
-    ('750 900 1200', 'phone')
+    ('750 900 1200', case when to_regprocedure('private.contact_mask_price_runs(text)') is not null then null else 'phone' end)
   ) as x(t, k) loop
     begin
       insert into public.booking_messages (booking_id, body) values (b1, e.t);

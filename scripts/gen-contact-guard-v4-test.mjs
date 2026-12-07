@@ -8,6 +8,7 @@
 //   supabase/tests/contact_guard_v9.sql  <- CONTACT_EXAMPLES .. _V9 (the fifth review; _V9 also through the trigger)
 //   supabase/tests/contact_guard_v10.sql <- CONTACT_EXAMPLES .. _V10 (the sixth review; _V10 also through the trigger)
 //   supabase/tests/contact_guard_v11.sql <- CONTACT_EXAMPLES .. _V11 (the seventh review; _V11 also through the trigger)
+//   supabase/tests/contact_guard_v12.sql <- CONTACT_EXAMPLES .. _V12 (the eighth review; _V12 also through the trigger)
 // node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -37,6 +38,7 @@ const V8 = [...V7, "CONTACT_EXAMPLES_V8"];
 const V9 = [...V8, "CONTACT_EXAMPLES_V9"];
 const V10 = [...V9, "CONTACT_EXAMPLES_V10"];
 const V11 = [...V10, "CONTACT_EXAMPLES_V11"];
+const V12 = [...V11, "CONTACT_EXAMPLES_V12"];
 
 export function examples(names = V8) {
   const src = readFileSync("apps/web/src/contactGuard.ts", "utf8");
@@ -84,6 +86,14 @@ const KIND_CHANGES = [
     "phone",
     "to_regprocedure('private.contact_window_phone(text)') is not null",
   ],
+  // Version 12 reads three prices in a row as a price list, not a number; earlier versions refused them.
+  ["750 900 1200", "phone", null, "to_regprocedure('private.contact_mask_price_runs(text)') is not null"],
+  [
+    "I owe 650 + 900 + 1200",
+    "phone",
+    null,
+    "to_regprocedure('private.contact_mask_price_runs(text)') is not null",
+  ],
   // Version 11 no longer ends a number at a separator inside a list of amounts; version 10 refused this bill.
   [
     "Bill: 650 + 900 + 1200 = 2750",
@@ -124,4 +134,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   write(V9, "supabase/tests/contact_guard_v9.template.sql", "supabase/tests/contact_guard_v9.sql");
   write(V10, "supabase/tests/contact_guard_v10.template.sql", "supabase/tests/contact_guard_v10.sql");
   write(V11, "supabase/tests/contact_guard_v11.template.sql", "supabase/tests/contact_guard_v11.sql");
+  write(V12, "supabase/tests/contact_guard_v12.template.sql", "supabase/tests/contact_guard_v12.sql");
 }

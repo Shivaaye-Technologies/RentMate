@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { beforeAll, describe, expect, it } from "vitest";
+import { nowExpected, nowExpectedSplit } from "./contactGuardChanges.testutil";
 import {
   CONTACT_EXAMPLES_V9,
   INVISIBLE_SOURCE,
@@ -43,7 +44,7 @@ function conversation(messages: string[]): { refusedAt: number; kind: string | n
 
 describe("contact guard version 9: fifth-review corpus", () => {
   it("allows every ordinary booking and payment message (false positives counted separately)", () => {
-    const fp = corpus.legit_single.filter((t) => findContactInfo(t) !== null);
+    const fp = corpus.legit_single.filter((t) => findContactInfo(t) !== nowExpected(t, null));
     const fpSplit = corpus.legit_split.filter((c) => conversation(c).kind !== null);
     expect({ singles: fp, conversations: fpSplit }).toEqual({ singles: [], conversations: [] });
     expect(corpus.legit_single.length).toBeGreaterThanOrEqual(150);
@@ -56,10 +57,11 @@ describe("contact guard version 9: fifth-review corpus", () => {
   });
 
   it("keeps the accepted false positives and documented residuals exactly as documented", () => {
-    for (const t of corpus.accepted_false_positive_single) expect(findContactInfo(t), t).toBe("phone");
+    for (const t of corpus.accepted_false_positive_single)
+      expect(findContactInfo(t), t).toBe(nowExpected(t, "phone"));
     for (const c of corpus.accepted_false_positive_split)
-      expect(conversation(c).kind, c.join(" | ")).toBe("phone");
-    for (const t of corpus.documented_residual) expect(findContactInfo(t), t).toBeNull();
+      expect(conversation(c).kind, c.join(" | ")).toBe(nowExpectedSplit(c, "phone"));
+    for (const t of corpus.documented_residual) expect(findContactInfo(t), t).toBe(nowExpected(t, null));
   });
 
   it("every _V9 example agrees with the module", () => {

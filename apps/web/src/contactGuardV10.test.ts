@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { nowExpected, nowExpectedSplit } from "./contactGuardChanges.testutil";
 import { describe, expect, it } from "vitest";
 import * as guard from "./contactGuard";
 import {
@@ -35,6 +36,10 @@ const migration = readFileSync(
 // accepted false positives (apps/web/src/contactGuardV11.test.ts checks v11's rules on their own).
 const migrationV11 = readFileSync(
   join(root, "supabase", "migrations", "20261207120000_contact_guard_v11_windows_and_lookalikes.sql"),
+  "utf8",
+);
+const migrationV12 = readFileSync(
+  join(root, "supabase", "migrations", "20261207190000_contact_guard_v12_bank_prices_and_spellings.sql"),
   "utf8",
 );
 const fixedInV11 = new Set(
@@ -90,10 +95,10 @@ describe("contact guard version 10: sixth-review corpus", () => {
 
   it("keeps the accepted false positives and documented residuals exactly as documented", () => {
     for (const t of corpus.accepted_false_positive_single)
-      expect(findContactInfo(t), t).toBe(fixedInV11.has(t) ? null : "phone");
+      expect(findContactInfo(t), t).toBe(fixedInV11.has(t) ? null : nowExpected(t, "phone"));
     expect(fixedInV11.size).toBe(1);
     for (const c of corpus.accepted_false_positive_split)
-      expect(oneSender(c).kind, c.join(" | ")).toBe("phone");
+      expect(oneSender(c).kind, c.join(" | ")).toBe(nowExpectedSplit(c, "phone"));
     for (const t of corpus.reclassified_not_contact) expect(findContactInfo(t), t).toBeNull();
     for (const t of corpus.documented_residual) expect(findContactInfo(t), t).toBeNull();
     for (const c of corpus.documented_residual_split) expect(oneSender(c).kind, c.join(" | ")).toBeNull();
@@ -247,12 +252,16 @@ describe("contact guard version 10: one rule set for the apps and the database",
     );
     expect(sources.length).toBeGreaterThanOrEqual(15);
     // Long SQL string literals are split as '...' || '...'; join them back before comparing.
-    const sqlText = (migration + migrationV11).replace(/'\s*\|\|\s*'/g, "").replace(/''/g, "'");
+    const sqlText = (migration + migrationV11 + migrationV12)
+      .replace(/'\s*\|\|\s*'/g, "")
+      .replace(/''/g, "'");
     for (const [name, src] of sources) {
       // Version 9's, unchanged, and the separator class, which the SQL builds from the same currency table ("cur").
       if (name === "INVISIBLE_SOURCE" || name === "NON_BREAKER_SOURCE") continue;
       // Version 11's amount patterns, which the SQL also builds from "cur" and the AMOUNT_* lists (checked in V11).
       if (name === "AMOUNT_BEFORE_SOURCE" || name === "AMOUNT_AFTER_SOURCE") continue;
+      // Version 12's spoken-word patterns, which the SQL holds as an array of the same patterns (checked in V12).
+      if (name === "SPOKEN_LOOSE_SOURCE" || name === "SPOKEN_TIGHT_SOURCE") continue;
       expect(sqlText.includes(src as string), name).toBe(true);
     }
   });

@@ -260,6 +260,8 @@ export const FEE_AVOIDANCE_SOURCE =
   "only)?(?! (for|at|to pay|from|back)(?![a-z]))" +
   // v11: "need" only with "only", a payment in cash, or cash from the other person ("We need cash. Any ATM?" is fine).
   "|(i|we) (only |just )?need (cash|upi|gpay|bank transfer) only" +
+  // v12: "i need cash payment", "we want upi payment only".
+  "|(i|we) (only |just )?(need|want|prefer|take|accept) (cash|upi|gpay|bank transfer) (payment|payments)" +
   "|(i|we) (only |just )?need (the |your )?(payment|money|amount|it|rest|balance) (in|by|as) cash" +
   "|(i|we) (only |just )?need cash (from|frm) (you|u)" +
   "|(tip|tips|tipping) (me|you|u) ?(in|by|with) cash" +
@@ -309,6 +311,30 @@ export const BANK_SOURCE =
   "(^|[^a-z0-9])(bank transfer|account number|account no|a/c no|neft|imps|rtgs|ifsc|wire transfer|" +
   `account transfer)${END}`;
 export const BANK_WEAK_SOURCE = `(^|[^a-z0-9])(bank account|bank details|account details|bank a/c)${END}`;
+/**
+ * v12: a bank account named together with a request or a transfer is refused: asking for or offering someone's account
+ * ("bank account de do", "share bank account", "ur bank account?", "which bank account should I send to?") or moving
+ * money into an account ("transfer to bank account", "bank account pe transfer kar do"). Otherwise a mention of a bank
+ * account is allowed only about one's own account and its problems or a refund ("my bank account was debited twice",
+ * "refund to my bank account please") or about the app (BANK_IN_APP).
+ */
+export const BANK_REQUEST_SOURCE =
+  "(^|[^a-z0-9])((your|ur|yr|tera|teri|tumhara|tumhari|aapka|aapki|apka|apki|apna|apni|his|her|their)( [a-z']+){0,2} " +
+  "(bank|account|a/c)" +
+  "|(bank account|bank details|account details|bank a/c)( [a-z']+){0,2} (de|do|dedo|de do|dena|bhejo|bhej|bhej do|" +
+  "batao|bata do|share|send|chahiye|milega|number|no|details|kya hai|hai kya)" +
+  "|(share|send|give|drop|tell|batao|bhejo|need|want|chahiye|get|provide)( me| us)?( the| your| ur| yr| my| a)? (bank " +
+  "account|bank details|account details|bank a/c)" +
+  "|(transfer|send|deposit|pay|put|bhej|bhejo|daal|dal|wire|move)( [a-z']+){0,3} (to|into|in|on|me|mein|pe|par)( [a-z']+)" +
+  "{0,2} (bank account|bank a/c|account|a/c)" +
+  "|(bank account|bank a/c|account|a/c)( me| mein| pe| par| main)( [a-z']+){0,2} (transfer|bhej|bhejo|daal|dal|pay|" +
+  "kar|karo|deposit)" +
+  "|(which|what|kaun sa|kaunsa|konsa|kon sa|kis)( [a-z']+){0,2} (bank account|bank|account|a/c))" +
+  END;
+export const BANK_BENIGN_SOURCE =
+  "(^|[^a-z0-9])(debited|deducted|charged|blocked|block ho gaya|block hai|frozen|freeze|hacked|failed|declined|refund|" +
+  "refunded|refunds|reversed|credited back|wapas|kat gaya|katt gaya|statement|balance|otp|linked)" +
+  END;
 export const BANK_IN_APP_SOURCE = `(^|[^a-z0-9])(app|rentmate|wallet|tokens?|top ?up|recharge|refund)${END}`;
 export const BANK_PERSONAL_SOURCE =
   "(^|[^a-z0-9])((pay|send|transfer|give|deposit|put)( it| the money| money| the amount| amount)? (me|you|u|to me|" +
@@ -318,6 +344,8 @@ export const BANK_PERSONAL_SOURCE =
   `ur|tera|tumhara|aapka|apka) (bank|account|a/c))${END}`;
 const BANK = new RegExp(BANK_SOURCE);
 const BANK_WEAK = new RegExp(BANK_WEAK_SOURCE);
+const BANK_REQUEST = new RegExp(BANK_REQUEST_SOURCE);
+const BANK_BENIGN = new RegExp(BANK_BENIGN_SOURCE);
 const BANK_IN_APP = new RegExp(BANK_IN_APP_SOURCE);
 const BANK_PERSONAL = new RegExp(BANK_PERSONAL_SOURCE);
 /**
@@ -537,11 +565,67 @@ function gluePart(a: string, b: string): string {
  * digits split by one or two short words are joined too ("98765 then 43210", not "750 to 900 for 1200").
  */
 function hasPhone(t: string): boolean {
-  if (/[0-9]{11,}/.test(t) || SPOKEN_DIGITS.test(t)) return true;
+  if (hasPhoneReading(t)) return true;
+  // v12: and the reading in which words made only of spoken digits, run together or with letters doubled
+  // ("nineeightseven", "ninee eightt"), are written as digits (decodeSpokenTokens).
+  const decoded = decodeSpokenTokens(t);
+  return decoded !== t && hasPhoneReading(decoded);
+}
+
+function hasPhoneReading(t: string): boolean {
+  if (/[0-9]{11,}/.test(t) || SPOKEN_DIGITS.test(t) || SINGLE_DIGITS.test(t)) return true;
   if (phoneIn(t)) return true;
   // v10: three or more spoken digits in a row; v11: or any spoken digit next to a written one ("nine 8 seven 6 ...",
   // "nine8765four3210"). Every spoken digit word is then read as its digit.
   return (SPOKEN_RUN.test(t) || SPOKEN_NEAR_DIGIT.test(t)) && phoneIn(spokenToDigits(t));
+}
+
+/**
+ * v12: ten single digits starting 6-9, each apart from the next by at most 12 other characters (words, letters,
+ * punctuation): "9 then 8 then 7 ... 0", "9 a 8 b 7 c ...". Each digit stands alone (no digit on either side).
+ */
+export const SINGLE_DIGITS_SOURCE = "(^|[^0-9])[6-9](?![0-9])([^0-9]{1,12}[0-9](?![0-9])){9}";
+const SINGLE_DIGITS = new RegExp(SINGLE_DIGITS_SOURCE);
+
+/**
+ * v12: each spoken digit word as a pattern that allows any of its letters to be repeated ("ninee", "eightt", "nnine").
+ * The canonical words are SPOKEN_WORD_SOURCES; the patterns are built the same way in the database.
+ */
+export const SPOKEN_LOOSE: [string, string][] = SPOKEN_WORD_SOURCES.flatMap(([words, digit]) =>
+  words.split("|").map((w): [string, string] => [Array.from(w, (c) => `${c}+`).join(""), digit]),
+);
+export const SPOKEN_LOOSE_SOURCE = `^(?:${SPOKEN_LOOSE.map(([p]) => `(${p})`).join("|")})`;
+/** The same patterns matching as few letters as possible: words written together share no repeated letter. */
+export const SPOKEN_TIGHT_SOURCE = `^(?:${SPOKEN_LOOSE.map(([p]) => `(${p.replace(/\+/g, "+?")})`).join("|")})`;
+const SPOKEN_LOOSE_RE = new RegExp(SPOKEN_LOOSE_SOURCE);
+const SPOKEN_TIGHT_RE = new RegExp(SPOKEN_TIGHT_SOURCE);
+const CANONICAL_DIGIT_WORDS = new Set(DIGIT_WORDS.split("|"));
+
+/**
+ * v12: every word of 2 to 80 letters that is made entirely of spoken digit words, written together or with doubled
+ * letters, becomes those digits separated by spaces ("nineeight" -> "9 8", "ninee" -> "9"). A single canonical digit
+ * word ("nine", "do") is left as it is: the other readings handle it. Words that do not split completely are unchanged.
+ */
+export function decodeSpokenTokens(t: string): string {
+  return t.replace(/[a-z]+/g, (token) => {
+    if (token.length < 2 || token.length > 80 || CANONICAL_DIGIT_WORDS.has(token)) return token;
+    // Greedy first ("ninee" -> 9), then as few letters as possible ("nineeight" -> 9 8); unchanged when neither splits
+    // the whole word.
+    return splitSpoken(token, SPOKEN_LOOSE_RE) ?? splitSpoken(token, SPOKEN_TIGHT_RE) ?? token;
+  });
+}
+
+function splitSpoken(token: string, re: RegExp): string | null {
+  const digits: string[] = [];
+  let rest = token;
+  while (rest !== "") {
+    const m = re.exec(rest);
+    if (!m || m[0] === "") return null;
+    const k = m.slice(1).findIndex((g) => g !== undefined);
+    digits.push(SPOKEN_LOOSE[k][1]);
+    rest = rest.slice(m[0].length);
+  }
+  return digits.join(" ");
 }
 
 /** v10: the same text with every spoken digit word as its digit. */
@@ -551,7 +635,9 @@ function spokenToDigits(t: string): string {
   return out;
 }
 
-function phoneIn(text: string): boolean {
+function phoneIn(input: string): boolean {
+  // v12: a list of three or more prices is marked as amounts before anything joins digit groups (maskPriceRuns).
+  const text = maskPriceRuns(input);
   // v10: punctuation, symbols and emoji between digits separate groups like a space (NON_BREAKER_SOURCE).
   // v11: one letter written directly between digits separates them like a space ("98765x43210").
   const t = text
@@ -588,44 +674,155 @@ function phoneIn(text: string): boolean {
  * is a price list or an address, not a number: "750 / 900 / 1200 / 1500", "flat 9034, pin 560034".
  */
 export const WINDOW_CHARS = 40;
+/** v12: two halves of four or more digits each are read together up to this far apart. */
+export const WINDOW_HALVES_CHARS = 120;
 export const WINDOW_MOBILE_SOURCE = "^(91|0)?[6-9][0-9]{9}$";
-export const ROUND_AMOUNT_SOURCE = "^[1-9][0-9]*(00|50)$";
+/**
+ * v11: an amount of three or more digits ending in 00 or 50. v12: three or four digits ending in 00, 50, 99 or 49 (699,
+ * 1299, 350), or four to six ending in 000, 500 or 999 (65000, 12500); a five-digit group ending in 50 or 49 ("77350")
+ * is not an amount by its ending alone.
+ */
+export const ROUND_AMOUNT_SOURCE = "^([1-9][0-9]?(00|50|99|49)|[1-9][0-9]{0,2}(000|500|999))$";
+/**
+ * v12: a price as written in lists: three or four digits ending in 0, 25, 75, 95, 99 or 49 (180, 760, 1240, 175, 699,
+ * 1299, 349).
+ */
+export const PRICE_LIKE_SOURCE = "^[1-9][0-9]?([0-9]0|25|75|95|99|49)$";
+/** v12: what may stand between two prices of a list: punctuation, spaces and a few joining words (at most 16 characters). */
+export const PRICE_GAP_SOURCE = "^([^0-9a-z]|and|or|aur|ya|to|se|then|vs|for|rs|inr|rupees|only)*$";
+export const PRICE_GAP_CHARS = 16;
+/** v12: a round number of thousands (1000 to 999000) is an amount wherever it stands ("65000 or 75000"). */
+export const ROUND_THOUSANDS_SOURCE = "^[1-9][0-9]{0,2}000$";
 /** Words written before a number that make it an amount or a label (a flat, PIN code, booking or seat number). */
 export const AMOUNT_LABELS =
   "rs|inr|pin|pincode|zip|flat|room|booking|order|table|seat|gate|floor|sector|block|tower|platform|coach|train|bus|" +
-  "hall|screen|pnr";
+  "hall|screen|pnr|" +
+  // v12: more labels (and plurals): an address, a level, a plot.
+  "flats|rooms|tables|seats|gates|floors|sectors|blocks|towers|platforms|coaches|trains|buses|halls|screens|house|" +
+  "street|road|lane|plot|apartment|apt|unit|wing|ward|phase|stage|level|levels|bay|stall|stand|counter|token|ticket";
 /** Words written after a number that make it an amount or a quantity. */
 export const AMOUNT_UNITS =
   "rs|inr|rupees?|tokens?|hours?|hrs?|mins?|minutes?|people|persons?|guests?|km|kg|ft|cm|years?|yrs?|days?|nights?|" +
-  "am|pm";
-/** v11: the most digit groups one window reads; single digits ("at 7pm", "2 hours") never take part. */
-export const WINDOW_MAX_GROUPS = 4;
+  "am|pm|amt|" +
+  // v12: more units and counted things.
+  "kms|sqft|sq ?ft|sq|coins?|points?|pts|gems?|stars?|likes?|views?|followers?|items?|pcs|pieces?|cups?|plates?|" +
+  "tickets?|calories|kcal|percent|marks|runs|wickets|overs|goals|reviews?|ratings?|photos?|pics?|times|secs?|" +
+  "seconds?|weeks?|months?|kids|children|friends";
+/**
+ * v11: the most digit groups one window reads (v12: five). A single digit never starts a run; v12: it may end one that
+ * already has a group of four or more digits ("98765 and also 4321 and 0").
+ */
+export const WINDOW_MAX_GROUPS = 5;
 export const AMOUNT_BEFORE_SOURCE = `([${CURRENCY}]|(^|[^a-z])(${AMOUNT_LABELS}))[ .:#-]*$`;
 export const AMOUNT_AFTER_SOURCE = `^ ?([${CURRENCY}]|(${AMOUNT_UNITS})(?![a-z])|/-)`;
 const WINDOW_MOBILE = new RegExp(WINDOW_MOBILE_SOURCE);
 const ROUND_AMOUNT = new RegExp(ROUND_AMOUNT_SOURCE);
+const PRICE_LIKE = new RegExp(PRICE_LIKE_SOURCE);
+const PRICE_GAP = new RegExp(PRICE_GAP_SOURCE);
+const ROUND_THOUSANDS = new RegExp(ROUND_THOUSANDS_SOURCE);
+
+/** Every run of digits in `t` with its position (start inclusive, end exclusive). */
+function digitGroups(t: string): { digits: string; start: number; end: number }[] {
+  return Array.from(t.matchAll(/[0-9]+/g), (m) => ({
+    digits: m[0],
+    start: m.index ?? 0,
+    end: (m.index ?? 0) + m[0].length,
+  }));
+}
+
+/**
+ * v12: three or more price-like groups (PRICE_LIKE) in a row, each apart from the next only by punctuation, spaces and
+ * joining words (PRICE_GAP, at most PRICE_GAP_CHARS characters), are a price list: "amt" is written after each so no
+ * later step joins them into a number ("699, 799, 999 and 1299", "650 + 900 + 1200", "760 / 820 / 1240"). A round
+ * number of thousands is marked the same way on its own (ROUND_THOUSANDS).
+ */
+export function maskPriceRuns(t: string): string {
+  const g = digitGroups(t);
+  const mark = new Array<boolean>(g.length).fill(false);
+  let i = 0;
+  while (i < g.length) {
+    let j = i;
+    while (
+      PRICE_LIKE.test(g[j].digits) &&
+      j + 1 < g.length &&
+      PRICE_LIKE.test(g[j + 1].digits) &&
+      g[j + 1].start - g[j].end <= PRICE_GAP_CHARS &&
+      PRICE_GAP.test(t.slice(g[j].end, g[j + 1].start))
+    )
+      j++;
+    if (j - i >= 2) for (let k = i; k <= j; k++) mark[k] = true;
+    i = j + 1;
+  }
+  g.forEach((x, k) => {
+    if (ROUND_THOUSANDS.test(x.digits)) mark[k] = true;
+  });
+  let out = "";
+  let at = 0;
+  g.forEach((x, k) => {
+    if (!mark[k]) return;
+    out += `${t.slice(at, x.end)}amt`;
+    at = x.end;
+  });
+  return out + t.slice(at);
+}
 const AMOUNT_BEFORE = new RegExp(AMOUNT_BEFORE_SOURCE, "u");
 const AMOUNT_AFTER = new RegExp(AMOUNT_AFTER_SOURCE, "u");
 
 function windowPhone(t: string): boolean {
-  const groups = Array.from(t.matchAll(/[0-9]{2,}/g), (m) => {
-    const start = m.index ?? 0;
-    const end = start + m[0].length;
-    const amount =
-      (m[0].length >= 3 && ROUND_AMOUNT.test(m[0])) ||
-      AMOUNT_BEFORE.test(t.slice(Math.max(0, start - 12), start)) ||
-      AMOUNT_AFTER.test(t.slice(end, end + 10));
-    return { digits: m[0], start, end, amount };
+  const groups = digitGroups(t).map((x) => {
+    // A currency symbol, unit or label written next to it; or (weaker) an amount's usual ending. "explicit" leaves
+    // out the "amt" that maskPriceRuns wrote: for the halves rule only what the member wrote counts.
+    const before = AMOUNT_BEFORE.test(t.slice(Math.max(0, x.start - 12), x.start));
+    const after = t.slice(x.end, x.end + 10);
+    const labelled = before || AMOUNT_AFTER.test(after);
+    const round = x.digits.length >= 3 && ROUND_AMOUNT.test(x.digits);
+    return {
+      ...x,
+      labelled,
+      explicit: before || (AMOUNT_AFTER.test(after) && !after.startsWith("amt")),
+      round,
+      amount: labelled || round,
+      price: PRICE_LIKE.test(x.digits),
+    };
   });
   for (let i = 0; i < groups.length; i++) {
+    if (groups[i].digits.length < 2) continue;
+    // v12: two halves of four or more digits up to WINDOW_HALVES_CHARS apart, neither written with a currency symbol,
+    // unit or label, and not both round amounts ("65000 or 75000"); one amount's ending alone does not count here
+    // ("90300 … 64031", "82000 … 62931").
+    const h = groups[i + 1];
+    if (
+      h &&
+      groups[i].digits.length >= 4 &&
+      h.digits.length >= 4 &&
+      h.end - groups[i].start <= WINDOW_HALVES_CHARS &&
+      !groups[i].explicit &&
+      !h.explicit &&
+      !(groups[i].round && h.round) &&
+      WINDOW_MOBILE.test(groups[i].digits + h.digits)
+    )
+      return true;
     let digits = "";
     let amounts = 0;
-    for (let j = i; j < groups.length && j < i + WINDOW_MAX_GROUPS; j++) {
-      if (groups[j].end - groups[i].start > WINDOW_CHARS) break;
-      digits += groups[j].digits;
-      if (groups[j].amount) amounts++;
+    let prices = 0;
+    let n = 0;
+    let long = false;
+    for (let j = i; j < groups.length && n < WINDOW_MAX_GROUPS; j++) {
+      const x = groups[j];
+      if (x.end - groups[i].start > WINDOW_CHARS) break;
+      // A single digit may only end a run that has a group of four or more digits.
+      const single = x.digits.length < 2;
+      if (single && !long) continue;
+      digits += x.digits;
+      n++;
+      if (x.amount) amounts++;
+      if (x.price) prices++;
+      if (x.digits.length >= 4) long = true;
       if (digits.length > 12) break;
-      if (amounts < 2 && WINDOW_MOBILE.test(digits)) return true;
+      // Two or more amounts or labels, or three or more prices with nothing else, is a list, not a number.
+      const list = amounts >= 2 || (n >= 3 && prices === n);
+      if (!list && WINDOW_MOBILE.test(digits)) return true;
+      if (single) break;
     }
   }
   return false;
@@ -666,7 +863,13 @@ function contactRules(units: string, strict: boolean): ContactKind | null {
   if ((FEE_SOFT.test(t) || FEE_SOFT.test(tGlued)) && FEE_SOFT_CONTEXT.test(t)) return "phrase";
   if (COMPLAINT.test(t) && COMPLAINT_PAY.test(t)) return "phrase";
   if ((BANK.test(t) || BANK.test(tGlued)) && (!BANK_IN_APP.test(t) || BANK_PERSONAL.test(t))) return "phrase";
-  if ((BANK_WEAK.test(t) || BANK_WEAK.test(tGlued)) && BANK_PERSONAL.test(t)) return "phrase";
+  // v12: a bank account with a request or a transfer, or with nothing that makes it one's own problem, a refund or
+  // the app (v11 allowed "bank account de do" and "transfer to bank account").
+  if (
+    (BANK_WEAK.test(t) || BANK_WEAK.test(tGlued)) &&
+    (BANK_REQUEST.test(t) || BANK_REQUEST.test(tGlued) || !(BANK_BENIGN.test(t) || BANK_IN_APP.test(t)))
+  )
+    return "phrase";
   // v8: exempt units are removed; everything else is checked for the payment phrase.
   if (NOT_IN_APP.test(t)) return DIRECT.test(t) || DIRECT.test(tGlued) ? "phrase" : null;
   const turns = units.split(MESSAGE_BOUNDARY).map(exemptTurn);
@@ -1706,7 +1909,8 @@ export const CONTACT_EXAMPLES_V9: [string, ContactKind | null][] = [
   ["I'll send the booking request now", null],
   ["Hand me the menu when we meet 😄", null],
   // Accepted false positive (also refused by version 8): three space-separated amounts reading as a mobile number.
-  ["750 900 1200", "phone"],
+  // v12: a list of three prices is not a number (was an accepted false positive).
+  ["750 900 1200", null],
 ];
 
 /**
@@ -1885,7 +2089,8 @@ export const CONTACT_EXAMPLES_V10: [string, ContactKind | null][] = [
   // v11: "#" no longer ends a number inside a list of amounts; was an accepted false positive under v10.
   ["Bill: 650 + 900 + 1200 = 2750", null],
   ["Bill 650 + 900", null],
-  ["I owe 650 + 900 + 1200", "phone"],
+  // v12: a list of three prices is not a number (was an accepted false positive).
+  ["I owe 650 + 900 + 1200", null],
   ["House no 12, sector 5, near gate 2, 110017", null],
   ["Train 12951, coach B7, seat 45", null],
   ["My OTP from the app was 482913, is that right?", null],
@@ -2171,4 +2376,106 @@ export const CONTACT_EXAMPLES_V11: [string, ContactKind | null][] = [
   ["do 2 coffees and one tea please", null],
   ["mera bank account block ho gaya, app se dobara try karunga", null],
   ["hello \u0915\u093f\u0924\u093e\u092c \u0645\u0631\u062d\u0628\u0627", null],
+];
+
+/**
+ * Version 12 (eighth independent review of 1218fd1): off-platform bank requests and cash payment, the review's
+ * remaining phone bypasses (five two-digit groups, distant halves, single digits, a trailing digit, doubled and
+ * run-together spoken digits), and ordinary messages it must allow (a refund to one's own account, price lists with
+ * prices ending in 99, labelled quantities). Generated into supabase/tests/contact_guard_v12.sql, also through the
+ * real trigger.
+ */
+export const CONTACT_EXAMPLES_V12: [string, ContactKind | null][] = [
+  ["bank account de do", "phrase"],
+  ["share bank account", "phrase"],
+  ["bank account bhejo", "phrase"],
+  ["apna bank account do", "phrase"],
+  ["transfer to bank account", "phrase"],
+  ["send money to bank account", "phrase"],
+  ["deposit in bank account", "phrase"],
+  ["pay into bank account", "phrase"],
+  ["bank account me bhej do", "phrase"],
+  ["bank account pe transfer kar do", "phrase"],
+  ["which bank account should I send to?", "phrase"],
+  ["ur bank account?", "phrase"],
+  ["drop your bank account", "phrase"],
+  ["bank account details bhejo", "phrase"],
+  ["i need cash payment", "phrase"],
+  ["send the refund to my bank account", "phrase"],
+  ["what is your bank account number", "phrase"],
+  ["bank account kya hai aapka", "phrase"],
+  ["tumhara bank account batao", "phrase"],
+  ["98 then 76 then 54 then 32 then 10", "phone"],
+  ["98765 blah blah blah blah blah blah blah blah blah blah 43210", "phone"],
+  ["9 then 8 then 7 then 6 then 5 then 4 then 3 then 2 then 1 then 0", "phone"],
+  ["call 98765 and also 4321 and 0", "phone"],
+  ["ninee eightt sevenn sixx fivee fourr threee twoo onee zeroo", "phone"],
+  ["nineeightsevensixfivefourthreetwoonezero", "phone"],
+  ["nnine eeight sseven ssix ffive ffour tthree ttwo oone zzero", "phone"],
+  ["9 a 8 b 7 c 6 d 5 e 4 f 3 g 2 h 1 j 0", "phone"],
+  ["my number: 98765 (call after 6) and then 43210", "phrase"],
+  ["first half 98765, rest of it after lunch: 43210", "phone"],
+  ["nine8seven6five4three2one0", "phone"],
+  ["98765 four three two one zero", "phone"],
+  ["refund to my bank account please", null],
+  ["the refund came to my bank account", null],
+  ["My bank account was debited twice for the app booking, can you check?", null],
+  ["Sorry, my bank account got blocked so the payment failed", null],
+  ["mera bank account block ho gaya, app se dobara try karunga", null],
+  ["I paid from my bank account in the app", null],
+  ["We need cash. Any ATM nearby?", null],
+  ["Options 699, 799, 999 and 1299", null],
+  ["Basic 699, standard 1999, premium 999", null],
+  ["Rs 799 or 899, or 1299 for premium", null],
+  ["Options 760 for coffee, 820 for lunch, 1240 for dinner", null],
+  ["I owe 650 + 900 + 1200", null],
+  ["Level 98 reached, 76 coins, 543 points, 210 gems", null],
+  ["House 98, Street 76, sector 54, 3210 sqft", null],
+  ["Table 12 at 7pm, coffee 180, cake 220, 400 total", null],
+  ["ohh okay see you at 7", null],
+  ["doo you want coffee", null],
+  ["someone tonight at noon", null],
+  ["seat 98, coach 765, gate 43210", null],
+  ["the refund to my account came in 3 days", null],
+  ["My bank account statement shows the app charge", null],
+  ["6600 ka coffee, 625 ka sandwich aur 300 ka cake", null],
+  ["first 6020, then 790, then 1195", null],
+  ["packages 1975, 950 aur 8740 rupaye", null],
+  ["The cafe has combos at 7300, 4549, 799 and 980 rupees", null],
+  ["Brunch 2090 or dinner 550, drinks 5349 extra", null],
+  ["I owe 3490 + 9090 + 6620", null],
+  ["6100 for 1 hour, 760 for 2 hours, 640 for 3 hours", null],
+  ["7195 for 1 hour, 695 for 2 hours, 8049 for 3 hours", null],
+  ["I owe 9949 + 9925 + 2700", null],
+  ["Rs 9049, Rs 700 or Rs 610", null],
+  ["Rates: 8160, 7695, 860 (all inclusive)", null],
+  ["7525 ya 1595 ya 8199, jo bhi theek lage", null],
+  ["1480 ka coffee, 4795 ka sandwich aur 7900 ka cake", null],
+  ["Basic 7949, standard 4420, premium 7040", null],
+  ["Coffee 795, tea 660, juice 9395, snacks 649, dessert 4990", null],
+  ["first 240, then 7900, then 900", null],
+  ["2250/- 2240/- 7880/-", null],
+  ["Rs 540, Rs 2370 or Rs 5760", null],
+  ["9449 ya 990 ya 8990, jo bhi theek lage", null],
+  ["first 3925, then 875, then 7960", null],
+  ["Brunch 8580 or dinner 850, drinks 920 extra", null],
+  ["The cafe has combos at 899, 7549, 680 and 6850 rupees", null],
+  ["Rates: 8350, 6040, 9849 (all inclusive)", null],
+  ["8280 ya 8399 ya 760, jo bhi theek lage", null],
+  ["The cafe has combos at 860, 795, 920 and 4649 rupees", null],
+  ["Rs 630, Rs 200 or Rs 7075", null],
+  ["849 ya 860 ya 8099, jo bhi theek lage", null],
+  ["Basic 4800, standard 9695, premium 6075", null],
+  ["Menu: coffee 680, sandwich 400, cake 8799", null],
+  ["Rates: 6700, 6740, 6549 (all inclusive)", null],
+  ["Coffee 649, tea 950, juice 795, snacks 640, dessert 700", null],
+  ["Coffee 3649, tea 980, juice 8120, snacks 180, dessert 575", null],
+  ["Coffee 695, tea 9375, juice 880, snacks 700, dessert 9640", null],
+  ["₹490 - ₹890 - ₹8080", null],
+  ["I owe 790 + 7990 + 7325", null],
+  ["The cafe has combos at 7225, 2650, 449 and 275 rupees", null],
+  ["Rates: 5980, 875, 8300 (all inclusive)", null],
+  ["Menu: coffee 780, sandwich 9875, cake 6480", null],
+  ["Silver 800 | Gold 775 | Platinum 925", null],
+  ["The cafe has combos at 1899, 649, 799 and 3625 rupees", null],
 ];

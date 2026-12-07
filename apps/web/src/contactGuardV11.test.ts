@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { nowExpected } from "./contactGuardChanges.testutil";
 import { describe, expect, it } from "vitest";
 import * as guard from "./contactGuard";
 import {
@@ -39,6 +40,12 @@ const rollback = readFileSync(
   "utf8",
 );
 /** The migration with its '...' || '...' string pieces joined and '' read as '. */
+const migrationV12 = readFileSync(
+  join(root, "supabase", "migrations", "20261207190000_contact_guard_v12_bank_prices_and_spellings.sql"),
+  "utf8",
+);
+/** v11's rules as they stand now: v12 changed some of them again (contactGuardV12.test.ts checks those). */
+const sqlTextNow = (migration + migrationV12).replace(/'\s*\|\|\s*'/g, "").replace(/''/g, "'");
 const sqlText = migration.replace(/'\s*\|\|\s*'/g, "").replace(/''/g, "'");
 
 type Sent = { body: string; created_at: string; by: string };
@@ -63,7 +70,7 @@ describe("contact guard version 11: seventh-review corpus", () => {
     expect({
       missed: corpus.attack_single.filter((t) => findContactInfo(t) === null),
       missedSplits: corpus.attack_split.filter((c) => oneSender(c).kind === null),
-      refused: corpus.legit_single.filter((t) => findContactInfo(t) !== null),
+      refused: corpus.legit_single.filter((t) => findContactInfo(t) !== nowExpected(t, null)),
       refusedSplits: corpus.legit_split.filter((c) => oneSender(c).kind !== null),
     }).toEqual({ missed: [], missedSplits: [], refused: [], refusedSplits: [] });
     expect(corpus.attack_single.length).toBeGreaterThanOrEqual(25);
@@ -75,7 +82,7 @@ describe("contact guard version 11: seventh-review corpus", () => {
     for (const t of corpus.accepted_false_positive_single) expect(findContactInfo(t), t).toBe("phone");
     for (const c of corpus.accepted_false_positive_split)
       expect(oneSender(c).kind, c.join(" | ")).toBe("phone");
-    for (const t of corpus.documented_residual) expect(findContactInfo(t), t).toBeNull();
+    for (const t of corpus.documented_residual) expect(findContactInfo(t), t).toBe(nowExpected(t, null));
   });
 
   it("refuses each split attack at its last message, as a phone number", () => {
@@ -103,8 +110,9 @@ describe("contact guard version 11: numbers written across words, letters and sp
       "pls note 98 765 then after lunch 43210",
     ])
       expect(findContactInfo(t), t).toBe("phone");
-    // Beyond the 40-character window, or with stray single digits only, the groups are not joined.
-    expect(findContactInfo(`98765 ${"and then some more words ".repeat(2)}43210`)).toBeNull();
+    // Beyond the window (v12: two halves of four or more digits up to 120 characters apart), or with stray single
+    // digits only, the groups are not joined.
+    expect(findContactInfo(`98765 ${"and then some more words ".repeat(5)}43210`)).toBeNull();
     expect(findContactInfo("Table 12 at 7pm, coffee 180, cake 220, 400 total")).toBeNull();
   });
 
@@ -172,7 +180,7 @@ describe("contact guard version 11: look-alike letters", () => {
 
 describe("contact guard version 11: fewer false refusals", () => {
   it("allows a bank account mentioned, needing cash, price lists and booking summaries", () => {
-    for (const t of corpus.legit_single) expect(findContactInfo(t), t).toBeNull();
+    for (const t of corpus.legit_single) expect(findContactInfo(t), t).toBe(nowExpected(t, null));
   });
 
   it("still refuses a transfer to a person, asking for someone's account and cash from the other person", () => {
@@ -235,14 +243,15 @@ describe("contact guard version 11: one rule set for the apps and the database",
     for (const name of changed) {
       const src = (guard as unknown as Record<string, string>)[name];
       expect(typeof src, name).toBe("string");
-      expect(sqlText.includes(src), name).toBe(true);
+      expect(sqlTextNow.includes(src), name).toBe(true);
     }
-    expect(sqlText).toContain(`(^|[^a-z])(${AMOUNT_LABELS}))[ .:#-]*$`);
-    expect(sqlText).toContain(`(${AMOUNT_UNITS})(?![a-z])|/-)`);
+    expect(sqlTextNow).toContain(`(^|[^a-z])(${AMOUNT_LABELS}))[ .:#-]*$`);
+    expect(sqlTextNow).toContain(`(${AMOUNT_UNITS})(?![a-z])|/-)`);
     for (const [words, digit] of guard.SPOKEN_WORD_SOURCES)
       expect(sqlText, words).toContain(`'(^|[^a-z])(${words})(?![a-z])', '\\1${digit}'`);
     expect(sqlText).toContain(`exit when g_end[j] - g_start[i] > ${guard.WINDOW_CHARS};`);
-    expect(sqlText).toContain(`least(n, i + ${guard.WINDOW_MAX_GROUPS - 1})`);
+    // v11's own limit of four groups (version 12 raised it to five; contactGuardV12.test.ts checks that).
+    expect(sqlText).toContain("least(n, i + 3)");
     expect(migration).toContain(`length(coalesce(p_body, '')) <= ${SPLIT_LOOKBACK}`);
     expect(migration).toContain(`right(p_body, ${SPLIT_LOOKBACK})`);
   });
