@@ -3,7 +3,7 @@
  * scales with the system font size, and colours follow the system light/dark
  * setting.
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,6 +17,9 @@ import {
   type TextInputProps,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { passwordToggle } from "./lib/passwordToggle";
+
+export { passwordToggle };
 
 /**
  * RentMate palette: warm paper background, ink-black controls, lavender highlights. Every screen reads colours from
@@ -105,24 +108,42 @@ export function Body({ children, muted }: { children: ReactNode; muted?: boolean
 
 export function Field(props: TextInputProps & { label: string; error?: string | null }) {
   const c = usePalette();
-  const { label, error, style, ...input } = props;
+  const { label, error, style, secureTextEntry, ...input } = props;
+  const [visible, setVisible] = useState(false);
+  const toggle = passwordToggle(secureTextEntry, visible);
   return (
     <View style={styles.field}>
       <Text style={[styles.label, { color: c.text }]}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        placeholderTextColor={c.muted}
-        style={[
-          styles.input,
-          {
-            color: c.text,
-            borderColor: error ? c.danger : c.border,
-            backgroundColor: c.card,
-          },
-          style,
-        ]}
-        {...input}
-      />
+      <View style={styles.inputRow}>
+        <TextInput
+          accessibilityLabel={label}
+          placeholderTextColor={c.muted}
+          style={[
+            styles.input,
+            {
+              color: c.text,
+              borderColor: error ? c.danger : c.border,
+              backgroundColor: c.card,
+            },
+            toggle ? styles.inputWithToggle : null,
+            style,
+          ]}
+          {...input}
+          secureTextEntry={toggle ? toggle.secureTextEntry : secureTextEntry}
+        />
+        {toggle ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={toggle.accessibilityLabel}
+            accessibilityState={{ checked: visible }}
+            hitSlop={8}
+            onPress={() => setVisible((v) => !v)}
+            style={styles.toggle}
+          >
+            <Text style={[styles.toggleText, { color: c.text }]}>{toggle.text}</Text>
+          </Pressable>
+        ) : null}
+      </View>
       {error ? <Notice kind="error">{error}</Notice> : null}
     </View>
   );
@@ -222,6 +243,18 @@ const styles = StyleSheet.create({
   body: { fontSize: 16, lineHeight: 22 },
   field: { gap: 6 },
   label: { fontSize: 15, fontWeight: "600" },
+  inputRow: { justifyContent: "center" },
+  inputWithToggle: { paddingRight: 72 },
+  toggle: {
+    position: "absolute",
+    right: 4,
+    minHeight: 48,
+    minWidth: 60,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  toggleText: { fontSize: 15, fontWeight: "700" },
   input: {
     minHeight: 52,
     borderWidth: 1,

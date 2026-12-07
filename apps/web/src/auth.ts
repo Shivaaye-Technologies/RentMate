@@ -14,6 +14,16 @@ export type AuthErrorKind =
   | "link_expired"
   | "same_password"
   | "signup_disabled"
+  | "provider_disabled"
+  | "invalid_email"
+  | "invalid_redirect"
+  | "link_other_device"
+  | "session_missing"
+  | "oauth_cancelled"
+  | "oauth_failed"
+  | "email_send_failed"
+  | "captcha_failed"
+  | "server_error"
   | "network"
   | "unknown";
 
@@ -44,6 +54,22 @@ const MESSAGES: Record<AuthErrorKind, string> = {
     "That email link has expired or was already used. Each new email replaces the previous link, so use the newest one, or request a new email below.",
   same_password: "Your new password must be different from your current one.",
   signup_disabled: "New sign-ups are paused right now. Please try again later.",
+  provider_disabled:
+    "This sign-in method isn't available right now. Please use your email and password instead.",
+  invalid_email: "Enter a valid email address.",
+  invalid_redirect:
+    "Sign-in couldn't return to RentMate because the app link isn't set up yet. Please try again later or use your email and password.",
+  link_other_device:
+    "Open the link on the same device and in the same app where you requested it, or request a new link there.",
+  session_missing:
+    "Your secure session has ended. Request a new password-reset link, or sign in again, and try once more.",
+  oauth_cancelled: "Sign-in was cancelled. Nothing was changed.",
+  oauth_failed: "Sign-in with that provider didn't finish. Please try again, or use your email and password.",
+  email_send_failed:
+    "We couldn't send the email right now, so nothing was changed. Please try again later or contact RentMate support.",
+  captcha_failed: "The security check didn't pass. Please update the app and try again.",
+  server_error:
+    "The sign-in service had a problem, so nothing was changed. Please try again in a few minutes.",
   network: "Can't reach the sign-in service. Check your internet connection and try again.",
   unknown: "Something went wrong. Please try again.",
 };
@@ -76,14 +102,81 @@ export function classifyAuthError(err: ErrorLike | null | undefined): AuthProble
     if (code === "otp_expired" || code === "flow_state_expired" || msg.includes("invalid or has expired")) {
       return "link_expired";
     }
+    if (
+      code === "bad_code_verifier" ||
+      code === "flow_state_not_found" ||
+      code === "pkce_code_verifier_not_found" ||
+      msg.includes("code verifier") ||
+      msg.includes("invalid flow state")
+    ) {
+      return "link_other_device";
+    }
     if (code === "same_password") return "same_password";
-    if (code === "signup_disabled" || code === "email_provider_disabled") return "signup_disabled";
+    if (
+      code === "signup_disabled" ||
+      code === "email_provider_disabled" ||
+      msg.includes("signups not allowed")
+    ) {
+      return "signup_disabled";
+    }
+    if (
+      code === "provider_disabled" ||
+      code === "oauth_provider_not_supported" ||
+      msg.includes("provider is not enabled") ||
+      msg.includes("unsupported provider")
+    ) {
+      return "provider_disabled";
+    }
+    if (
+      code === "email_address_invalid" ||
+      msg.includes("unable to validate email address") ||
+      (code === "validation_failed" && msg.includes("email"))
+    ) {
+      return "invalid_email";
+    }
+    if (msg.includes("redirect") && (msg.includes("not allowed") || msg.includes("invalid"))) {
+      return "invalid_redirect";
+    }
+    if (
+      code === "session_not_found" ||
+      code === "session_expired" ||
+      code === "refresh_token_not_found" ||
+      err?.name === "AuthSessionMissingError" ||
+      msg.includes("auth session missing")
+    ) {
+      return "session_missing";
+    }
+    if (code === "access_denied" || code === "user_cancelled") return "oauth_cancelled";
+    if (code === "bad_oauth_callback" || code === "bad_oauth_state") return "oauth_failed";
+    // Supabase could not send the confirmation or reset email (the built-in mailer only sends to the project's team
+    // addresses, or custom SMTP is failing). The account or reset is not created, so say so instead of "try again".
+    if (
+      code === "email_address_not_authorized" ||
+      msg.includes("error sending") ||
+      msg.includes("not authorized") ||
+      msg.includes("smtp")
+    ) {
+      return "email_send_failed";
+    }
+    if (code === "captcha_failed" || msg.includes("captcha")) return "captcha_failed";
     if (
       err?.name === "AuthRetryableFetchError" ||
       msg.includes("failed to fetch") ||
-      msg.includes("network")
+      msg.includes("network") ||
+      msg.includes("timed out")
     ) {
       return "network";
+    }
+    // Server-side failures: database errors from Auth hooks or triggers, unexpected failures, 5xx, and responses that
+    // were not Supabase JSON at all (a wrong project URL or a proxy page).
+    if (
+      code === "unexpected_failure" ||
+      code === "request_timeout" ||
+      err?.name === "AuthUnknownError" ||
+      (status !== null && status >= 500) ||
+      msg.includes("database error")
+    ) {
+      return "server_error";
     }
     return "unknown";
   })();
