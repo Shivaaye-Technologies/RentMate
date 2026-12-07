@@ -99,7 +99,7 @@ send() { "${PSQL[@]}" -d "$DB" -c "select race.send('$1', $2, \$q\$$3\$q\$)"; }
 # Barrier mode: open the transaction, wait for the shared instant, then insert.
 send_at() {
   "${PSQL[@]}" -d "$DB" -c "begin" -c "select pg_sleep_until('$4'::timestamptz) is null" \
-    -c "select race.send('$1', $2, \$q\$$3\$q\$)" -c "commit" | grep -E '^(sent|refused)$'
+    -c "select race.send('$1', $2, \$q\$$3\$q\$)" -c "commit" | grep -E '^(sent|refused|error.*)$'
 }
 stored() {
   "${PSQL[@]}" -d "$DB" -c "select coalesce(string_agg(m.body, '|' order by m.created_at), '') from public.booking_messages m
@@ -118,8 +118,12 @@ note() { count[$1]=$((${count[$1]:-0} + 1)); }
 KEY5=$(printf '9\xef\xb8\x8f\xe2\x83\xa38\xef\xb8\x8f\xe2\x83\xa37\xef\xb8\x8f\xe2\x83\xa36\xef\xb8\x8f\xe2\x83\xa35\xef\xb8\x8f\xe2\x83\xa3')
 KEY0=$(printf '4\xef\xb8\x8f\xe2\x83\xa33\xef\xb8\x8f\xe2\x83\xa32\xef\xb8\x8f\xe2\x83\xa31\xef\xb8\x8f\xe2\x83\xa30\xef\xb8\x8f\xe2\x83\xa3')
 joined_clean() { # 5. the member's stored messages, read together in stored order, are not a contact detail
+  # Two readings: the guard's own, and (seventh review) an independent one that does not use the guard: the digits of
+  # the stored messages in order must not contain a mobile number. A weakened guard cannot pass the second.
   "${PSQL[@]}" -d "$DB" -c "select private.contact_info_joined(coalesce(string_agg(private.contact_normalise(m.body), chr(31)
-      order by m.created_at, m.id), '')) is null from public.booking_messages m
+      order by m.created_at, m.id), '')) is null
+      and regexp_replace(coalesce(string_agg(m.body, '' order by m.created_at, m.id), ''), '[^0-9]', '', 'g') !~ '[6-9][0-9]{9}'
+    from public.booking_messages m
     where m.booking_id = (select id from race.bookings where n = $1) and m.kind = 'text' and m.sender_id = '$MB'"
 }
 for ((i = 1; i <= TRIALS; i++)); do

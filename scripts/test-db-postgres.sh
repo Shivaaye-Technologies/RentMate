@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 DB="rentmate_pgsuites_$$"
 PSQL=(psql -X -q -At -v ON_ERROR_STOP=1)
 SUITES=(contact_guard_v4.sql contact_guard_v5.sql contact_guard_v6.sql contact_guard_v7.sql contact_guard_v8.sql contact_guard_v9.sql
-  contact_guard_v10.sql
+  contact_guard_v10.sql contact_guard_v11.sql
   schema_security_audit.sql)
 cleanup() { "${PSQL[@]}" -d postgres -c "drop database if exists $DB" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -83,6 +83,39 @@ scripts/rollback/run-rollback.sh "$RB" "$M10" >/dev/null 2>&1 || { echo "FAIL ru
 wcheck "the rollback and the history delete commit together" "false 0"
 unset ROLLBACK_DB_URL
 
+# Seventh review: the wrapper's preflight reads SQL like PostgreSQL. Each case is a rollback script; "ok" must pass the
+# preflight (and is then made atomic by the wrapper), "refuse" must be refused before anything runs.
+pre() { # $1 expect ok|refuse, $2 label, $3 script text
+  local f; f=$(mktemp --suffix=.rollback.sql)
+  printf '%s\n' "$3" >"$f"
+  if scripts/rollback/run-rollback.sh --check "$f" >/dev/null 2>&1; then got=ok; else got=refuse; fi
+  rm -f "$f"
+  if [ "$got" = "$1" ]; then echo "ok   run-rollback preflight: $2 ($got)"; else echo "FAIL run-rollback preflight: $2: expected $1, got $got"; fail=1; fi
+}
+pre ok "\$\$ in a comment before a top-level begin/commit" $'-- note: bodies use $$ quoting\nbegin;\ndrop table if exists t_marker;\ncommit;'
+pre refuse "commit after a statement on the same line" $'drop table if exists t_marker; commit;'
+pre refuse "begin and commit not alone on their lines" $'begin; drop table if exists t_marker;\ncommit;'
+pre refuse "a second commit in the middle" $'begin;\nselect 1;\ncommit;\nselect 2;\ncommit;'
+pre refuse "ROLLBACK, END, SAVEPOINT, START TRANSACTION, COMMIT AND CHAIN" $'begin;\nsavepoint a;\ncommit;'
+pre refuse "commit and chain" $'begin;\nselect 1;\ncommit and chain;'
+pre refuse "a meta-command after a statement" $'select 1 \\gexec\nselect 2;'
+pre refuse "a meta-command at the start of a line" $'\\i other.sql'
+pre ok "a tagged body containing begin/commit words" $'begin;\ncreate function f() returns void language plpgsql as $fn$ begin perform 1; end $fn$;\ncommit;'
+pre ok "strings and quoted names containing ; commit; and \$\$" $'begin;\nselect \'x; commit; $$\' as "a;commit", e\'\\\' commit;\';\ncommit;'
+pre ok "a block comment (nested) hiding commit" $'begin;\n/* outer /* inner commit; */ still comment; commit; */\nselect 1;\ncommit;'
+pre refuse "an unterminated body" $'begin;\ncreate function f() returns void language sql as $$ select 1;\ncommit;'
+pre ok "no transaction control at all" $'drop function if exists public.f();'
+# The after-script marker: had a COMMIT reached the server inside the script, the check the wrapper runs next fails.
+marker_set=$(grep -o "select set_config('rentmate.rollback_wrapper', 'open', true) is not null as wrapper_open;" scripts/rollback/run-rollback.sh)
+marker_check=$(grep -F 'printf "do \$wrapper\$' scripts/rollback/run-rollback.sh | sed -e 's/^ *printf "//' -e 's/\\n"$//' -e 's/\\\$/$/g')
+if [ -n "$marker_set" ] && [ -n "$marker_check" ] \
+   && ! printf 'begin;\n%s\ncommit;\n%s\n' "$marker_set" "$marker_check" | psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f - >/dev/null 2>&1 \
+   && printf 'begin;\n%s\nselect 1;\n%s\ncommit;\n' "$marker_set" "$marker_check" | psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f - >/dev/null 2>&1; then
+  echo "ok   run-rollback: the after-script marker fails the run when the transaction ended early, and passes otherwise"
+else
+  echo "FAIL run-rollback after-script marker"; fail=1
+fi
+
 # The checked migration-history delete from the rollback runbook, through real psql: a missing, duplicated, misordered or
 # protected row, a run outside one transaction, a failed rollback script or a missing ON_ERROR_STOP must all fail and
 # leave the history (and anything run in the same transaction) unchanged; the table lock must hold off a concurrent
@@ -100,7 +133,7 @@ reset_history() { # $1: extra rows (SQL values list, may be empty)
       ('20261204090000', '20261204090000_contact_guard_v7_anchored_exemption'),
       ('20261204120000', '20261204120000_contact_guard_v8_whole_sentence') $1;"
 }
-hist() { # $1 expected "<pass|fail> <marker> <rows>", $2 migrations, $3 extra rows, $4 mode
+hist() { # $1 expected "<pass|fail> <marker> <rows>", $2 migrations, $3 extra rows, $4 mode, $5 the refusal it must give
   reset_history "${3:-}"
   local args
   case "${4:-std}" in
@@ -109,11 +142,17 @@ hist() { # $1 expected "<pass|fail> <marker> <rows>", $2 migrations, $3 extra ro
     no_txn) args=(-v ON_ERROR_STOP=1 -c "create table marker (x int)") ;;
     script_fails) args=(--single-transaction -c "create table marker (x int)" -c "select 1 / 0") ;;
   esac
-  if psql -X -q -At -d "$HDB" "${args[@]}" -v migrations="$2" -f "$HELPER" >/dev/null 2>&1; then got=pass; else got=fail; fi
+  local err
+  err=$(mktemp)
+  if psql -X -q -At -d "$HDB" "${args[@]}" -v migrations="$2" -f "$HELPER" >/dev/null 2>"$err"; then got=pass; else got=fail; fi
   state="$("${PSQL[@]}" -d "$HDB" -c "select (to_regclass('marker') is not null)::text || ' ' || count(*)
     from supabase_migrations.schema_migrations")"
-  if [ "$got $state" = "$1" ]; then echo "ok   history delete (${4:-std}: ${2:-<none>}${3:+ + extra row}): $got, marker+rows $state"; else
-    echo "FAIL history delete (${4:-std}: $2 $3): expected $1, got $got $state"
+  # Seventh review: a refusal must be the intended one, not an earlier check that happens to fail the same inputs.
+  local why=ok
+  if [ -n "${5:-}" ] && ! grep -qF -- "$5" "$err"; then why="wrong refusal: $(grep -m1 -o 'history delete: .*' "$err" || head -c 200 "$err")"; fi
+  rm -f "$err"
+  if [ "$got $state" = "$1" ] && [ "$why" = ok ]; then echo "ok   history delete (${4:-std}: ${2:-<none>}${3:+ + extra row}): $got, marker+rows $state${5:+, refused: $5}"; else
+    echo "FAIL history delete (${4:-std}: $2 $3): expected $1${5:+ ($5)}, got $got $state ($why)"
     fail=1
   fi
 }
@@ -122,22 +161,25 @@ V7=20261204090000_contact_guard_v7_anchored_exemption
 V6=20261203200000_contact_guard_v6_attached_exemption
 hist "pass true 3" "$V8"
 hist "pass true 2" "$V8,$V7"
-hist "fail false 4" 20261204120000_contact_guard_v9
-hist "fail false 4" 20261204999999_contact_guard_v8_whole_sentence
-hist "fail false 4" "$V7"
-hist "fail false 4" "$V8,$V6"
-hist "fail false 4" 20261128191534_contact_guard_v2
-hist "fail false 4" ""
-hist "fail false 4" "v8; drop table supabase_migrations.schema_migrations"
-hist "fail false 5" "$V8" ", ('20261201000000', '$V8')"
-hist "fail false 5" "$V8" ", ('20261202000000', 'contact_guard_v8_whole_sentence')"
-# Duplicates written with a .sql suffix, in another case or with no name are refused too (sixth review).
-hist "fail false 5" "$V8" ", ('20261201000000', '$V8.sql')"
-hist "fail false 5" "$V8" ", ('20261201000001', 'Contact_Guard_V8_Whole_Sentence')"
-hist "fail false 5" "$V8" ", ('20261201000002', ' 20261204120000_CONTACT_GUARD_V8_WHOLE_SENTENCE.SQL ')"
-hist "fail false 5" "$V8" ", ('20261205000000', null)"
-hist "fail false 5" 20261205000000_contact_guard_v9 ", ('20261205000000', null)"
-hist "fail false 5" 20261205000000_contact_guard_v9 ", ('20261205000000', '')"
+hist "fail false 4" 20261204120000_contact_guard_v9 "" std "no name or another name"
+hist "fail false 4" 20261204999999_contact_guard_v8_whole_sentence "" std "recorded more than once"
+hist "fail false 4" "$V7" "" std "is newer than"
+hist "fail false 4" "$V8,$V6" "" std "is newer than"
+hist "fail false 4" 20261128191534_contact_guard_v2 "" std "protected row"
+hist "fail false 4" "" "" std "no migrations named"
+hist "fail false 4" "v8; drop table supabase_migrations.schema_migrations" "" std "is not a list of"
+hist "fail false 5" "$V8" ", ('20261201000000', '$V8')" std "recorded more than once"
+hist "fail false 5" "$V8" ", ('20261202000000', 'contact_guard_v8_whole_sentence')" std "recorded more than once"
+# Duplicates written with a .sql suffix, in another case or with no name are refused too (sixth review), each by the
+# check meant for it (seventh review: the nameless cases had passed only because an earlier check failed them).
+hist "fail false 5" "$V8" ", ('20261201000000', '$V8.sql')" std "recorded more than once"
+hist "fail false 5" "$V8" ", ('20261201000001', 'Contact_Guard_V8_Whole_Sentence')" std "recorded more than once"
+hist "fail false 5" "$V8" ", ('20261201000002', ' 20261204120000_CONTACT_GUARD_V8_WHOLE_SENTENCE.SQL ')" std "recorded more than once"
+# A nameless row newer than the one named: refused because rows newer than the named one would remain.
+hist "fail false 5" "$V8" ", ('20261205000000', null)" std "is newer than"
+# The named version itself recorded with no name or an empty name: refused by the nameless-row check.
+hist "fail false 5" 20261205000000_contact_guard_v9 ", ('20261205000000', null)" std "no name or another name"
+hist "fail false 5" 20261205000000_contact_guard_v9 ", ('20261205000000', '')" std "no name or another name"
 hist "fail false 4" 20261204120000_contact_guard_v9 "" no_stop
 hist "fail true 4" "$V8" "" no_txn
 hist "fail false 4" "$V8" "" script_fails

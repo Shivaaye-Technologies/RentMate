@@ -14,7 +14,8 @@
 # history delete then leaves a partial result. Run without -v ON_ERROR_STOP=1, psql carries on after an error. This
 # wrapper checks the script has one top-level "begin;" and one "commit;" (or neither) and no other transaction control,
 # removes those two lines, and runs the script and the history delete inside a single begin ... commit with
-# ON_ERROR_STOP, so any error rolls back everything. --dry-run runs the same statements and ends with ROLLBACK.
+# ON_ERROR_STOP, so any error rolls back everything; a marker set before the script and checked after it fails the run
+# if the script ended the transaction anyway. --dry-run runs the same statements and ends with ROLLBACK.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -39,24 +40,87 @@ if ! printf '%s' "$migrations" | grep -Eq '^[0-9]{14}_[a-z0-9_]+(,[0-9]{14}_[a-z
   exit 2
 fi
 
-# Transaction control outside dollar-quoted bodies. Function bodies contain plpgsql "begin" lines without a semicolon,
-# which are not transaction control; this only looks at whole-line statements.
-control=$(awk '
-  /\$\$/ { n = gsub(/\$\$/, "$$"); if (n % 2 == 1) inbody = !inbody; next }
-  inbody { next }
-  { line = tolower($0); sub(/--.*/, "", line); gsub(/^[ \t]+|[ \t]+$/, "", line) }
-  line ~ /^(begin|commit|rollback|end|abort|start transaction|savepoint|release|prepare transaction|commit prepared|rollback prepared)([ ;]|$)/ { print NR ": " line }
+# Seventh review: the preflight reads the script the way PostgreSQL does. A small tokenizer skips -- and /* */ comments
+# (nested), '...' and E'...' strings, "..." identifiers and dollar-quoted bodies with or without a tag ($$, $fn$), and
+# splits the rest into statements at ";". It reports every statement that starts with a transaction-control word
+# (anywhere on a line, not only alone on one), every backslash outside quotes (a psql meta-command such as \gexec after
+# a statement), and an unterminated string, comment or body. Allowed: no transaction control at all, or "begin;" as
+# the first statement and "commit;" as the last, each alone on its line.
+scan=$(awk '
+  function flush(   w) {
+    if (stmt ~ /[^ \t\r\n]/) {
+      w = tolower(stmt); gsub(/^[ \t\r\n]+/, "", w); gsub(/[ \t\r\n]+/, " ", w)
+      split(w, ws, " ")
+      nst++
+      if (nst == 1) print "FIRST " sline " " ws[1]
+      lastline = sline; lastword = ws[1]
+      if (ws[1] ~ /^(begin|commit|rollback|end|abort|start|savepoint|release|prepare|checkpoint)$/) print "CTRL " sline " " ws[1] " " ws[2]
+    }
+    stmt = ""; sline = 0
+  }
+  { src = src $0 "\n" }
+  END {
+    n = length(src); st = "n"; line = 1; depth = 0; tag = ""; stmt = ""; sline = 0; nst = 0
+    for (i = 1; i <= n; i++) {
+      c = substr(src, i, 1); d = substr(src, i + 1, 1)
+      if (st == "n") {
+        if (c == "-" && d == "-") { st = "line"; continue }
+        if (c == "/" && d == "*") { st = "block"; depth = 1; i++; continue }
+        if (c == "\047") {
+          p = substr(src, i - 1, 1); pp = substr(src, i - 2, 1)
+          st = ((p == "E" || p == "e") && pp !~ /[A-Za-z0-9_]/) ? "e" : "s"
+          if (sline == 0) sline = line; stmt = stmt "x"; continue
+        }
+        if (c == "\"") { st = "dq"; if (sline == 0) sline = line; stmt = stmt "x"; continue }
+        if (c == "$" && substr(src, i - 1, 1) !~ /[A-Za-z0-9_$]/ && match(substr(src, i), /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/)) {
+          tag = substr(src, i, RLENGTH); st = "dol"; i += RLENGTH - 1; if (sline == 0) sline = line; stmt = stmt " x "; continue
+        }
+        if (c == "\\") print "BACKSLASH " line
+        if (c == ";") { flush(); }
+        else { if (sline == 0 && c !~ /[ \t\r\n]/) sline = line; stmt = stmt c }
+        if (c == "\n") line++
+        continue
+      }
+      if (c == "\n") line++
+      if (st == "line") { if (c == "\n") { st = "n"; stmt = stmt " " } continue }
+      if (st == "block") {
+        if (c == "/" && d == "*") { depth++; i++; continue }
+        if (c == "*" && d == "/") { depth--; i++; if (depth == 0) { st = "n"; stmt = stmt " " } }
+        continue
+      }
+      if (st == "s") { if (c == "\047") { if (d == "\047") i++; else st = "n" } continue }
+      if (st == "e") { if (c == "\\") { i++; continue } if (c == "\047") { if (d == "\047") i++; else st = "n" } continue }
+      if (st == "dq") { if (c == "\"") { if (d == "\"") i++; else st = "n" } continue }
+      if (st == "dol") { if (substr(src, i, length(tag)) == tag) { i += length(tag) - 1; st = "n" } continue }
+    }
+    flush()
+    if (st != "n") print "UNTERMINATED " st
+    print "LAST " lastline " " lastword
+  }
 ' "$script")
-begins=$(printf '%s\n' "$control" | grep -c ': begin;$' || true)
-commits=$(printf '%s\n' "$control" | grep -c ': commit;$' || true)
-others=$(printf '%s\n' "$control" | grep -v ': begin;$' | grep -v ': commit;$' | grep -c . || true)
-if [ "$begins" -ne "$commits" ] || [ "$begins" -gt 1 ] || [ "$others" -ne 0 ]; then
-  echo "run-rollback: $script must have one top-level 'begin;' and one 'commit;' (or neither) and no other transaction control; found:" >&2
-  printf '%s\n' "$control" >&2
-  exit 2
+bad=0
+problems=$(printf '%s\n' "$scan" | grep -E '^(BACKSLASH|UNTERMINATED) ' || true)
+ctrl=$(printf '%s\n' "$scan" | grep '^CTRL ' || true)
+first=$(printf '%s\n' "$scan" | sed -n 's/^FIRST //p')
+last=$(printf '%s\n' "$scan" | sed -n 's/^LAST //p')
+bline=""
+cline=""
+if [ -n "$ctrl" ]; then
+  # Exactly: the first statement "begin" and the last "commit", nothing else, each the whole of its own line.
+  if [ "$(printf '%s\n' "$ctrl" | wc -l)" -ne 2 ]; then bad=1; fi
+  bline=$(printf '%s\n' "$ctrl" | awk '$3 == "begin" && $4 == "" { print $2; exit }')
+  cline=$(printf '%s\n' "$ctrl" | awk '$3 == "commit" && $4 == "" { print $2; exit }')
+  if [ -z "$bline" ] || [ -z "$cline" ] || [ "$first" != "$bline begin" ] || [ "$last" != "$cline commit" ]; then bad=1; fi
+  if [ "$bad" -eq 0 ]; then
+    for l in "$bline:begin;" "$cline:commit;"; do
+      got=$(sed -n "${l%%:*}p" "$script" | tr 'A-Z' 'a-z' | sed -E 's/--.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')
+      [ "$got" = "${l#*:}" ] || bad=1
+    done
+  fi
 fi
-if grep -Eq '^\\' "$script"; then
-  echo "run-rollback: $script contains psql meta-commands; refusing" >&2
+if [ -n "$problems" ] || [ "$bad" -ne 0 ]; then
+  echo "run-rollback: $script must have no transaction control, or \"begin;\" as the first statement and \"commit;\" as the last, each alone on its line; no psql meta-commands; nothing unterminated. Found:" >&2
+  printf '%s\n' "$problems" "$ctrl" | grep . >&2 || true
   exit 2
 fi
 
@@ -64,8 +128,7 @@ if [ "$check" -eq 1 ]; then echo "run-rollback: $script passes the preflight"; e
 
 body=$(mktemp)
 trap 'rm -f "$body"' EXIT
-awk -v b="$(printf '%s\n' "$control" | sed -n 's/: begin;$//p')" -v c="$(printf '%s\n' "$control" | sed -n 's/: commit;$//p')" \
-  'NR != b && NR != c' "$script" >"$body"
+awk -v b="$bline" -v c="$cline" 'NR != b && NR != c' "$script" >"$body"
 
 end=commit
 [ "$dry" -eq 1 ] && end=rollback
@@ -75,7 +138,14 @@ conn=()
 # the first error, and the open transaction is then rolled back when the connection closes.
 {
   printf '\\set ON_ERROR_STOP on\nbegin;\n'
+  # Seventh review: a transaction-local marker set before the script and checked right after it. If anything in the
+  # script ended the transaction (a COMMIT the preflight could not see), the marker is gone, this check fails, psql
+  # stops, and the history delete never runs. It cannot undo what such a COMMIT already committed; it makes the run
+  # fail loudly instead of finishing as if it were atomic.
+  printf "select set_config('rentmate.rollback_wrapper', 'open', true) is not null as wrapper_open;\n"
   cat "$body"
+  printf '\n'
+  printf "do \$wrapper\$ begin if current_setting('rentmate.rollback_wrapper', true) is distinct from 'open' then raise exception 'run-rollback: the rollback script ended the transaction early; the history delete was not run'; end if; end \$wrapper\$;\n"
   printf '\n\\set migrations %s\n' "'$migrations'"
   grep -v '^\\set ON_ERROR_STOP' scripts/rollback/delete-migration-history.sql
   printf '\n%s;\n' "$end"
