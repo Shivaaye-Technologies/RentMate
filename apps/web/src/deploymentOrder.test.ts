@@ -104,6 +104,18 @@ describe("deployment and migration order document", () => {
     expect(doc).not.toMatch(/uses their own scripts in the same way/);
   });
 
+  it("every rollback inventory row has exactly the header's cells (eighth review: no dropped warning)", () => {
+    const inv = doc.slice(
+      doc.indexOf("<!-- rollback-inventory:start -->"),
+      doc.indexOf("<!-- rollback-inventory:end -->"),
+    );
+    const rows = inv.split("\n").filter((l) => l.startsWith("|"));
+    const cells = (l: string) => l.split("|").length - 2;
+    expect(rows.length).toBeGreaterThan(20);
+    for (const r of rows) expect(cells(r), r.slice(0, 80)).toBe(cells(rows[0]));
+    expect(inv).toMatch(/\| 5 +\|[^\n]*\*\*Destroys data\*\*/);
+  });
+
   it("orders rollbacks newest first and stops at migration 8, which has no script", () => {
     const order = doc.slice(doc.indexOf("### Order"), doc.indexOf("### Transactions"));
     expect(order).toMatch(/c6b169b/);
@@ -143,8 +155,13 @@ describe("deployment and migration order document", () => {
     expect(columns.length).toBe(10);
     expect(tables.sort()).toEqual(["booking_place_events", "booking_place_proposals"]);
     expect(bookingConstraints).toEqual(["bookings_meeting_place_shape"]);
-    const row5 = doc.split("\n").find((l) => l.startsWith("| 5 "))!;
-    const notes = row5.split("|")[7];
+    // The rollback inventory's row 5; its Notes column is the sixth cell (eighth review: the row had a stray seventh).
+    const inventory = doc.slice(
+      doc.indexOf("<!-- rollback-inventory:start -->"),
+      doc.indexOf("<!-- rollback-inventory:end -->"),
+    );
+    const row5 = inventory.split("\n").find((l) => l.startsWith("| 5 "))!;
+    const notes = row5.split("|")[6];
     const documented = [...notes.matchAll(/`(meeting_\w+)`/g)]
       .map((m) => m[1])
       .filter((c) => c !== "meeting_point");
