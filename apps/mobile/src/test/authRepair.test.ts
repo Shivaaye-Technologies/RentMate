@@ -42,18 +42,30 @@ const src = (p: string) => readFileSync(join(root, p), "utf8");
 const AUTHORIZE = "https://example.supabase.co/auth/v1/authorize?provider=google";
 const CALLBACK = "rentmate://auth/callback";
 
-function fakeAuth(over: Partial<AuthClient["auth"]> = {}) {
+/**
+ * A Supabase auth double with a session like the SDK's: a successful code exchange signs the phone in, signOut signs it
+ * out, getSession reports it. `signedIn` starts with a session (a recovery link already exchanged).
+ */
+function fakeAuth(over: Partial<AuthClient["auth"]> = {}, signedIn = false) {
+  const state = { session: signedIn ? ({ user: {} } as unknown) : null };
   const auth = {
     signInWithPassword: vi.fn(async () => ({ error: null })),
     signUp: vi.fn(async () => ({ data: { user: { identities: [{}] }, session: null }, error: null })),
     resetPasswordForEmail: vi.fn(async () => ({ error: null })),
-    exchangeCodeForSession: vi.fn(async () => ({ error: null })),
+    exchangeCodeForSession: vi.fn(async () => {
+      state.session = { user: {} };
+      return { error: null };
+    }),
     updateUser: vi.fn(async () => ({ error: null })),
     signInWithOAuth: vi.fn(async () => ({ data: { url: AUTHORIZE }, error: null })),
-    signOut: vi.fn(async () => ({ error: null })),
+    signOut: vi.fn(async () => {
+      state.session = null;
+      return { error: null };
+    }),
+    getSession: vi.fn(async () => ({ data: { session: state.session }, error: null })),
     ...over,
   };
-  return { client: { auth } as AuthClient, auth };
+  return { client: { auth } as AuthClient, auth, state };
 }
 
 beforeEach(() => resetCodeExchanges());
@@ -105,7 +117,7 @@ describe("Google buttons", () => {
 
   it("the sign-up screen sends the 18+ box to the Google flow", () => {
     expect(src("app/(auth)/sign-up.tsx")).toContain(
-      "continueWithGoogleSignUp(authClient, openAuthSession, callbackUrl(), adult)",
+      "continueWithGoogleSignUp(\n      authClient,\n      openAuthSession,\n      callbackUrl(),\n      adult,\n      googleOptions,\n    )",
     );
   });
 });
@@ -205,10 +217,16 @@ describe("Google browser session", () => {
 
 describe("PKCE code exchange", () => {
   it("the browser session and the callback route share one exchange for the same code", async () => {
-    const { client, auth } = fakeAuth();
+    const { client, auth, state } = fakeAuth();
     let release!: () => void;
     vi.mocked(auth.exchangeCodeForSession).mockImplementation(
-      () => new Promise((res) => (release = () => res({ error: null }))),
+      () =>
+        new Promise((res) => {
+          release = () => {
+            state.session = { user: {} };
+            res({ error: null });
+          };
+        }),
     );
     const fromBrowser = continueWithGoogle(
       client,
@@ -535,16 +553,24 @@ describe("47a905f repair: email sign-in, sign-up and recovery outcomes", () => {
     expect(await setNewPassword(client, "newpass123", "newpass123")).toEqual({ ok: true });
     expect(await endRecoverySession(client)).toBe(true);
     expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
-    const throws = fakeAuth({
-      signOut: vi.fn(async () => {
-        throw new Error("offline");
-      }),
-    });
+    // Signing out threw before the session was removed: still signed in, so the screen says so.
+    const throws = fakeAuth(
+      {
+        signOut: vi.fn(async () => {
+          throw new Error("offline");
+        }),
+      },
+      true,
+    );
     expect(await endRecoverySession(throws.client)).toBe(false);
-    const errs = fakeAuth({
-      signOut: vi.fn(async () => ({ error: { name: "AuthRetryableFetchError", status: 0 } })),
+    // The server call failed but the local session was already removed (supabase-js 2.119 removes it first): the
+    // phone is signed out, so the screen offers "Sign in", not "you are still signed in" (seventh review).
+    const errsButSignedOut = fakeAuth({}, true);
+    vi.mocked(errsButSignedOut.auth.signOut).mockImplementation(async () => {
+      errsButSignedOut.state.session = null;
+      return { error: { name: "AuthRetryableFetchError", status: 0 } };
     });
-    expect(await endRecoverySession(errs.client)).toBe(false);
+    expect(await endRecoverySession(errsButSignedOut.client)).toBe(true);
   });
 
   it("an expired reset link and a reused code are explained, and a later exchange of a new code still works", async () => {

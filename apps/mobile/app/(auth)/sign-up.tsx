@@ -2,7 +2,7 @@ import { AuthHero } from "../../src/components/AuthHero";
 import { Link } from "expo-router";
 import { useState } from "react";
 import { continueWithGoogleSignUp, signUp, type FieldErrors } from "../../src/lib/auth";
-import { authClient, callbackUrl, openAuthSession } from "../../src/lib/authClient";
+import { authClient, callbackUrl, googleOptions, openAuthSession } from "../../src/lib/authClient";
 import { Body, Button, Checkbox, Field, Notice, Screen, Title } from "../../src/ui";
 
 export default function SignUp() {
@@ -31,7 +31,13 @@ export default function SignUp() {
     if (!authClient || busy) return;
     setBusy("google");
     setError(null);
-    const r = await continueWithGoogleSignUp(authClient, openAuthSession, callbackUrl(), adult);
+    const r = await continueWithGoogleSignUp(
+      authClient,
+      openAuthSession,
+      callbackUrl(),
+      adult,
+      googleOptions,
+    );
     setBusy(null);
     if (!r.ok) {
       setFields("fields" in r && r.fields ? r.fields : {});

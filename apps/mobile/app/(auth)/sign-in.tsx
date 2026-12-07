@@ -1,7 +1,7 @@
 import { Link } from "expo-router";
 import { useState } from "react";
 import { continueWithGoogle as runGoogle, signIn, type FieldErrors } from "../../src/lib/auth";
-import { authClient, callbackUrl, openAuthSession } from "../../src/lib/authClient";
+import { authClient, callbackUrl, googleOptions, openAuthSession } from "../../src/lib/authClient";
 import { AuthHero } from "../../src/components/AuthHero";
 import { Button, Field, Notice, Screen } from "../../src/ui";
 
@@ -30,7 +30,7 @@ export default function SignIn() {
     setBusy("google");
     setError(null);
     // Signs in an existing member or creates the account on first use; the session listener then moves them on.
-    const r = await runGoogle(authClient, openAuthSession, callbackUrl());
+    const r = await runGoogle(authClient, openAuthSession, callbackUrl(), googleOptions);
     setBusy(null);
     if (!r.ok) setError(r.message ?? "Unable to finish Google sign-in.");
   }

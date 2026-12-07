@@ -150,10 +150,12 @@ export function classifyAuthError(err: ErrorLike | null | undefined): AuthProble
     if (code === "bad_oauth_callback" || code === "bad_oauth_state") return "oauth_failed";
     // Supabase could not send the confirmation or reset email (the built-in mailer only sends to the project's team
     // addresses, or custom SMTP is failing). The account or reset is not created, so say so instead of "try again".
+    // Seventh review: only the email-specific code or wording, never any "not authorized" (which is also how a missing
+    // permission or a disabled provider can be worded).
     if (
       code === "email_address_not_authorized" ||
       msg.includes("error sending") ||
-      msg.includes("not authorized") ||
+      /^email address .* not authorized/.test(msg) ||
       msg.includes("smtp")
     ) {
       return "email_send_failed";

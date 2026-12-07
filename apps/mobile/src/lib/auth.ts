@@ -26,6 +26,7 @@ export interface AuthClient {
     resetPasswordForEmail(email: string, o?: { redirectTo?: string }): PromiseLike<{ error: AuthErr }>;
     exchangeCodeForSession(code: string, options?: { flowId?: string }): PromiseLike<{ error: AuthErr }>;
     signOut(options?: { scope?: "global" | "local" | "others" }): PromiseLike<{ error: AuthErr }>;
+    getSession(): PromiseLike<{ data: { session: unknown }; error?: AuthErr }>;
     updateUser(attrs: { password: string }): PromiseLike<{ error: AuthErr }>;
     signInWithOAuth(c: {
       provider: "google";
@@ -44,6 +45,7 @@ export const LINK_INCOMPLETE = "This link is incomplete or was already used. Ple
 export const GOOGLE_CANCELLED = "Google sign-in was cancelled. Nothing was changed.";
 export const GOOGLE_BROWSER_FAILED = "Could not open Google sign-in. Check your browser and try again.";
 export const GOOGLE_IN_PROGRESS = "Google sign-in is already open. Finish or close it first.";
+export const GOOGLE_TIMED_OUT = "Google sign-in took too long. Close the browser and try again.";
 
 export type FieldErrors = { email?: string | null; password?: string | null; adult?: string | null };
 export type AuthResult = { ok: true } | { ok: false; message?: string; fields?: FieldErrors };
@@ -222,13 +224,23 @@ export function callbackParams(c: AuthCallback): Params {
  * One exchange per code per app run. The browser session and the auth/callback route can both see the same link (and
  * a route can mount twice); the second caller gets the first caller's result instead of a second exchange, which
  * Supabase would refuse because a PKCE code and its verifier are single-use. A failed exchange is forgotten so the
- * member can retry after, say, a network error.
+ * member can retry after, say, a network error. A code that already succeeded is only reported as a success while
+ * this phone still has a session (seventh review): re-opening an old link after signing out says the link was used.
+ * At most MAX_REMEMBERED codes are kept.
  */
-const exchanges = new Map<string, Promise<AuthResult>>();
+const exchanges = new Map<string, { run: Promise<AuthResult>; settled: boolean }>();
+/** Exchanges that have started and not yet finished (continueWithGoogle waits for them after a dismissed browser). */
+const pending = new Set<Promise<AuthResult>>();
+const MAX_REMEMBERED = 20;
 
 export function exchangeCodeOnce(client: AuthClient, code: string, flowId?: string): Promise<AuthResult> {
   const known = exchanges.get(code);
-  if (known) return known;
+  if (known && !known.settled) return known.run;
+  if (known) {
+    return known.run.then(async (r) =>
+      r.ok && !(await hasSession(client)) ? { ok: false, message: LINK_INCOMPLETE } : r,
+    );
+  }
   const run = (async (): Promise<AuthResult> => {
     try {
       const { error } = await (flowId
@@ -239,16 +251,32 @@ export function exchangeCodeOnce(client: AuthClient, code: string, flowId?: stri
       return fail(e, "link");
     }
   })();
-  exchanges.set(code, run);
+  const entry = { run, settled: false };
+  exchanges.set(code, entry);
+  pending.add(run);
+  while (exchanges.size > MAX_REMEMBERED) exchanges.delete(exchanges.keys().next().value as string);
   void run.then((r) => {
+    entry.settled = true;
+    pending.delete(run);
     if (!r.ok) exchanges.delete(code);
   });
   return run;
 }
 
+/** Whether this phone has a Supabase session now. False when the SDK reports an error or throws. */
+async function hasSession(client: AuthClient): Promise<boolean> {
+  try {
+    const { data } = await client.auth.getSession();
+    return Boolean(data?.session);
+  } catch {
+    return false;
+  }
+}
+
 /** For tests: forget earlier exchanges. */
 export function resetCodeExchanges() {
   exchanges.clear();
+  pending.clear();
 }
 
 /** Finishes an email link or OAuth callback: exchanges the one-time PKCE code for a session on this device. */
@@ -281,24 +309,44 @@ export async function setNewPassword(
 
 /**
  * After a successful password change: ends the recovery session on this phone only (other devices are not signed out
- * here), so the member signs in again with the new password. Returns false when this phone may still be signed in
- * (the SDK reported an error or threw); the password change itself has already been confirmed. Never throws.
+ * here), so the member signs in again with the new password. Returns true when this phone has no session afterwards,
+ * false when it is still signed in. supabase-js removes the local session before it calls the server, so a failed
+ * server call (reported as an error) usually still leaves the phone signed out: the answer is read from the session
+ * itself, not from the error (seventh review). Never throws.
  */
 export async function endRecoverySession(client: AuthClient): Promise<boolean> {
   try {
     const { error } = await client.auth.signOut({ scope: "local" });
-    if (error) record("auth", "recovery sign-out failed", { ref: errorReference(error) });
-    return !error;
+    if (error) record("auth", "recovery sign-out reported an error", { ref: errorReference(error) });
   } catch (e) {
     record("auth", "recovery sign-out failed", { ref: errorReference(e) });
-    return false;
+  }
+  const signedIn = await hasSession(client);
+  if (signedIn) record("auth", "recovery session still present", {});
+  return !signedIn;
+}
+
+/** The origin (scheme, host, port) of a URL, or null when it is not a valid absolute URL. */
+export function originOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || u.protocol === "http:"
+      ? `${u.protocol}//${u.host}`.toLowerCase()
+      : null;
+  } catch {
+    return null;
   }
 }
 
-/** Starts Google OAuth: asks Supabase for the Google authorization URL (PKCE) without opening it. */
+/**
+ * Starts Google OAuth: asks Supabase for the Google authorization URL (PKCE) without opening it. The URL is opened only
+ * when it is on the configured Supabase project's own origin (`authOrigin`, from EXPO_PUBLIC_SUPABASE_URL); without
+ * one, only an https URL is accepted (seventh review).
+ */
 export async function signInWithGoogle(
   client: AuthClient,
   redirectTo: string,
+  authOrigin?: string,
 ): Promise<{ ok: true; url: string; flowId?: string } | { ok: false; message?: string }> {
   try {
     const { data, error } = await client.auth.signInWithOAuth({
@@ -306,15 +354,13 @@ export async function signInWithGoogle(
       options: { redirectTo, skipBrowserRedirect: true, queryParams: { prompt: "select_account" } },
     });
     if (error) return fail(error, "google start");
-    if (
-      data.url &&
-      !/^https:\/\//i.test(data.url) &&
-      !/^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)[:/]/i.test(data.url)
-    ) {
+    if (!data.url) return { ok: false, message: "Google sign-in could not be started. Please try again." };
+    const origin = originOf(data.url);
+    const expected = authOrigin ? originOf(authOrigin) : null;
+    if (!origin || (expected ? origin !== expected : !origin.startsWith("https://"))) {
       record("auth", "google start failed", { kind: "bad_authorize_url" });
       return { ok: false, message: "Google sign-in could not be started. Please try again." };
     }
-    if (!data.url) return { ok: false, message: "Google sign-in could not be started. Please try again." };
     return { ok: true, url: data.url, flowId: validFlowId(data.flowId) };
   } catch (e) {
     return fail(e, "google start");
@@ -328,6 +374,23 @@ export type OpenAuthSession = (
 ) => Promise<{ type: string; url?: string | null }>;
 
 export type GoogleResult = AuthResult | { ok: false; cancelled: true; message: string };
+
+/** How the app opens Google (authClient.ts); tests pass their own. */
+export interface GoogleOptions {
+  /** The configured Supabase URL; the authorization URL must be on its origin. */
+  authOrigin?: string;
+  /** Give up waiting for the browser after this long (default 5 minutes); the member can try again. */
+  timeoutMs?: number;
+  /** After a dismissed browser, how long to wait for the app link to finish signing in (default 1.5 s). */
+  settleMs?: number;
+  /** Closes the browser session when it timed out (expo-web-browser's dismissAuthSession). */
+  cancel?: () => void;
+  sleep?: (ms: number) => Promise<void>;
+}
+const DEFAULT_GOOGLE_TIMEOUT_MS = 5 * 60_000;
+const DEFAULT_SETTLE_MS = 1500;
+const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const TIMED_OUT = Symbol("timed out");
 
 let googleInFlight = false;
 
@@ -351,23 +414,47 @@ export async function continueWithGoogle(
   client: AuthClient,
   openAuthSession: OpenAuthSession,
   redirectTo: string,
+  options: GoogleOptions = {},
 ): Promise<GoogleResult> {
   if (googleInFlight) return { ok: false, message: GOOGLE_IN_PROGRESS };
   googleInFlight = true;
+  const sleep = options.sleep ?? realSleep;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const start = await signInWithGoogle(client, redirectTo);
+    const start = await signInWithGoogle(client, redirectTo, options.authOrigin);
     if (!start.ok) return { ok: false, message: start.message };
     const project = authProjectOf(start.url);
+    const hadSession = await hasSession(client);
     record("auth", "google: opening browser", { project });
-    let result: { type: string; url?: string | null };
+    let result: { type: string; url?: string | null } | typeof TIMED_OUT;
     try {
-      result = await openAuthSession(start.url, redirectTo);
+      // Seventh review: the in-progress guard is released even if the browser session never reports back.
+      const timedOut = new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), options.timeoutMs ?? DEFAULT_GOOGLE_TIMEOUT_MS);
+      });
+      result = await Promise.race([openAuthSession(start.url, redirectTo), timedOut]);
     } catch (e) {
       record("auth", "google: browser failed", { project, ref: errorReference(e) });
       return { ok: false, message: `${GOOGLE_BROWSER_FAILED} (Reference: ${project})` };
     }
+    if (result === TIMED_OUT) {
+      record("auth", "google: timed out", { project });
+      try {
+        options.cancel?.();
+      } catch {
+        // Closing the browser is best effort; Android may not support it.
+      }
+      return { ok: false, message: GOOGLE_TIMED_OUT };
+    }
     record("auth", "google: browser closed", { project, result: result.type });
     if (result.type !== "success" || !result.url) {
+      // Seventh review: on Android the browser can report "dismiss" just before the app link that finishes the sign-in
+      // arrives (the auth/callback route exchanges it). Wait for exchanges in progress, then briefly for a session,
+      // before calling it cancelled.
+      if (!hadSession && (await signedInAfterDismiss(client, options.settleMs ?? DEFAULT_SETTLE_MS, sleep))) {
+        record("auth", "google: signed in by the app link", { project });
+        return { ok: true };
+      }
       return { ok: false, cancelled: true, message: GOOGLE_CANCELLED };
     }
     // Exchange with this flow's own verifier (supabase-js returns its flow id), so a password-reset or sign-up email
@@ -375,7 +462,23 @@ export async function continueWithGoogle(
     const back = parseAuthCallback(result.url);
     return await completeEmailLink(client, callbackParams({ ...back, flowId: back.flowId ?? start.flowId }));
   } finally {
+    if (timer) clearTimeout(timer);
     googleInFlight = false;
+  }
+}
+
+/** After a dismissed browser: waits for exchanges in progress, then up to `settleMs` for a session to appear. */
+async function signedInAfterDismiss(
+  client: AuthClient,
+  settleMs: number,
+  sleep: (ms: number) => Promise<void>,
+): Promise<boolean> {
+  await Promise.allSettled([...pending]);
+  for (let waited = 0; ; waited += 250) {
+    if (await hasSession(client)) return true;
+    if (waited >= settleMs) return false;
+    await sleep(250);
+    await Promise.allSettled([...pending]);
   }
 }
 
@@ -385,10 +488,11 @@ export async function continueWithGoogleSignUp(
   openAuthSession: OpenAuthSession,
   redirectTo: string,
   adultConfirmed: boolean,
+  options: GoogleOptions = {},
 ): Promise<GoogleResult> {
   if (!adultConfirmed)
     return { ok: false, message: ADULT_REQUIRED_GOOGLE, fields: { adult: ADULT_REQUIRED } };
-  return continueWithGoogle(client, openAuthSession, redirectTo);
+  return continueWithGoogle(client, openAuthSession, redirectTo, options);
 }
 
 /** OAuth callbacks and email links share the same PKCE code exchange. */
