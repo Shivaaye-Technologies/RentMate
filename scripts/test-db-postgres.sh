@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 DB="rentmate_pgsuites_$$"
 PSQL=(psql -X -q -At -v ON_ERROR_STOP=1)
 SUITES=(contact_guard_v4.sql contact_guard_v5.sql contact_guard_v6.sql contact_guard_v7.sql contact_guard_v8.sql contact_guard_v9.sql
-  contact_guard_v10.sql contact_guard_v11.sql
+  contact_guard_v10.sql contact_guard_v11.sql contact_guard_v12.sql
   schema_security_audit.sql)
 cleanup() { "${PSQL[@]}" -d postgres -c "drop database if exists $DB" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -105,6 +105,40 @@ pre ok "strings and quoted names containing ; commit; and \$\$" $'begin;\nselect
 pre ok "a block comment (nested) hiding commit" $'begin;\n/* outer /* inner commit; */ still comment; commit; */\nselect 1;\ncommit;'
 pre refuse "an unterminated body" $'begin;\ncreate function f() returns void language sql as $$ select 1;\ncommit;'
 pre ok "no transaction control at all" $'drop function if exists public.f();'
+pre refuse "a non-ASCII identifier ending in \$\$ hiding a commit (eighth review)" "$(cat scripts/rollback/test-cases/a_unicode_ident.rollback.sql)"
+pre refuse "a non-ASCII dollar-quote tag hiding a commit (eighth review)" "$(cat scripts/rollback/test-cases/b_unicode_tag.rollback.sql)"
+pre refuse "a non-ASCII identifier hiding \\gexec (eighth review)" "$(cat scripts/rollback/test-cases/c_gexec.rollback.sql)"
+pre ok "a legitimate non-ASCII tag" "$(cat scripts/rollback/test-cases/f_tag_with_digits_unicode.rollback.sql)"
+# Eighth review: no script can commit part of itself. Each crafted script runs through the wrapper and through a copy
+# with the preflight switched off (the second layer alone: the body runs as one EXECUTE in a DO block). Unless the whole
+# script succeeds, nothing it created may exist afterwards and the history row must remain.
+nopre=$(mktemp --suffix=.sh)
+sed -e 's|if \[ -n "$problems" \] \|\| \[ "$bad" -ne 0 \]; then|if false; then|' -e "s|cd \"\$(dirname \"\$0\")/../..\"|cd \"$PWD\"|" \
+  scripts/rollback/run-rollback.sh >"$nopre"
+grep -q 'if false; then' "$nopre" || { echo "FAIL could not make the no-preflight copy"; fail=1; }
+CDB="rentmate_rbcase_$$"
+rbcase() { # $1 wrapper, $2 script, $3 expected "<exit 0|nonzero> <tables> <history rows>"
+  "${PSQL[@]}" -d postgres -c "drop database if exists $CDB" -c "create database $CDB" >/dev/null
+  "${PSQL[@]}" -d "$CDB" -c "create schema supabase_migrations; create table supabase_migrations.schema_migrations
+    (version text primary key, name text, statements text[]); insert into supabase_migrations.schema_migrations
+    values ('20261231000000', '20261231000000_rb_case', null)" >/dev/null
+  local rc=0
+  ROLLBACK_DB_URL="$CDB" bash "$1" "$2" 20261231000000_rb_case >/dev/null 2>&1 || rc=$?
+  local got
+  got="$([ "$rc" -eq 0 ] && echo 0 || echo nonzero) $("${PSQL[@]}" -d "$CDB" -c "select coalesce(string_agg(relname, ',' order by relname), '-')
+    from pg_class where relname like 'rb\_%' and relkind = 'r'") $("${PSQL[@]}" -d "$CDB" -c "select count(*) from supabase_migrations.schema_migrations")"
+  if [ "$got" = "$3" ]; then echo "ok   no partial commit: $(basename "$2") via $(basename "$1") ($got)"; else
+    echo "FAIL partial-commit check: $(basename "$2") via $1: expected $3, got $got"; fail=1; fi
+}
+for w in scripts/rollback/run-rollback.sh "$nopre"; do
+  for c in a_unicode_ident b_unicode_tag c_gexec d_nested_do_commit e_procedure_commit g_execute_commit; do
+    rbcase "$w" "scripts/rollback/test-cases/$c.rollback.sql" "nonzero - 1"
+  done
+  rbcase "$w" scripts/rollback/test-cases/f_tag_with_digits_unicode.rollback.sql "0 rb_f 0"
+done
+"${PSQL[@]}" -d postgres -c "drop database if exists $CDB" >/dev/null
+rm -f "$nopre"
+
 # The after-script marker: had a COMMIT reached the server inside the script, the check the wrapper runs next fails.
 marker_set=$(grep -o "select set_config('rentmate.rollback_wrapper', 'open', true) is not null as wrapper_open;" scripts/rollback/run-rollback.sh)
 marker_check=$(grep -F 'printf "do \$wrapper\$' scripts/rollback/run-rollback.sh | sed -e 's/^ *printf "//' -e 's/\\n"$//' -e 's/\\\$/$/g')

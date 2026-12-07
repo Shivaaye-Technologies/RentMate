@@ -14,8 +14,10 @@
 # history delete then leaves a partial result. Run without -v ON_ERROR_STOP=1, psql carries on after an error. This
 # wrapper checks the script has one top-level "begin;" and one "commit;" (or neither) and no other transaction control,
 # removes those two lines, and runs the script and the history delete inside a single begin ... commit with
-# ON_ERROR_STOP, so any error rolls back everything; a marker set before the script and checked after it fails the run
-# if the script ended the transaction anyway. --dry-run runs the same statements and ends with ROLLBACK.
+# ON_ERROR_STOP, so any error rolls back everything. The script body itself runs as one EXECUTE inside a DO block, where
+# PostgreSQL refuses COMMIT/ROLLBACK and psql meta-commands are plain text, so no script can commit part of itself; a
+# marker set before the script and checked after it is a second check. --dry-run runs the same statements and ends
+# with ROLLBACK.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -46,7 +48,24 @@ fi
 # (anywhere on a line, not only alone on one), every backslash outside quotes (a psql meta-command such as \gexec after
 # a statement), and an unterminated string, comment or body. Allowed: no transaction control at all, or "begin;" as
 # the first statement and "commit;" as the last, each alone on its line.
-scan=$(awk '
+# Eighth review: identifiers and dollar-quote tags may contain non-ASCII letters (PostgreSQL allows "é$$" as an
+# identifier and "$é$" as a tag). The tokenizer reads bytes (LC_ALL=C) and treats every byte >= 0x80 as an identifier
+# byte, so "é$$" is never mistaken for the start of a dollar quote and "$é$" is one.
+scan=$(LC_ALL=C awk '
+  function ident(ch) { return (ch != "" && (index("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$", ch) > 0 || ch > "\177")) }
+  function tagstart(ch) { return (ch != "" && (index("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_", ch) > 0 || ch > "\177")) }
+  function tagchar(ch) { return (ch != "" && (index("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_", ch) > 0 || ch > "\177")) }
+  # The dollar-quote opener at position i ("$$" or "$tag$"), or "" when there is none.
+  function opener(i,   j, ch) {
+    if (substr(src, i + 1, 1) == "$") return "$$"
+    if (!tagstart(substr(src, i + 1, 1))) return ""
+    for (j = i + 2; j <= n; j++) {
+      ch = substr(src, j, 1)
+      if (ch == "$") return substr(src, i, j - i + 1)
+      if (!tagchar(ch)) return ""
+    }
+    return ""
+  }
   function flush(   w) {
     if (stmt ~ /[^ \t\r\n]/) {
       w = tolower(stmt); gsub(/^[ \t\r\n]+/, "", w); gsub(/[ \t\r\n]+/, " ", w)
@@ -68,12 +87,12 @@ scan=$(awk '
         if (c == "/" && d == "*") { st = "block"; depth = 1; i++; continue }
         if (c == "\047") {
           p = substr(src, i - 1, 1); pp = substr(src, i - 2, 1)
-          st = ((p == "E" || p == "e") && pp !~ /[A-Za-z0-9_]/) ? "e" : "s"
+          st = ((p == "E" || p == "e") && !ident(pp)) ? "e" : "s"
           if (sline == 0) sline = line; stmt = stmt "x"; continue
         }
         if (c == "\"") { st = "dq"; if (sline == 0) sline = line; stmt = stmt "x"; continue }
-        if (c == "$" && substr(src, i - 1, 1) !~ /[A-Za-z0-9_$]/ && match(substr(src, i), /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/)) {
-          tag = substr(src, i, RLENGTH); st = "dol"; i += RLENGTH - 1; if (sline == 0) sline = line; stmt = stmt " x "; continue
+        if (c == "$" && !ident(substr(src, i - 1, 1)) && (tag = opener(i)) != "") {
+          st = "dol"; i += length(tag) - 1; if (sline == 0) sline = line; stmt = stmt " x "; continue
         }
         if (c == "\\") print "BACKSLASH " line
         if (c == ";") { flush(); }
@@ -130,6 +149,13 @@ body=$(mktemp)
 trap 'rm -f "$body"' EXIT
 awk -v b="$bline" -v c="$cline" 'NR != b && NR != c' "$script" >"$body"
 
+rand() { od -An -N8 -tx1 /dev/urandom | tr -d ' \n'; }
+tag="rb_$(rand)"
+dotag="rbdo_$(rand)"
+if grep -qF -- "$tag" "$body" || grep -qF -- "$dotag" "$body"; then
+  echo "run-rollback: could not choose a quoting tag absent from $script; try again" >&2
+  exit 2
+fi
 end=commit
 [ "$dry" -eq 1 ] && end=rollback
 conn=()
@@ -143,8 +169,14 @@ conn=()
   # stops, and the history delete never runs. It cannot undo what such a COMMIT already committed; it makes the run
   # fail loudly instead of finishing as if it were atomic.
   printf "select set_config('rentmate.rollback_wrapper', 'open', true) is not null as wrapper_open;\n"
+  # Eighth review: the script body runs as ONE dynamic statement inside a DO block. PostgreSQL refuses transaction
+  # control there ("EXECUTE of transaction commands is not implemented"; COMMIT in a nested DO or a procedure is
+  # "invalid transaction termination"), and psql does not read backslash commands inside a dollar-quoted string, so
+  # whatever the preflight might miss, nothing in the script can commit or run a meta-command: any such statement
+  # fails and the whole transaction rolls back. The quoting tags are random and checked to be absent from the body.
+  printf 'do $%s$ begin execute $%s$\n' "$dotag" "$tag"
   cat "$body"
-  printf '\n'
+  printf '\n$%s$; end $%s$;\n' "$tag" "$dotag"
   printf "do \$wrapper\$ begin if current_setting('rentmate.rollback_wrapper', true) is distinct from 'open' then raise exception 'run-rollback: the rollback script ended the transaction early; the history delete was not run'; end if; end \$wrapper\$;\n"
   printf '\n\\set migrations %s\n' "'$migrations'"
   grep -v '^\\set ON_ERROR_STOP' scripts/rollback/delete-migration-history.sql
