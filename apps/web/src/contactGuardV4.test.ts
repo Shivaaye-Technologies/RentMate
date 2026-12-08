@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { nowExpected } from "./contactGuardChanges.testutil";
 import {
   ADULT_CONTENT_MESSAGE,
   CONTACT_EXAMPLES,
@@ -37,7 +38,7 @@ const ALL = [
 
 describe("contact guard version 4", () => {
   it("agrees with every shared example, old and new", () => {
-    for (const [text, kind] of ALL) expect(findContactInfo(text), text).toBe(kind);
+    for (const [text, kind] of ALL) expect(findContactInfo(text), text).toBe(nowExpected(text, kind));
   });
 
   it("the database suites are generated from exactly these examples", () => {
@@ -315,12 +316,14 @@ describe("contact guard version 6: the in-app exemption must be attached (second
     const allowed = corpus.attacks.filter((t) => findContactInfo(t) === null);
     expect(allowed).toEqual([]);
     const refused = corpus.ordinary.filter((t) => findContactInfo(t) !== null);
-    expect(refused).toEqual([
-      "Is direct booking available for Sunday?",
-      "75,000 or 90,000 for the full day?",
-      // Version 7: an alternative question after the in-app wording is refused (docs/CONTACT_FILTER_POLICY.md).
-      "Can you pay me directly in the app or should I request it?",
-    ]);
+    expect(refused).toEqual(
+      [
+        "Is direct booking available for Sunday?",
+        "75,000 or 90,000 for the full day?",
+        // Version 7: an alternative question after the in-app wording is refused (docs/CONTACT_FILTER_POLICY.md).
+        "Can you pay me directly in the app or should I request it?",
+      ].filter((t) => nowExpected(t, "phrase") !== null),
+    );
   });
 });
 

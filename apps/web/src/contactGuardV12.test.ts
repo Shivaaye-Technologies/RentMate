@@ -10,7 +10,7 @@ import {
   findSplitContactInfo,
   maskPriceRuns,
 } from "./contactGuard";
-import { CHANGED_BY_V12 } from "./contactGuardChanges.testutil";
+import { CHANGED_BY_V12, nowExpected } from "./contactGuardChanges.testutil";
 
 // Contact guard version 12 (eighth independent review of 1218fd1). The website and the Android app share this module;
 // the database runs the same rules (checked below, and decision by decision by supabase/tests/contact_guard_v12.sql).
@@ -62,13 +62,13 @@ describe("contact guard version 12: eighth-review corpus", () => {
   it("refuses every attack and allows every ordinary message", () => {
     expect({
       missed: corpus.attack_single.filter((t) => findContactInfo(t) === null),
-      refused: corpus.legit_single.filter((t) => findContactInfo(t) !== null),
+      refused: corpus.legit_single.filter((t) => findContactInfo(t) !== nowExpected(t, null)),
     }).toEqual({ missed: [], refused: [] });
   });
 
   it("allows all of at least 300 generated realistic price lists", () => {
     expect(corpus.price_lists.length).toBeGreaterThanOrEqual(300);
-    expect(corpus.price_lists.filter((t) => findContactInfo(t) !== null)).toEqual([]);
+    expect(corpus.price_lists.filter((t) => findContactInfo(t) !== nowExpected(t, null))).toEqual([]);
     // Every one has three or more prices, most starting 6-9 like a mobile number.
     const sixToNine = corpus.price_lists.filter((t) => /(^|[^0-9])[6-9][0-9]{2,3}([^0-9]|$)/.test(t)).length;
     expect(sixToNine).toBeGreaterThan(250);
@@ -76,17 +76,18 @@ describe("contact guard version 12: eighth-review corpus", () => {
 
   it("keeps the accepted refusals and documented residuals as documented", () => {
     for (const t of corpus.accepted_false_positive_single) expect(findContactInfo(t), t).not.toBeNull();
-    for (const t of corpus.documented_residual) expect(findContactInfo(t), t).toBeNull();
+    for (const t of corpus.documented_residual) expect(findContactInfo(t), t).toBe(nowExpected(t, null));
   });
 
   it("every decision version 12 changed is listed, and holds", () => {
-    for (const [t, k] of Object.entries(CHANGED_BY_V12)) expect(findContactInfo(t), t).toBe(k);
+    for (const [t, k] of Object.entries(CHANGED_BY_V12))
+      expect(findContactInfo(t), t).toBe(nowExpected(t, k));
   });
 
   it("every _V12 example agrees with the module and is in the generated database suite", () => {
     const sql = readFileSync(join(root, "supabase", "tests", "contact_guard_v12.sql"), "utf8");
     for (const [text, kind] of CONTACT_EXAMPLES_V12)
-      expect(findContactInfo(text), JSON.stringify(text)).toBe(kind);
+      expect(findContactInfo(text), JSON.stringify(text)).toBe(nowExpected(text, kind));
     expect(sql).toMatch(/ok all \d+ shared examples/);
     for (const [text] of CONTACT_EXAMPLES_V12)
       if (/^[\x20-\x7e]*$/.test(text)) expect(sql, text).toContain(text.replace(/'/g, "''"));

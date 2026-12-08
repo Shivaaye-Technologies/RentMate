@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { nowExpected } from "./contactGuardChanges.testutil";
+import { nowExpected, nowExpectedSplit } from "./contactGuardChanges.testutil";
 import { describe, expect, it } from "vitest";
 import * as guard from "./contactGuard";
 import {
@@ -71,17 +71,19 @@ describe("contact guard version 11: seventh-review corpus", () => {
       missed: corpus.attack_single.filter((t) => findContactInfo(t) === null),
       missedSplits: corpus.attack_split.filter((c) => oneSender(c).kind === null),
       refused: corpus.legit_single.filter((t) => findContactInfo(t) !== nowExpected(t, null)),
-      refusedSplits: corpus.legit_split.filter((c) => oneSender(c).kind !== null),
+      refusedSplits: corpus.legit_split.filter((c) => oneSender(c).kind !== nowExpectedSplit(c, null)),
     }).toEqual({ missed: [], missedSplits: [], refused: [], refusedSplits: [] });
     expect(corpus.attack_single.length).toBeGreaterThanOrEqual(25);
     expect(corpus.legit_single.length).toBeGreaterThanOrEqual(35);
   });
 
   it("keeps the fixed, accepted and residual lists exactly as documented", () => {
-    for (const t of corpus.fixed_accepted_false_positive_single) expect(findContactInfo(t), t).toBeNull();
-    for (const t of corpus.accepted_false_positive_single) expect(findContactInfo(t), t).toBe("phone");
+    for (const t of corpus.fixed_accepted_false_positive_single)
+      expect(findContactInfo(t), t).toBe(nowExpected(t, null));
+    for (const t of corpus.accepted_false_positive_single)
+      expect(findContactInfo(t), t).toBe(nowExpected(t, "phone"));
     for (const c of corpus.accepted_false_positive_split)
-      expect(oneSender(c).kind, c.join(" | ")).toBe("phone");
+      expect(oneSender(c).kind, c.join(" | ")).toBe(nowExpectedSplit(c, "phone"));
     for (const t of corpus.documented_residual) expect(findContactInfo(t), t).toBe(nowExpected(t, null));
   });
 
@@ -93,7 +95,7 @@ describe("contact guard version 11: seventh-review corpus", () => {
   it("every _V11 example agrees with the module and is in the generated database suite", () => {
     const sql = readFileSync(join(root, "supabase", "tests", "contact_guard_v11.sql"), "utf8");
     for (const [text, kind] of CONTACT_EXAMPLES_V11)
-      expect(findContactInfo(text), JSON.stringify(text)).toBe(kind);
+      expect(findContactInfo(text), JSON.stringify(text)).toBe(nowExpected(text, kind));
     expect(sql).toMatch(/ok all \d+ shared examples/);
     for (const [text] of CONTACT_EXAMPLES_V11)
       if (/^[\x20-\x7e]*$/.test(text)) expect(sql, text).toContain(text.replace(/'/g, "''"));
@@ -112,7 +114,9 @@ describe("contact guard version 11: numbers written across words, letters and sp
       expect(findContactInfo(t), t).toBe("phone");
     // Beyond the window (v12: two halves of four or more digits up to 120 characters apart), or with stray single
     // digits only, the groups are not joined.
-    expect(findContactInfo(`98765 ${"and then some more words ".repeat(5)}43210`)).toBeNull();
+    // v13 reads groups however far apart (contactGuardV13.test.ts).
+    const far = `98765 ${"and then some more words ".repeat(5)}43210`;
+    expect(findContactInfo(far)).toBe(nowExpected(far, null));
     expect(findContactInfo("Table 12 at 7pm, coffee 180, cake 220, 400 total")).toBeNull();
   });
 

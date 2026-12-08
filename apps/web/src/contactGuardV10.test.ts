@@ -42,6 +42,10 @@ const migrationV12 = readFileSync(
   join(root, "supabase", "migrations", "20261207190000_contact_guard_v12_bank_prices_and_spellings.sql"),
   "utf8",
 );
+const migrationV13 = readFileSync(
+  join(root, "supabase", "migrations", "20261208090000_contact_guard_v13_number_runs_and_bank_intent.sql"),
+  "utf8",
+);
 const fixedInV11 = new Set(
   (
     JSON.parse(
@@ -252,7 +256,7 @@ describe("contact guard version 10: one rule set for the apps and the database",
     );
     expect(sources.length).toBeGreaterThanOrEqual(15);
     // Long SQL string literals are split as '...' || '...'; join them back before comparing.
-    const sqlText = (migration + migrationV11 + migrationV12)
+    const sqlText = (migration + migrationV11 + migrationV12 + migrationV13)
       .replace(/'\s*\|\|\s*'/g, "")
       .replace(/''/g, "'");
     for (const [name, src] of sources) {

@@ -9,6 +9,7 @@
 //   supabase/tests/contact_guard_v10.sql <- CONTACT_EXAMPLES .. _V10 (the sixth review; _V10 also through the trigger)
 //   supabase/tests/contact_guard_v11.sql <- CONTACT_EXAMPLES .. _V11 (the seventh review; _V11 also through the trigger)
 //   supabase/tests/contact_guard_v12.sql <- CONTACT_EXAMPLES .. _V12 (the eighth review; _V12 also through the trigger)
+//   supabase/tests/contact_guard_v13.sql <- CONTACT_EXAMPLES .. _V13 (the v13 redesign; _V13 also through the trigger)
 // node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -39,6 +40,7 @@ const V9 = [...V8, "CONTACT_EXAMPLES_V9"];
 const V10 = [...V9, "CONTACT_EXAMPLES_V10"];
 const V11 = [...V10, "CONTACT_EXAMPLES_V11"];
 const V12 = [...V11, "CONTACT_EXAMPLES_V12"];
+const V13 = [...V12, "CONTACT_EXAMPLES_V13"];
 
 export function examples(names = V8) {
   const src = readFileSync("apps/web/src/contactGuard.ts", "utf8");
@@ -72,7 +74,16 @@ export function examples(names = V8) {
  * how to tell that version is installed]. The older suites still run after a rollback to the earlier version, so they
  * expect whichever kind the installed version gives.
  */
+const V13_INSTALLED = "to_regprocedure('private.contact_run_phone(text)') is not null";
 const KIND_CHANGES = [
+  // Version 13 reads every run of digit groups whose digits are a phone number; labels and units no longer exempt it.
+  ["my number: 98765 (call after 6) and then 43210", "phrase", "phone", V13_INSTALLED],
+  ["budget 7000 to 8000 for 25 people", null, "phone", V13_INSTALLED],
+  ["Level 98 reached, 76 coins, 543 points, 210 gems", null, "phone", V13_INSTALLED],
+  ["House 98, Street 76, sector 54, 3210 sqft", null, "phone", V13_INSTALLED],
+  ["seat 98, coach 765, gate 43210", null, "phone", V13_INSTALLED],
+  // Version 13 joins "75,000" into one amount; two round amounts are a price list.
+  ["75,000 or 90,000 for the full day?", "phone", null, V13_INSTALLED],
   [
     "text me at nine eight seven six five 43210",
     "phrase",
@@ -135,4 +146,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   write(V10, "supabase/tests/contact_guard_v10.template.sql", "supabase/tests/contact_guard_v10.sql");
   write(V11, "supabase/tests/contact_guard_v11.template.sql", "supabase/tests/contact_guard_v11.sql");
   write(V12, "supabase/tests/contact_guard_v12.template.sql", "supabase/tests/contact_guard_v12.sql");
+  write(V13, "supabase/tests/contact_guard_v13.template.sql", "supabase/tests/contact_guard_v13.sql");
 }

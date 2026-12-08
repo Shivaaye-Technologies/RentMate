@@ -290,7 +290,7 @@ begin
     ('Flight lands at 6:45, then 40 min drive', null),
     ('Room 204, floor 3', null),
     ('Let''s do 5 pm', null),
-    ('75,000 or 90,000 for the full day?', 'phone'),
+    ('75,000 or 90,000 for the full day?', case when to_regprocedure('private.contact_run_phone(text)') is not null then null else 'phone' end),
     ('I''ll pay at the counter', null),
     ('Pay me in tokens through RentMate', null),
     ('follow me on the route', null),
@@ -1249,7 +1249,7 @@ begin
     ('Prices are 700 800 900 1000', null),
     ('Booking 78345, 2 hours, 1500 tokens', null),
     ('Rs 750 for 2 hours or Rs 1200 for 4', null),
-    ('budget 7000 to 8000 for 25 people', null),
+    ('budget 7000 to 8000 for 25 people', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else null end),
     ('Order 8 items: 2 coffee, 3 tea, 1 cake, 4 cookies', null),
     ('Train 12627 platform 4, coach 63, seat 72', null),
     ('Room 704, floor 6, building 15', null),
@@ -1285,7 +1285,7 @@ begin
     ('nineeightsevensixfivefourthreetwoonezero', 'phone'),
     ('nnine eeight sseven ssix ffive ffour tthree ttwo oone zzero', 'phone'),
     ('9 a 8 b 7 c 6 d 5 e 4 f 3 g 2 h 1 j 0', 'phone'),
-    ('my number: 98765 (call after 6) and then 43210', 'phrase'),
+    ('my number: 98765 (call after 6) and then 43210', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else 'phrase' end),
     ('first half 98765, rest of it after lunch: 43210', 'phone'),
     ('nine8seven6five4three2one0', 'phone'),
     ('98765 four three two one zero', 'phone'),
@@ -1301,13 +1301,13 @@ begin
     ('Rs 799 or 899, or 1299 for premium', null),
     ('Options 760 for coffee, 820 for lunch, 1240 for dinner', null),
     ('I owe 650 + 900 + 1200', case when to_regprocedure('private.contact_mask_price_runs(text)') is not null then null else 'phone' end),
-    ('Level 98 reached, 76 coins, 543 points, 210 gems', null),
-    ('House 98, Street 76, sector 54, 3210 sqft', null),
+    ('Level 98 reached, 76 coins, 543 points, 210 gems', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else null end),
+    ('House 98, Street 76, sector 54, 3210 sqft', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else null end),
     ('Table 12 at 7pm, coffee 180, cake 220, 400 total', null),
     ('ohh okay see you at 7', null),
     ('doo you want coffee', null),
     ('someone tonight at noon', null),
-    ('seat 98, coach 765, gate 43210', null),
+    ('seat 98, coach 765, gate 43210', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else null end),
     ('the refund to my account came in 3 days', null),
     ('My bank account statement shows the app charge', null),
     ('6600 ka coffee, 625 ka sandwich aur 300 ka cake', null),
@@ -1481,7 +1481,7 @@ begin
     ('nineeightsevensixfivefourthreetwoonezero', 'phone'),
     ('nnine eeight sseven ssix ffive ffour tthree ttwo oone zzero', 'phone'),
     ('9 a 8 b 7 c 6 d 5 e 4 f 3 g 2 h 1 j 0', 'phone'),
-    ('my number: 98765 (call after 6) and then 43210', 'phrase'),
+    ('my number: 98765 (call after 6) and then 43210', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else 'phrase' end),
     ('first half 98765, rest of it after lunch: 43210', 'phone'),
     ('nine8seven6five4three2one0', 'phone'),
     ('98765 four three two one zero', 'phone'),
@@ -1497,13 +1497,13 @@ begin
     ('Rs 799 or 899, or 1299 for premium', null),
     ('Options 760 for coffee, 820 for lunch, 1240 for dinner', null),
     ('I owe 650 + 900 + 1200', case when to_regprocedure('private.contact_mask_price_runs(text)') is not null then null else 'phone' end),
-    ('Level 98 reached, 76 coins, 543 points, 210 gems', null),
-    ('House 98, Street 76, sector 54, 3210 sqft', null),
+    ('Level 98 reached, 76 coins, 543 points, 210 gems', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else null end),
+    ('House 98, Street 76, sector 54, 3210 sqft', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else null end),
     ('Table 12 at 7pm, coffee 180, cake 220, 400 total', null),
     ('ohh okay see you at 7', null),
     ('doo you want coffee', null),
     ('someone tonight at noon', null),
-    ('seat 98, coach 765, gate 43210', null),
+    ('seat 98, coach 765, gate 43210', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else null end),
     ('the refund to my account came in 3 days', null),
     ('My bank account statement shows the app charge', null),
     ('6600 ka coffee, 625 ka sandwich aur 300 ka cake', null),
@@ -1596,7 +1596,10 @@ begin
   insert into public.booking_messages (booking_id, body) values (b5, 'refund to my bank account please');
   perform set_config('request.jwt.claims', json_build_object('sub', cm, 'role', 'authenticated')::text, true);
   insert into public.booking_messages (booking_id, body) values (b5, 'Basic 699, standard 1999, premium 999');
-  insert into public.booking_messages (booking_id, body) values (b5, 'Level 98 reached, 76 coins, 543 points, 210 gems');
+  -- Version 13 reads labelled quantities that line up as ten digits as a number (contact_guard_v13.sql).
+  if to_regprocedure('private.contact_run_phone(text)') is null then
+    insert into public.booking_messages (booking_id, body) values (b5, 'Level 98 reached, 76 coins, 543 points, 210 gems');
+  end if;
   perform set_config('request.jwt.claims', json_build_object('sub', mb, 'role', 'authenticated')::text, true);
   insert into public.booking_messages (booking_id, body) values (b5, 'My bank account was debited twice for the app booking, can you check?');
   r := r || 'ok price lists, a refund to one''s own account, labelled quantities and a bank complaint send; ';

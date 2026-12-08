@@ -288,7 +288,7 @@ begin
     ('Flight lands at 6:45, then 40 min drive', null),
     ('Room 204, floor 3', null),
     ('Let''s do 5 pm', null),
-    ('75,000 or 90,000 for the full day?', 'phone'),
+    ('75,000 or 90,000 for the full day?', case when to_regprocedure('private.contact_run_phone(text)') is not null then null else 'phone' end),
     ('I''ll pay at the counter', null),
     ('Pay me in tokens through RentMate', null),
     ('follow me on the route', null),

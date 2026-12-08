@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 DB="rentmate_pgsuites_$$"
 PSQL=(psql -X -q -At -v ON_ERROR_STOP=1)
 SUITES=(contact_guard_v4.sql contact_guard_v5.sql contact_guard_v6.sql contact_guard_v7.sql contact_guard_v8.sql contact_guard_v9.sql
-  contact_guard_v10.sql contact_guard_v11.sql contact_guard_v12.sql
+  contact_guard_v10.sql contact_guard_v11.sql contact_guard_v12.sql contact_guard_v13.sql
   schema_security_audit.sql)
 cleanup() { "${PSQL[@]}" -d postgres -c "drop database if exists $DB" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
