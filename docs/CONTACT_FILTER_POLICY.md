@@ -237,9 +237,101 @@ refused for the payment app, and a phone number is refused wherever it appears.
   (about 1 in 100 numbers can be split that way); and the split check's limits (more than 5 messages or 15 minutes).
   All are in the eighth-review corpus or described here so a change is noticed.
 
+- **Corrections to the version 12 text (ninth review).** The figure "about 1 in 100 numbers" for price-shaped splits
+  was wrong: the reviewer measured 2.0–2.5% for version 12. Labelled amounts were a much larger hole than this document
+  said: "Rs 987, Rs 654, Rs 3210" or "987 tokens 654 tokens 3210 tokens" hid 99.7% of numbers, not only "seat 98, coach
+  765, gate 43210". The 320 "realistic" price lists used only the endings version 12 accepted; on the reviewer's 3,000
+  lists with varied endings version 12 refused 10.6% of those with other endings. A bank transfer was allowed whenever
+  the word "app" appeared ("bank transfer instead of the app"). Version 13 replaces those rules.
+- **Version 13 (redesign after the ninth independent review of 8f8eb18).** Migration `20261208090000`; the rules are the
+  module's `*_SOURCE` strings and word lists, checked verbatim by `apps/web/src/contactGuardV13.test.ts`;
+  `supabase/tests/contact_guard_v13.sql` sends the shared examples through the real trigger. App and database
+  decisions were compared on every corpus, every shared example, the hold-out lists, joined conversations and fuzz
+  (numbers below): no difference. A message costs about 13% more database time than version 12 (743 mixed messages:
+  13.9 s against 12.3 s on local PostgreSQL 16).
+  - **Phone numbers are runs of digit groups.** Every number in the text is a group. A run of consecutive groups whose
+    digits together are exactly a phone number (a mobile starting 6–9, optionally after 91 or 0, or an 11-digit
+    landline) is refused **however far apart the groups are and whatever is written between or around them**: labels,
+    units and currency no longer exempt anything ("Rs 987, Rs 654, Rs 3210", "first 98, second 76, third 54, fourth 32,
+    fifth 10", "9 is the first … 0 is last"). Two halves of four or more digits anywhere, in either order, are also
+    read together when the text says how to join them (starts, ends, first, last, then, reverse, number, call …).
+  - **Number words.** A second reading turns number words into digits: English digits, teens, tens ("ninety eight"),
+    hundreds ("nine hundred zero three"), "double"/"triple"; romanised Hindi one-word numbers (ek … nau, das, gyarah …
+    bees, tees, chalis, pachas, saath, sattar, assi, nabbe); Devanagari words for 0 to 99 (नौ, अट्ठानवे, …) and every
+    script's digits; and English or Hindi words written together or with doubled letters ("ninetyeightseventysix",
+    "ninee eightt"). "oh" is not read as zero ("Oh snap"); seven spoken digits in a row, "oh" included, are refused.
+  - **The only exception: price lists.** A run of two or more groups that are all of a usual price shape is a price
+    list: three digits ending in 0 or 9 or in 25, 75 or 95 (180, 729, 175); four ending in 0, 99, 49, 95, 25 or 75 (1200,
+    8580, 1649); five ending in 000, 500, 999 or 499 (12000, 15999). Groups joined by a single dash or dot
+    ("880-309-9210") are never a list. Amounts written "1,299", "1,29,999" or "799.00" are one group; clock times
+    ("5:30") are times. A single digit written as a count or time ("1 hour", "7pm", "3 people", "5 baje") next to a
+    longer number ends a run, so hourly rate tables ("6740 for 1 hour, 1120 for 2 hours, 7860 for 3 hours") send;
+    ten counted single digits are still a number. Three or more groups that count up by one ("m8", "m9", … "m13";
+    "spam 1", "spam 2", …) are counting, not a number.
+  - **Across messages** (the split check's last 5 messages in 15 minutes) a run must start at the first number of a
+    message and end at the last number of a message, so whole fragments join ("98765" then "43210", "first 98, then"
+    then "76 54") but numbers in the middle of unrelated messages do not.
+  - **Bank and cash.** Refused: asking for bank details or an account in any wording ("bank acc de do", "acc no
+    bhejo", "bank info please", "banking details?", "bank deets?", "send bank acount"); someone else's bank or account
+    ("ur acc details", "kis bank me account hai tumhara?"); money moved into an account ("send money to my SBI acc",
+    "pay to my HDFC account", "mere account me daal do", "transfer kar dunga tere account mein", "send the refund to my
+    bank account": refunds come through the app); money sent directly ("money transfer kar dunga directly"); cash for
+    the other person ("cash dedunga milne pe", "cash only please", "I'll pay in cash", "cash chalega?", "let's settle
+    in cash"); and NEFT, IMPS, RTGS, IFSC or a bank transfer unless it is about the app's wallet, names no one and
+    nothing goes around the app ("instead of the app", "app ka fee bachega" cancel the exemption). Allowed: one's own
+    account mentioned ("I closed my bank account last month", "My salary goes to my bank account on the 1st", "Does the
+    app need my bank account?"), "refund to my bank account please", account problems, the app's wallet and cash for
+    something else ("We need cash. Any ATM nearby?", "I want to pay in cash for my coffee", "Thoda cash rakh lena auto
+    ke liye").
+- **Version 13 measured rates** (`docs/reviews/evidence/ninth-review-v13-corpus.json`, generated by
+  `scripts/gen-contact-guard-v13-corpus.mjs`; the hold-out set is the reviewer's own; every figure is pinned by
+  `apps/web/src/contactGuardV13.test.ts`):
+
+  | Set                                                                                                    | Result                               |
+  | ------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+  | Hidden phone numbers, 19 encodings × 400 (Rs/units, labels far apart, single digits far apart, words…) | 0 of 7,600 allowed                   |
+  | Numbers spread over 2 to 5 messages (digits, labels, Rs, English and Hindi words)                      | 0 of 700 allowed                     |
+  | Bank and cash requests (hand-written, including every reproduced message)                              | 0 of 65 allowed                      |
+  | Reviewer's hold-out price lists (varied endings, 2-digit prices, Hinglish; not tuned on)               | 40 of 3,000 refused (1.33%)          |
+  | Stress price lists (40% of prices with any ending, 2 to 5 digits)                                      | 419 of 3,200 refused (13.1%)         |
+  | Of those, lists where every price has a usual ending                                                   | 0 of 354 refused                     |
+  | Ordinary messages with numbers (times, rooms, orders, addresses, scores)                               | 10 of 3,000 refused (0.33%)          |
+  | Number-heavy conversations, 3 to 6 messages                                                            | 73 of 1,500 refused somewhere (4.9%) |
+  | Ordinary bank and cash messages                                                                        | 0 of 50 refused                      |
+  | **Residual:** random mobile numbers that can be written as a list of usual prices                      | 86 of 5,000 (1.72%)                  |
+  | **Residual:** a number in three parts with a decoy number between them                                 | 341 of 400 allowed                   |
+
+  The price shape is the dial between the two residual rows and the refused price lists. Measured while choosing it
+  (earlier iterations of the same run rule): allowing any ending let 97–100% of numbers through as "Rs …" lists; the
+  strictest shape tried (endings 00, 50, 99, 49, 95, 25, 75 only) let about 0.1% through but refused about 14% of the
+  reviewer's lists; allowing 4-digit prices ending in any 0 (not only 00 or 50) doubled the disguisable share (0.82% to
+  1.72%) and cut refusals of version 12's own 320 price lists from 13.8% to 2.5% (0.3%, one bill, with the final count
+  rule). Version 12 for comparison: 2.0–2.5% disguisable as unlabelled lists and 99.7% with labels.
+
+- **Version 13 trade-offs (accepted false refusals).** Numbers that line up as ten digits are refused even when they
+  are labelled, because labels are exactly how numbers were hidden: "Level 98 reached, 76 coins, 543 points, 210 gems",
+  "House 98, Street 76, sector 54, 3210 sqft", "budget 7000 to 8000 for 25 people", "Flat 9034, tower B, pin 560034",
+  "Total 495 + 899 + 840 = 2234", a list with a 2-digit price that lines up ("Cappuccino 60 / Latte 1599 / Mocha
+  9499"), and "my account details: HDFC". In conversations,
+  the numbers of two or three whole messages can line up (4.9% of the number-heavy generated conversations).
+- **Known residuals (version 13).** A decoy number placed between parts ("98 7654, ignore 3, 3210") or a digit
+  disguised as a count ("98765 then 4 people then 3210"): the reader needs to be told what to skip. Parts in a
+  scrambled order of three or more ("3210 is last, 98 first, 765 middle"). Homophones ("nein ate seven … won zero").
+  Numbers that are a list of usual prices (1.72% of numbers, "Rs 880, Rs 309, Rs 9210") or a counting sequence
+  ("6 7 8 9 10 11 12"). Compound Hindi numbers in
+  Latin letters other than the one-word numbers listed ("athanve", "chhappan"), and number words in other Indian
+  languages. The split check's limits (more than 5 messages or 15 minutes). Images and voice notes are out of scope.
+
 - **Historical messages are never re-checked or altered** when the rules change.
 
 ## Tests
+
+- **Version 13.** `supabase/tests/contact_guard_v13.sql` checks all 1,527 shared examples up to `CONTACT_EXAMPLES_V13`
+  on the database, sends the 195 `CONTACT_EXAMPLES_V13` messages through the real booking chat trigger, checks the new
+  helpers' privileges and settings and outputs, and sends three split attacks (Rs groups, labelled groups with
+  ordinary text between, number words), a bank request split over two messages, and ordinary price lists, a rate table
+  and bank messages from both participants. `apps/web/src/contactGuardV13.test.ts` pins every rate in the table above,
+  checks every v13 source and word list verbatim in the migration and that the rollback restores version 12 exactly.
 
 - **Version 10.** `supabase/tests/contact_guard_v10.sql` checks all 1,199 shared examples up to
   `CONTACT_EXAMPLES_V10` on the database and sends `CONTACT_EXAMPLES_V10` (390 messages: the sixth review's separators,
