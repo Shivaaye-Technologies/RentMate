@@ -439,6 +439,87 @@ else
   bad "v8 split race: could not create a match between M2 and CM"
 fi
 
+# 19. Marketplace chat and live chat (migration 20261212090000). The split check takes a per-conversation or per-room
+# lock, before row-level security runs. Only the conversation's participants and the room's allowed viewers may take
+# it: anyone else (a member claiming another sender, or an outsider writing as themselves) must get 42501 at once,
+# without waiting on a lock another connection holds, and the same 42501 whatever the text. A real participant still
+# waits for the lock and is refused when the message completes a number split across their own messages.
+# Live-room outsider: M2, blocked by the host (CM), so not allowed in the room.
+ATT=$M2
+CONV=33333333-0000-4000-8000-000000000001
+STREAM=33333333-0000-4000-8000-000000000002
+"${PSQL[@]}" -d "$DB" >/dev/null <<SQL
+insert into public.conversations (id, member_id, companion_id) values ('$CONV', '$M1', '$CM');
+insert into public.conversation_messages (conversation_id, sender_id, body) values ('$CONV', '$M1', '98765');
+insert into public.live_providers (key, name, api_endpoint, credential_env, integration_status, permitted_categories,
+                                   contract_status, terms_reviewed_at)
+select 'livekit', 'LiveKit', 'wss://example.livekit.cloud', 'LIVEKIT', 'testing', array_agg(key), 'negotiating', now()
+from public.content_categories where available
+on conflict (key) do update set integration_status = 'testing';
+insert into public.creators (user_id, stage_name, country_code, categories, status)
+select '$CM', 'Host Name', 'IN', array[key], 'approved' from public.content_categories where available limit 1;
+insert into public.live_streams (id, creator_id, provider_key, title, category, status, started_at)
+select '$STREAM', '$CM', 'livekit', 'Evening', key, 'live', now() from public.content_categories where available limit 1;
+insert into public.live_chat_messages (stream_id, sender_id, body) values ('$STREAM', '$M1', '98765');
+insert into public.blocks (blocker_id, blocked_id) values ('$CM', '$ATT');
+SQL
+send_as() { # $1 signed-in user, $2 table, $3 key column, $4 key, $5 sender_id, $6 body, $7 lock_timeout
+  psql -X -q -At -d "$DB" 2>&1 <<SQL
+\set VERBOSITY sqlstate
+begin;
+set local role authenticated;
+set local lock_timeout = '$7';
+select set_config('request.jwt.claims', '{"sub":"$1","role":"authenticated"}', true) is null;
+insert into public.$2 ($3, sender_id, body) values ('$4', '$5', '$6');
+commit;
+SQL
+}
+hold_lock() { # $1 lock key; held for 3 seconds by another connection
+  "${PSQL[@]}" -d "$DB" -c "begin; select pg_advisory_xact_lock(hashtextextended('$1', 0)); select pg_sleep(3); commit;" \
+    >/dev/null 2>&1 &
+  sleep 1
+}
+ms_since() { echo $((($(date +%s%N) - $1) / 1000000)); }
+for target in "conversation_messages conversation_id $CONV c" "live_chat_messages stream_id $STREAM l"; do
+  set -- $target
+  table=$1 col=$2 key=$3 lock="chat:$4:$3"
+  # Without a held lock: the same answer for a guess that completes the victim's number and a neutral one, from a
+  # spoofed sender and from an outsider writing as themselves.
+  answers=""
+  for who in "$M1" "$ATT"; do
+    for body in 43210 "hello there"; do
+      answers="$answers|$(send_as "$ATT" "$table" "$col" "$key" "$who" "$body" 1500ms | grep ERROR || true)"
+    done
+  done
+  # With the lock held by another connection: neither may wait for it.
+  hold_lock "$lock"
+  start=$(date +%s%N)
+  spoofed=$(send_as "$ATT" "$table" "$col" "$key" "$M1" 43210 1500ms | grep ERROR || true)
+  spoofed_ms=$(ms_since "$start")
+  start=$(date +%s%N)
+  outsider=$(send_as "$ATT" "$table" "$col" "$key" "$ATT" 43210 1500ms | grep ERROR || true)
+  outsider_ms=$(ms_since "$start")
+  wait || true
+  if [ "$answers" = "|ERROR:  42501|ERROR:  42501|ERROR:  42501|ERROR:  42501" ] \
+    && [ "$spoofed" = "ERROR:  42501" ] && [ "$outsider" = "ERROR:  42501" ] \
+    && [ "$spoofed_ms" -lt 1000 ] && [ "$outsider_ms" -lt 1000 ]; then
+    ok "$table: spoofed senders and outsiders get 42501 for every text and never wait on the lock (${spoofed_ms} / ${outsider_ms} ms)"
+  else
+    bad "$table outsiders: answers '$answers' while locked: spoofed '$spoofed' after ${spoofed_ms} ms, outsider '$outsider' after ${outsider_ms} ms"
+  fi
+  # The participant (M1) still takes the lock: they wait for it, then the second half of their number is refused.
+  hold_lock "$lock"
+  start=$(date +%s%N)
+  member=$(send_as "$M1" "$table" "$col" "$key" "$M1" 43210 10s | grep ERROR || true)
+  member_ms=$(ms_since "$start")
+  wait || true
+  if [ "$member" = "ERROR:  23514" ] && [ "$member_ms" -ge 1500 ]; then
+    ok "$table: a participant waits for the lock (${member_ms} ms) and the split number is refused"
+  else
+    bad "$table participant: '$member' after ${member_ms} ms (expected 23514 after waiting for the lock)"
+  fi
+done
+
 rm -f /tmp/race_pay_[a-n].$$
 rm -f /tmp/race_[a-x].$$
 exit $fail

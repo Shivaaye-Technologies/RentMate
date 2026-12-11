@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { channelSendProblem } from "../channelGuard";
 import { supabase } from "../supabase";
 import { liveApi, REACTIONS, type ChatMessage } from "./liveData";
 import { callsApi } from "./rtcData";
@@ -82,6 +83,8 @@ export function LiveChat({
     e.preventDefault();
     const body = text.trim();
     if (!body) return;
+    const problem = channelSendProblem(messages, me, body);
+    if (problem) return setError(problem);
     setError(null);
     try {
       await liveApi.send(streamId, me, body);

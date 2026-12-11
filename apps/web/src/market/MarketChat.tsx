@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { channelSendProblem } from "../channelGuard";
 import { marketApi, namesFor, type ChatMessage, type Conversation } from "./marketData";
 
 /** Member ↔ companion conversations (separate from dating matches). */
@@ -108,6 +109,8 @@ function Thread({
     e.preventDefault();
     const body = text.trim();
     if (!body || busy) return;
+    const problem = channelSendProblem(msgs ?? [], me, body);
+    if (problem) return setError(problem);
     setBusy(true);
     setError(null);
     try {

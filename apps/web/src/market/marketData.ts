@@ -1,4 +1,5 @@
 import { BOOKING_LIST_LIMIT, BOOKING_RPC, BOOKING_SELECT } from "./bookingContract";
+import { reviewCommentProblem } from "../channelGuard";
 import { supabase } from "../supabase";
 import { marketError } from "./marketText";
 
@@ -373,8 +374,11 @@ export const marketApi = {
   },
   dispute: (id: string, reason: string) =>
     rpc<void>(BOOKING_RPC.dispute, { p_booking: id, p_reason: reason }),
-  review: (booking: string, rating: number, comment: string) =>
-    rpc<string>("review_create", { p_booking: booking, p_rating: rating, p_comment: comment }),
+  review: (booking: string, rating: number, comment: string) => {
+    const problem = reviewCommentProblem(comment);
+    if (problem) return Promise.reject(new Error(problem));
+    return rpc<string>("review_create", { p_booking: booking, p_rating: rating, p_comment: comment });
+  },
   myReviews: async (me: string) =>
     list(
       (await supabase
