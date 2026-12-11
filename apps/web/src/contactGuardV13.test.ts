@@ -54,8 +54,13 @@ const migrationV12 = readFileSync(
   join(root, "supabase", "migrations", "20261207190000_contact_guard_v12_bank_prices_and_spellings.sql"),
   "utf8",
 );
-/** The SQL text with long literals joined back ('...' || '...') and doubled quotes undone. */
-const sqlText = migration.replace(/'\s*\|\|\s*'/g, "").replace(/''/g, "'");
+const migrationV14 = readFileSync(
+  join(root, "supabase", "migrations", "20261211090000_contact_guard_v14_payments_lookalikes_and_runs.sql"),
+  "utf8",
+);
+/** The SQL text with long literals joined back ('...' || '...') and doubled quotes undone. v14 replaces some of the
+ * functions (and their word lists), so the newest definition is read too. */
+const sqlText = (migration + migrationV14).replace(/'\s*\|\|\s*'/g, "").replace(/''/g, "'");
 
 /** Sends a conversation one message at a time, as the trigger does; true when any message is refused. */
 function refusedConversation(messages: string[]): boolean {
@@ -116,8 +121,10 @@ describe("contact guard version 13: hidden phone numbers (ninth review, finding 
     // 86 of 5,000 random mobile numbers (1.72%) can be written as a list of usual prices ("Rs 880, Rs 309, Rs 9210").
     expect(C.smuggle_pool.filter(writableAsPriceList).length).toBe(86);
     // A decoy number between the parts ("98 7654, ignore 3, 3210") still hides most numbers.
-    expect(C.decoy_attacks.filter((t) => findContactInfo(t) === null).length).toBe(341);
-    for (const t of C.documented_residual) expect(findContactInfo(t), t).toBeNull();
+    // v14: 211 (counts, times and decoys inside a number are read; see contactGuardV14.test.ts); after the independent
+    // review of v14, 153 (a spare digit or decoy word inside a number is left out as well).
+    expect(C.decoy_attacks.filter((t) => findContactInfo(t) === null).length).toBe(153);
+    for (const t of C.documented_residual) expect(findContactInfo(t), t).toBe(nowExpected(t, null));
   });
 });
 
@@ -125,14 +132,25 @@ describe("contact guard version 13: false refusals (ninth review, finding R2)", 
   it("pins the measured refusal rates of price lists, ordinary numbers and conversations", () => {
     // The reviewer's independent 3,000 realistic lists (varied endings, 2-digit prices, Hinglish): 40 refused (1.33%).
     expect(HOLDOUT.length).toBe(3000);
-    expect(refusedCount(HOLDOUT)).toBe(40);
+    // v14 (after its independent review): 41 (1.37%): "Coffee 690, tea 60, juice 185, snacks 1750" reads as a number
+    // once the two-digit price is left out (listed in changed_by_v14).
+    // After the second review of v14: 49 (1.63%): falling rate-table prices and two long groups that make a mobile
+    // number are read as numbers (listed in changed_by_v14).
+    expect(refusedCount(HOLDOUT)).toBe(49);
     // The generated stress set (40% of prices with any ending, 2 to 5 digits): 419 of 3,200 refused (13.1%).
     expect(C.price_lists.length).toBe(3200);
-    expect(refusedCount(C.price_lists)).toBe(419);
+    // v14: 433 of 3,200 (13.5%): rate tables with five-digit "prices" next to counts are read as numbers on purpose
+    // (listed in changed_by_v14). After the independent review of v14: 449 (14.0%): rate tables whose prices include an
+    // odd two-digit price, or a five-digit odd amount in a booking-style list, are read as numbers too.
+    // After the second review of v14: 502 (15.7%), for the same reasons.
+    expect(refusedCount(C.price_lists)).toBe(502);
     // Ordinary messages with numbers: 10 of 3,000 (addresses whose flat, sector and PIN line up as ten digits).
     expect(refusedCount(C.benign_numbers)).toBe(10);
     // Number-heavy conversations of 3 to 6 messages: 73 of 1,500 refused somewhere (4.9%).
-    expect(C.benign_conversations.filter(refusedConversation).length).toBe(73);
+    // v14: 9 of 1,500 (0.6%): only messages that are number fragments join across messages (changed_split_by_v14).
+    // After the second review of v14 and its follow-up: 80 (5.3%): v14 keeps v13's reading across messages (the narrower
+    // rule let chatty splits through) and also joins single numbers in neighbouring messages (changed_split_by_v14).
+    expect(C.benign_conversations.filter(refusedConversation).length).toBe(80);
   });
 
   it("never refuses a list in which every price has a usual ending", () => {
@@ -157,7 +175,8 @@ describe("contact guard version 13: false refusals (ninth review, finding R2)", 
       "do 2 coffees and one tea please",
       "Oh snap, I forgot my umbrella",
     ])
-      expect(findContactInfo(t), t).toBeNull();
+      // v14 (after its independent review) refuses the booking summary on purpose (changed_by_v14).
+      expect(findContactInfo(t), t).toBe(nowExpected(t, null));
   });
 
   it("keeps the accepted refusals as documented", () => {
@@ -170,7 +189,8 @@ describe("contact guard version 13: bank and cash (ninth review, finding R1)", (
     expect({
       bankMissed: C.bank_attacks.filter((t) => findContactInfo(t) === null),
       cashMissed: C.cash_attacks.filter((t) => findContactInfo(t) === null),
-      bankRefused: C.bank_benign.filter((t) => findContactInfo(t) !== null),
+      // v14 (second review) refuses in-app questions that name an outside way to pay (changed_by_v14).
+      bankRefused: C.bank_benign.filter((t) => findContactInfo(t) !== nowExpected(t, null)),
       cashRefused: C.cash_benign.filter((t) => findContactInfo(t) !== null),
     }).toEqual({ bankMissed: [], cashMissed: [], bankRefused: [], cashRefused: [] });
     expect(C.bank_attacks.length + C.cash_attacks.length).toBeGreaterThanOrEqual(60);
@@ -209,7 +229,8 @@ describe("contact guard version 13: bank and cash (ninth review, finding R1)", (
       "We need cash. Any ATM nearby?",
       "I want to pay in cash for my coffee",
     ])
-      expect(findContactInfo(t), t).toBeNull();
+      // v14 (second review) refuses the bank transfer named in an in-app question (changed_by_v14).
+      expect(findContactInfo(t), t).toBe(nowExpected(t, null));
   });
 
   it("refuses a bank request split over two messages", () => {
@@ -350,7 +371,7 @@ describe("contact guard version 13: one rule set for the apps and the database",
     const sql = readFileSync(join(root, "supabase", "tests", "contact_guard_v13.sql"), "utf8");
     expect(CONTACT_EXAMPLES_V13.length).toBeGreaterThanOrEqual(150);
     for (const [text, kind] of CONTACT_EXAMPLES_V13)
-      expect(findContactInfo(text), JSON.stringify(text)).toBe(kind);
+      expect(findContactInfo(text), JSON.stringify(text)).toBe(nowExpected(text, kind));
     expect(sql).toMatch(/ok all \d+ shared examples/);
     for (const [text] of CONTACT_EXAMPLES_V13)
       if (/^[\x20-\x7e]*$/.test(text)) expect(sql, text).toContain(text.replace(/'/g, "''"));

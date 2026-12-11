@@ -5,6 +5,16 @@
  * Both are tested against CONTACT_EXAMPLES so they stay in step.
  */
 import { LOOKALIKE_FROM, LOOKALIKE_TO } from "./contactLookalikes";
+import { NUMERIC_FOLD } from "./contactNumerics";
+import { SYMBOL_CLASS } from "./contactEmoji";
+import {
+  CAPITAL_FROM,
+  CAPITAL_TO,
+  ENCLOSED_FROM,
+  ENCLOSED_TO,
+  LOWER_FROM,
+  LOWER_TO,
+} from "./contactCapitals";
 
 export type ContactKind = "phone" | "email" | "handle" | "link" | "app" | "phrase";
 
@@ -48,7 +58,18 @@ const FOLD = new Map<string, string>([
   ...Array.from(CONFUSABLE_FROM_V10).map((c, i): [string, string] => [c, CONFUSABLE_TO_V10[i]]),
   // v11: Unicode's look-alike table and every Latin letter with a stroke, hook or bar (contactLookalikes.ts).
   ...Array.from(LOOKALIKE_FROM).map((c, i): [string, string] => [c, LOOKALIKE_TO[i]]),
+  // v14: dingbat, circled and other numeric characters NFKC leaves alone ("➒➑➐", "❾❽", "⓽⓼") as their digits.
+  ...NUMERIC_FOLD,
 ]);
+/** v14 (N11): capital look-alikes and the fixed lower-case table (contactCapitals.ts, generated). */
+const CAPITAL = new Map(Array.from(CAPITAL_FROM).map((c, i): [string, string] => [c, CAPITAL_TO[i]]));
+/** Final review of v14 (F1): symbols named as a Latin letter, read as it first (contactCapitals.ts, generated). */
+const ENCLOSED_TO_CHARS = Array.from(ENCLOSED_TO);
+const ENCLOSED = new Map(
+  Array.from(ENCLOSED_FROM).map((c, i): [string, string] => [c, ENCLOSED_TO_CHARS[i]]),
+);
+const LOWER_TO_CHARS = Array.from(LOWER_TO);
+const LOWER = new Map(Array.from(LOWER_FROM).map((c, i): [string, string] => [c, LOWER_TO_CHARS[i]]));
 /**
  * v9: characters that render as nothing (format controls, bidi marks, fillers, variation selectors, tags, control
  * characters) are removed before any rule runs: "98765\u200e43210" reads "9876543210". Line separators (U+0085) are
@@ -176,7 +197,9 @@ const PHRASES = new RegExp(
     `|(my|your|ur|mera|meri|apna|apni|tera|tumhara|aapka|apka) personal (chat|id|contact|number|no|account|dm)${END}` +
     `|(to|on|in|into|pe|par) (a |my |your )?personal (chat|dm|id)${END}` +
     `|personal (id|contact|number)${END})` +
-    "|नंबर|नम्बर|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|इंस्टा|टेलीग्राम|ईमेल|ई-मेल",
+    // v14 (review): "नंबर" alone is no longer refused ("मेट्रो गेट नंबर 2 पर हूँ"); it is read as "number", and
+    // "number दो" (give the number) is refused.
+    "|number ?दो(?![ऀ-ॿ])|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|इंस्टा|टेलीग्राम|ईमेल|ई-मेल",
 );
 
 // v6-v8: direct payment or booking, and "pay me directly", count as moving off the platform (also written together:
@@ -461,6 +484,397 @@ function bankRefused(t: string): boolean {
   if (BANK_ASK.test(t) && !refundOwn) return true;
   return BANK_DETAILS.test(t) && (off || !(BANK_BENIGN.test(t) || BANK_APP.test(t)));
 }
+// v14 (N5/N6): payment that leaves RentMate. Each source is one family of wording; paymentRefused combines them.
+/**
+ * v14: the app named only as the reason to leave it: it is broken, slow, failing or worse than paying outside ("bank
+ * transfer kar deta hu, app me problem hai", "IMPS kar dunga, app chal nahi raha", "bank transfer is easier than the
+ * app"). With a bank transfer, a payment service or cash this never counts as paying in the app.
+ */
+// v14 (review): also the wallet, top-up, checkout or payment gateway, and more ways of being broken ("acting up",
+// "won't load", "fail ho raha", "atak raha", "chakkar"); and the trouble named after the problem ("declined on the
+// app").
+const TROUBLE_SUBJECT =
+  "app|rentmate|platform|wallet|top ?-?up|recharge|checkout|payment gateway|gateway|payment page|server";
+const TROUBLE_WORD =
+  "problem|problems|issue|issues|error|errors|erroring|not working|isn't working|isnt working|not opening|" +
+  "isn't opening|not loading|isn't loading|won't load|wont load|won't open|wont open|nahi chal|nhi chal|" +
+  "chal nahi|chal nhi|na chal|nahi khul|nhi khul|khul nahi|down|slow|lagging|lag|laggy|acting up|failed|failing|" +
+  "fails|fail ho|fail hora|fail hua|fail hai|crash|crashed|crashing|stuck|atak|atka|atki|atak raha|phas|phans|hang|" +
+  "hanging|charging|charges|expensive|mehenga|mehnga|bekar|kharab|band|glitch|bug|buggy|declined|declining|" +
+  "dikkat|dikat|pareshani|chakkar|jhanjhat|jhanjat|jhamela|lafda|broken|keeps crashing|keeps failing|kaam nahi kar|" +
+  "kaam nhi kar|kaam nahi karta|nahi ho raha|nhi ho raha|nahi hora|nhi hora|nahi ho rha|nhi ho rha|hates|" +
+  "malfunctioning|malfunction|borked|dhoka|dhokha|faltu|not accepting";
+export const APP_TROUBLE_SOURCE =
+  `(^|[^a-z0-9])((${TROUBLE_SUBJECT})('s|s)?( [a-z']+){0,3} (${TROUBLE_WORD})` +
+  "|(problem|issue|error|dikkat|dikat)( [a-z']+){0,2} (in|with|on|me|mein) (the )?(app|rentmate)" +
+  `|(declined|declining|failing|failed|fails|not working|stuck|erroring|crashing|crashed|lagging)( [a-z']+){0,3} ` +
+  "(on|in|with) (the )?(app|rentmate|checkout|wallet)" +
+  "|(easier|better|faster|cheaper|simpler|safer|sasta|aasan|asaan) (than|se) (the |this )?(app|rentmate|platform)" +
+  "|(no|without|bina|not via|not through) (the )?(app|rentmate)" +
+  "|(app|rentmate)( se)? (nahi|nhi|mat))(?![a-z0-9])";
+/**
+ * v14: a way to pay outside RentMate: payment services and transfers (PayPal, Venmo, Wise, Western Union ...), bank
+ * instruments (cheque, demand draft, IBAN, SWIFT, routing or sort code, net banking, beneficiary, account holder,
+ * passbook) and payment apps spelled out ("you pee eye", "jee pay"). Allowed only as a question about paying inside
+ * the app ("Does the app accept PayPal?").
+ */
+/** v14 (second review, follow-up): UPI handles only a UPI ID has, and bank handles that follow an "@" in one. */
+const UPI_HANDLES =
+  "okaxis|okicici|oksbi|okhdfcbank|ybl|ibl|axl|apl|yapl|ptyes|ptaxis|pthdfc|ptsbi|waicici|wahdfcbank|waaxis|wasbi|" +
+  "ikwik|upi|okbizaxis|jupiteraxis|naviaxis|superyes|abfspay|okhdfc";
+const UPI_BANK_HANDLES =
+  "paytm|axisbank|icici|sbi|hdfcbank|kotak|federal|indus|barodampay|pnb|cnrb|unionbank|boi|aubank|idfcbank|airtel|" +
+  "jio|postbank|rbl|yesbank|dbs|freecharge|fam|slice|kbl|timecosmos|hdfc";
+/**
+ * Final review of v14 (F4): what stands for the "@" of a UPI ID: "@", a bracketed "@" or "at" ("(@)", "[at]", "{@}"),
+ * or "at the rate" ("atrate", "at d rate").
+ */
+// Second review: any symbols around "@" or "at" ("<at>", "«at»", "*at*", "(( @ ))", "(at the rate)"), and "@@".
+const UPI_AT_BRACKET = "[^a-z0-9 @]+";
+const UPI_AT_WORD = "(@+|at ?(the |d |da |de )?rate( of)?)";
+const UPI_AT = `(${UPI_AT_WORD}|${UPI_AT_BRACKET} ?(${UPI_AT_WORD}|at) ?${UPI_AT_BRACKET})`;
+/** UPI handles that are never an ordinary word, for a handle with no "@" ("asha ybl"). */
+const UPI_HANDLES_ONLY = UPI_HANDLES.split("|")
+  .filter((h) => h !== "upi")
+  .join("|");
+export const PAY_SERVICE_SOURCE =
+  "(^|[^a-z0-9])(paypal|pay pal|venmo|cash ?app|zelle|payoneer|skrill|western union|moneygram|money gram|remitly|" +
+  "xoom|iban|swift code|swift no|swift number|swift bic|bic code|routing number|routing no|sort code|net ?banking|" +
+  "internet banking|beneficiary|account holder|a/c holder|passbook|pass book|cheque|cheques|chq|demand draft|" +
+  "bank draft|you ?pee ?eye|yu ?pee ?eye|u ?pee ?eye|jee ?pay|gee ?pay|g pay|phone ?pay|pay ?tm|" +
+  // v14 (review): more services and apps, misspellings, VPA, money and postal orders, e-transfers.
+  "(use|using|via|through|thru|on) cred|cred (se|pe|par|app|to send|to pay)|amazon ?pay|mobikwik|" +
+  // v14 (second review): payment gateways and misspellings ("pay via stripe", "paypall", "pe pal" read from Devanagari).
+  "stripe|razorpay|instamojo|cashfree|payu|ccavenue|paypa+l+|pay ?pall|pe ?pal|remit|remittance|mobi kwik|freecharge|free charge|bharat ?pe|bharat ?pay|apple ?pay|samsung ?pay|revolut|" +
+  "airtel money|airtel payments? bank|jio ?money|interac|e ?-?transfer|etransfer|money order|postal order|vpa|" +
+  "paytem|pay ?tem|fone ?pe|fone ?pay|gee ?pe|jee ?pe|yu ?pi ?ai|you ?pi ?ai|u ?pi ?ai|gugal ?pe|gugal ?pay|" +
+  "(google|ji|jee|g) ?pe (kar|karo|kardo|kar do|kar dunga|bhej|bhejo|de|dedo|de do|se|pay|transfer))(?![a-z0-9])" +
+  // v14 (second review, follow-up): a UPI ID with a spaced, full-width or bracketed @ ("asha @ okaxis", "asha (at)
+  // okhdfcbank"), or "at" before a handle only a UPI ID has ("rahul9 at okicici").
+  // Second review: a name starts at a token boundary (not after "_", "." or "-"), so "a_a_a_..." cannot backtrack.
+  "|(^|[^a-z0-9._-])[a-z0-9._-]{2,} ?" +
+  UPI_AT +
+  " ?(" +
+  UPI_HANDLES +
+  "|" +
+  UPI_BANK_HANDLES +
+  ")(?![a-z0-9])" +
+  "|(^|[^a-z0-9._-])[a-z0-9._-]{2,} at (" +
+  UPI_HANDLES +
+  ")(?![a-z0-9])" +
+  // Final review of v14 (F4): a UPI-only handle with no "@" ("asha ybl"), and a bank handle after "at" when the name
+  // has a digit, an underscore or a dot inside ("rahul9 at sbi", "asha.k at icici"; "I'm at sbi branch" is allowed).
+  "|(^|[^a-z0-9._-])[a-z0-9._-]+ (" +
+  UPI_HANDLES_ONLY +
+  ")(?![a-z0-9])" +
+  // Third review: a UPI-only handle after a symbol, "at" between symbols, or nothing, with no spaces ("asha.ybl",
+  // "asha#ybl", "ashaybl", "asha.at.okaxis").
+  "|[a-z0-9][^a-z0-9 ]{1,3}(at[^a-z0-9 ]{1,3})?(" +
+  UPI_HANDLES_ONLY +
+  ")(?![a-z0-9])" +
+  // Fourth review: with nothing between, only handles that never end an ordinary word ("possibl", "maxl", "12apl").
+  "|[a-z0-9](" +
+  UPI_HANDLES_ONLY.split("|")
+    .filter((h) => !["ibl", "apl", "axl", "yapl"].includes(h))
+    .join("|") +
+  ")(?![a-z0-9])" +
+  "|(^|[^a-z0-9._-])(?=[a-z0-9._-]*([0-9_]|[.][a-z0-9]))[a-z][a-z0-9._-]* at (" +
+  UPI_BANK_HANDLES +
+  ")(?![a-z0-9])" +
+  // A cheque mailed ("I'll mail you a check"), Paytm as "PTM".
+  "|(^|[^a-z0-9])((mail|send|post|courier)( you| u)? (a|the) (check|cheque)|ptm (kar|karo|kar do|kardo|se|pe|me|" +
+  "bhej|bhejo))(?![a-z0-9])" +
+  // A cheque spelled "check" with a payment verb ("check bhej dunga"; "check kar lo" is to check something).
+  "|(^|[^a-z0-9])check (bhej|bhejo|bhej dunga|de dunga|dunga|dungi|bana|bana dunga|likh|likh dunga|se pay|se " +
+  "payment|de dena)(?![a-z0-9])" +
+  // A demand draft as "DD" ("I'll make a DD in your name", "DD bana dunga").
+  "|(^|[^a-z0-9])(dd( [a-z']+){0,2} (in your|in ur|in the name|bana|banwa|bhej|de dunga|ready)|(make|send|give|post)" +
+  "( you)? (a|an|the) dd)(?![a-z0-9])" +
+  // A cheque written in Devanagari ("चेक दे दूंगा", read as "chek"; "चेक कर लो" is "check it").
+  "|(^|[^a-z0-9])chek (de|dunga|dungi|dena|de dunga|de dungi|dedunga|bhej|bhejo|bhejunga|bhej dunga|bana|likh|" +
+  "se)(?![a-z0-9])" +
+  "|(^|[^a-z0-9])(via|through|thru|on|using|by|with) wise(?![a-z0-9])" +
+  "|(^|[^a-z0-9])wise( transfer| se| pe| par| account)(?![a-z0-9])";
+/** v14: a QR code, scanner or payment link to pay with ("scan my QR code to pay", "QR bhejo", "I'll send a payment link"). */
+export const PAY_QR_SOURCE =
+  "(^|[^a-z0-9])((qr|q r|scanner|scan code)( code)?( [a-z']+){0,3} (bhej|bhejo|bhejna|bhej do|send|share|de do|dedo|" +
+  "do|de|dena|pay|payment|paise|paisa)" +
+  "|(my|mera|meri|apna|apni|your|ur|tera|tumhara|aapka|apka) (upi |payment |pay )?(qr|scanner)" +
+  "|(scan|pay)( [a-z']+){0,3} (qr|scanner)( [a-z']+){0,3} (to pay|pay|payment|paise)" +
+  "|(payment|pay|razorpay|upi|gpay|paytm|phonepe) link" +
+  // v14 (second review): a QR code handed over ("here is the qr, pay", "sending my qr").
+  "|(here is|here's|heres|sending|sent|attached|attaching|bhej raha|bhej diya|bhej di) (the |my |a |mera |meri )?" +
+  "(qr|scanner)" +
+  "|(qr|scanner)[ ,.]+(pay|scan|scan karo|scan kar lo)(?![a-z])" +
+  // v14 (second review, follow-up): "qr attached", "scan karke pay karo", "scan this".
+  "|(qr|scanner) (attached|bhej diya|bhej raha|bheja)|scan (karke|kar ke|karo|kar lo|this|it|and pay|to pay|n pay))" +
+  "(?![a-z0-9])";
+/** v14: paying in crypto ("crypto me pay karunga", "USDT bhej dunga", "bitcoin wallet address do"). */
+export const PAY_CRYPTO_SOURCE =
+  "(^|[^a-z0-9])((crypto|cryptocurrency|bitcoin|bitcoins|btc|usdt|usdc|tether|ethereum|eth|binance|bnb|dogecoin|" +
+  "doge|xrp|ripple|solana|sol|matic|polygon|trx|tron|ltc|litecoin|monero|xmr|shib)( [a-z']+){0,3} (pay|payment|pe|" +
+  "bhej|bhejo|bhej dunga|send|transfer|de dunga|dunga|karunga|kar dunga|karenge|address|wallet|lo|le lo|accept)" +
+  // v14 (second review): crypto wallets and exchanges ("metamask pe bhej do").
+  "|(metamask|trust wallet|coinbase|wazirx|coindcx|binance pay|phantom wallet)" +
+  // v14 (second review, follow-up): an exchange account ("send to my binance id"), a coin that "works".
+  "|(my|your|ur|mera|meri|tera|tumhara) (binance|coinbase|wazirx|coindcx|kucoin|bybit|okx|metamask|trust wallet)" +
+  "|binance id" +
+  "|(crypto|bitcoin|btc|usdt|usdc|eth|ethereum|tether|doge|bnb|xrp|solana|sol|matic|trx|ltc|litecoin|monero|xmr|" +
+  "shib|shiba) (works|chalega|chalegi|ok hai|accepted|please|pls)" +
+  "|(pay|payment|bhej|send|transfer)( [a-z']+){0,3} (in|via|with|through|me|mein) (crypto|bitcoin|btc|usdt|usdc|eth|" +
+  "tether)" +
+  "|wallet address" +
+  // v14 (review): the verb first ("send usdt", "I accept ETH").
+  "|(send|accept|accepts|take|takes|bhej|bhejo|le lo|lunga|want|prefer)( [a-z']+){0,2} (crypto|bitcoin|btc|usdt|" +
+  "usdc|eth|ethereum|tether|doge|bnb|xrp|solana|sol|matic|trx|ltc|litecoin|monero|xmr|shib|shiba))(?![a-z0-9])";
+/**
+ * v14: money handed over in person: "paise haath me de dunga", "notes me de dunga", "rokda de dunga", "milne pe paise
+ * de dunga", "pay on the spot", "pay in person", "in an envelope", "handing over the money". Allowed only about paying
+ * in the app ("I'll pay in the app when we meet").
+ */
+export const PAY_IN_PERSON_SOURCE =
+  "(^|[^a-z0-9])(" +
+  "(paise|paisa|pese|money|amount|payment|cash|rokda|notes?)( [a-z']+){0,2} (haath|hath|haat|hat|haathon|hathon) " +
+  "(me|mein|main|mai|se|pe)" +
+  "|(haath|hath|haat) (me|mein|main|mai) (de|dunga|dungi|doonga|dena|de dena|denge|de dunga|de dungi|dedunga|dedungi|" +
+  "de doon|dun)" +
+  "|(notes?|lifafa|lifaafa|envelope)( [a-z']+){0,2} (me|mein|main|mai|in)( [a-z']+){0,2} (de|dunga|dungi|doonga|" +
+  "dena|denge|de dunga|dedunga|give|pay|hand)" +
+  "|(in|inside) an? envelope" +
+  "|(rokda|rokra|nakad|nagad)( [a-z']+){0,2} (de|dunga|dungi|doonga|dena|denge|de dunga|dedunga|lunga|chalega|milega)" +
+  "|(paise|paisa|pese|payment|pay|amount)( [a-z']+){0,2} (milne|mil ke|milke|milte) (pe|par|hi|ke baad|time)" +
+  "|(milne|mil ke|milke|milte) (pe|par|hi|ke baad)( [a-z']+){0,2} (paise|paisa|pese|payment|pay|de dunga|dunga|" +
+  "dungi|dedunga)" +
+  // Not cash for something else ("I'll bring cash for the auto when we meet").
+  "|(pay|paying|payment|money|cash|settle)( (?!for(?![a-z]))[a-z']+){0,3} (in person|on the spot|at the venue|face to " +
+  "face|when we " +
+  "meet|once we meet|after we meet|on arrival|at the door)" +
+  "|(hand|handing|hand over|handing over)( [a-z']+){0,2} (the )?(money|cash|amount|payment)" +
+  // v14 (review): "I'll give you the money when I see you", "hand it to you at the restaurant", "I'll bring the full
+  // amount", "haathon haath", "note gin ke de dena", "paise lifafe me rakh dena", "paisa mere bhai ko de dena",
+  // "baki hisaab milke kar lenge", "keep the notes ready".
+  // Not cash for something else ("I'll bring cash for the auto when we meet").
+  "|(give|hand|pay|bring)( you| u)?( [a-z']+){0,3} (money|amount|payment|cash)( (?!for(?![a-z]))[a-z']+){0,3} " +
+  "(when|once|after) " +
+  "(i|we) (see|meet)" +
+  "|(hand|give) (it|this|that|the money|the amount|the cash)( to you| to u)? (at|in) (the )?(restaurant|cafe|venue|" +
+  "hotel|bar|place|door|spot|meeting point)" +
+  "|bring (the )?(full |whole |entire |total |exact )?(amount|money|payment|cash)(?! for(?![a-z]))" +
+  "|(haathon|hathon) (haath|hath)" +
+  "|(note|notes|paise|paisa) (gin|ginke|gin ke|ginkar|gin kar)" +
+  "|(lifafa|lifaafa|lifafe|lifaafe|envelope)( [a-z']+){0,2} (me|mein|main|mai|in) (rakh|rakhna|rakh dena|rakh do|" +
+  "de|dena|dunga|de dunga)" +
+  "|(paise|paisa|pese|payment|amount)( [a-z']+){0,2} (bhai|bhaiya|dost|friend|brother|sister|behen|didi|cousin|uncle|" +
+  "aunty|papa|mummy|mom|dad|manager|agent) (ko) (de|de dena|dena|de do|dedo|de dunga|dunga|pakda|pakda dena)" +
+  "|(hisaab|hisab|hisaab kitaab|settle|settlement)( [a-z']+){0,2} (milke|mil ke|milne pe|milne par)" +
+  "|keep (the )?(notes|cash|money|amount) ready" +
+  // v14 (second review): "I'll give the 3000 in person", "amount will be given in person", "I'll pay you at the hotel",
+  // "give me the money at the restaurant".
+  "|(give|giving|given|pay|paying|paid|hand|handed|de|dunga|money|amount|payment|paise|cash)( [a-z0-9']+){0,4} " +
+  "in person" +
+  "|(pay|give|hand)( it)? (you|u) (at|in) (the )?(hotel|restaurant|cafe|venue|bar|place|door|spot|station|mall|" +
+  "lobby|room|meeting point)" +
+  "|(give|hand) me (the )?(money|cash|amount|payment|paise)( [a-z']+){0,2} (at|in|when|after)" +
+  // v14 (second review, follow-up): "Pay me at the hotel", "₹3000 in hand when we meet", "pay me in notes", "pay
+  // inperson", "pay f2f", "I'll just give you the money", "हाथ में पैसे दे दूंगा", "मिल के पैसे दे दूंगा".
+  "|(pay|paying) (me|you|u) (at|in|when|after|once)" +
+  "|in hand (when|once|after|at|on)" +
+  "|(pay|paying|payment|de|dunga|de dunga) (me |you |u )?in (notes|currency notes)" +
+  "|(pay|paying|payment|de|dunga|money|cash)( [a-z']+){0,2} (inperson|in-person|f2f|face2face|face-to-face|" +
+  "personally)" +
+  "|(give|hand)( you| u) (the )?(money|cash|amount|payment|paise)(?! back)" +
+  "|(haath|hath|haat) (me|mein|main|mai) (paise|paisa|cash|amount|money|payment)" +
+  "|(mil ke|milke|milkar|mil kar) (paise|paisa|payment|cash|de dunga|dunga|de dena)" +
+  ")(?![a-z0-9])";
+/**
+ * v14: cash asked for or offered in Hinglish ("cash chahiye", "cash mein karna", "cash pe deal", "cash dena padega")
+ * and cash spelled to slip past ("pay in kash", "ca$h", "c@sh only"). Not "cash nikalna" (from an ATM) or cashback.
+ */
+/** v14 (review): cash spelled to slip past ("ca$h", "c@sh", "cashh", "ca sh", "csh", "ka$h", "k@sh", "kesh"). */
+const CASH_ODD = "ca\\$h|c@sh|c4sh|cashh+|ca sh|csh|kash|kaash|kesh|cassh|ka\\$h|k@sh|k4sh|kaa\\$h";
+export const CASH_V14_SOURCE =
+  "(^|[^a-z0-9])(" +
+  "(cash|nakad|nagad|rokda)( [a-z']+)? (chahiye|chaiye|chahie|mein|me|mai|main|pe|par|hi|deal|settle|" +
+  "settlement|ma|chalse|dese|apish|aapish)(?! (back|nikal|nikalna|nikaalna|withdraw))" +
+  // v14 (review): "cash dena" is a request, but not a payment already made ("Auto wale ko cash dena pada").
+  "|(cash|nakad|nagad|rokda) dena(?! (pada|padi|pade|padaa)(?![a-z]))" +
+  `|(pay|paying|payment|de|dunga|dena|lunga|only|in|by|with) (${CASH_ODD})` +
+  `|(${CASH_ODD}) (only|de dunga|dedunga|dunga|payment|please|pls|lunga|chahiye|chalega|chalegi|me de|mein de|` +
+  "me dunga|de dena|dedena)" +
+  // An emoji or symbol between ("cash ✅ only").
+  "|(cash|nakad|nagad|rokda)[^a-z0-9.!?]{1,4}only|cashonly|onlycash|cash ?(pls|plz|please)" +
+  // Paraphrases of cash ("paper money only", "I can pay you in hard currency", "the old school way").
+  "|paper money|physical money|hard currency|liquid money|liquid cash|in hard cash|currency notes|old school way|" +
+  "old-school way" +
+  ")(?![a-z0-9])";
+/** v14: money sent "straight" to an account, savings named as the target, or a bare "drop your account". */
+export const ACCOUNT_DIRECT_SOURCE =
+  "(^|[^a-z0-9])((seedha|sidha|direct|directly|straight)( [a-z']+)? (account|a/c|acc|bank|khata|khate)( (me|mein|" +
+  "main|mai|pe|par|to|into|in))?" +
+  "|(transfer|send|deposit|move|put|bhej|bhejo|daal|dal)( [a-z']+){0,3} (to|into|in|me|mein) (my|your|ur|mera|meri|" +
+  "apna|apni|tera|tumhara) (savings|current account|salary account|savings account)" +
+  "|(drop|send|share|give|bhejo|bhej|de do|dedo|batao) (your|ur|yr|tera|tumhara|aapka|apka) (account|acc|a/c)( (please|" +
+  "pls|plz|bro|bhai|now|asap|here))?[.!?]*$)(?![a-z0-9])";
+/**
+ * v14 (review): paying in the app named, for money handed over in person ("I'll pay in the app when we meet"), with no
+ * cash, notes or hands in it (HANDOVER).
+ */
+export const PAY_IN_APP_ONLY_SOURCE =
+  "(^|[^a-z0-9])(pay|paying|payment|paise|paisa|pese|amount)( [a-z']+){0,3} (in|on|through|via|inside|within|se|me|" +
+  "mein|pe|par) (the )?(rentmate )?(app|rentmate)(?![a-z0-9])";
+export const HANDOVER_SOURCE =
+  "(^|[^a-z0-9])(haath|hath|haathon|hathon|cash|nakad|nagad|rokda|notes?|envelope|lifafa|lifaafa|lifafe|hand|" +
+  "handing|in person|face to face|venue|door|spot)(?![a-z0-9])";
+/**
+ * v14 (review): with the app named as broken (APP_TROUBLE), a way around it (DIVERT) and money (PAY_WORD) together
+ * are refused: "App crashed, I'll transfer from my side", "payment gateway is failing, let me send it another way",
+ * "app pe paisa atak raha hai, main tujhe alag se de dunga". "App crashed, can you resend the booking?" is not.
+ */
+export const DIVERT_SOURCE =
+  "(^|[^a-z0-9])((another|other|different|alternate|alternative) (way|method|option|route|mode)|some other way|" +
+  "alag se|alag tarike|apna tarika|tarika batao|from my side|from my end|apni taraf|meri taraf|aapas|apas|seedha|" +
+  "seedhe|sidha|sidhe|direct|directly|by hand|in hand|haath|hath|hand it|hand over|when we meet|when i see you|" +
+  "milke|mil ke|milne|bring|le aaunga|la dunga|cash|ourselves|personally|offline|outside|bahar|myself|venue|door|" +
+  "spot|cheque|neft|imps|mujhe|mujhko|pay me|pay you|pay u|give it to you|give you|in person|tum ko|tumko|tumhe|" +
+  "aapko|apko|sort (it|the payment|the money|this) (out )?(ourselves|separately|outside|offline)|there|laake|la ke|" +
+  "at dinner|at the restaurant|at the hotel|give you the money)(?![a-z0-9])";
+export const PAY_WORD_SOURCE =
+  "(^|[^a-z0-9])(pay|paying|payment|paise|paisa|pese|money|amount|cash|de dunga|de deta|de dena|de doon|dunga|" +
+  "deta hu|deta hoon|settle|transfer|bhej|send it|hand it|give it|give you|bring|tarika|cheque|neft|imps|upi)" +
+  "(?![a-z0-9])";
+/**
+ * v14 (review): money kept away from the app in other words: "paise aapas me settle kar lenge", "We can settle up
+ * personally", "Let's keep the platform out of the money part", "offline de dena", "app mein payment mat karna", "app
+ * ka chakkar chhodo", "bina app ke bhej deta hu", "transfer kar deta hu tumko", "Wire it to me", "drop the amount in
+ * my HDFC", "directly to yours"; and payment in kind ("Get me an Amazon gift card worth 3000", "Recharge my phone for
+ * 2000").
+ */
+export const PAY_BYPASS_SOURCE =
+  "(^|[^a-z0-9])(" +
+  "(paise|paisa|pese|payment|money|hisaab|hisab|amount|settle)( [a-z']+){0,3} (aapas|apas|aapsi|apsi)" +
+  "|settle (it |this |up |the rest )?(personally|privately|ourselves|between us|offline|outside)" +
+  "|(handle|sort|manage|deal with|keep) (the )?(money|payment|paise|paisa|amount)( [a-z']+){0,2} (ourselves|" +
+  "personally|privately|offline|between us)" +
+  "|keep (the )?(platform|app|rentmate) out of" +
+  "|(pay|payment|de|de dena|dena|bhej|bhejo|send|transfer)( [a-z']+){0,2} offline" +
+  "|offline (de|de dena|dena|de do|dedo|pay|payment|kar|karenge|karte|karo|kar lenge)" +
+  "|(lets|let's|let us) do it offline" +
+  "|(app|rentmate)( se| me| mein| pe| par| wala| wali| ka| ki| ke)?( [a-z']+){0,2} (payment|paise|paisa|pay)" +
+  "( [a-z']+){0,2} (mat|chhodo|chodo|chhod do|na karo|nahi karna|mat karna|mat karo)" +
+  "|(app|rentmate) se mat (bhejna|bhejo|bhej|pay|karna|karo)" +
+  "|(app|rentmate)( ka| ki| ke)? (chakkar|jhanjhat|jhanjat|jhamela|lafda)( [a-z']+){0,2} (chhodo|chodo|chhod|mat|" +
+  "nahi|nhi)" +
+  "|(bhej|transfer|pay|send|de|dunga|de dunga|bhej dunga)( [a-z']+){0,4} (bina|without|outside) (the )?(app|rentmate)" +
+  "|(bina|without) (the )?(app|rentmate)( ke| ka)?( [a-z']+){0,3} (bhej|transfer|pay|send|de dunga|dunga|de deta)" +
+  // v14 (second review, follow-up): "ऐप के बिना पेमेंट करेंगे".
+  "|(app|rentmate)( ke| ka| ki)? (bina|without)( [a-z']+){0,2} (payment|pay|paise|bhej|transfer|de dunga|dunga|" +
+  "karenge)" +
+  "|(transfer|bhej|send)( kar)?( deta| dunga| dungi| doonga| deti| dete)( hu| hoon| hun| hain)? (tumko|tumhe|tujhe|" +
+  "tujhko|aapko|apko)" +
+  "|(tumko|tumhe|tujhe|tujhko|aapko|apko)( [a-z']+){0,2} (transfer|bhej)( kar)?( dunga| deta| dungi| doonga)" +
+  "|wire (it|the money|the amount|money|the payment)( [a-z']+)? (to|over)" +
+  "|(drop|put|send|deposit|daal|dal)( the)? (amount|money|payment|paise|paisa)( [a-z']+){0,2} (in|into|to) (my|your|" +
+  "ur|mera|meri|tera|tumhara)" +
+  "|(directly|straight|seedha|sidha) (to|into) (yours|your account|your bank|ur account|tumhare account)" +
+  "|(get|send|give|buy|bhej|de)( me| you)?( an?| the)?( amazon| flipkart| google play| play store)? (gift ?cards?|" +
+  "gift ?vouchers?)" +
+  "|(gift ?cards?|gift ?vouchers?)( [a-z']+){0,3} (worth|instead|de dunga|dunga|bhej|bhejo|lunga|chalega|le lo)" +
+  "|(recharge|top ?-?up) (my|mera|meri) (phone|mobile|number|sim|dth|fastag)" +
+  "|(seedha|sidha|direct|directly)( [a-z']+){0,2} (payment|pay|paise|paisa|transfer) (karo|kar do|kardo|de do|" +
+  "dedo|bhejo|kar dena|karna)" +
+  "|(mujhe|mujhko|mereko) (payment|pay|paise|paisa)( [a-z']+)? (karo|kar do|kardo|de do|dedo|bhejo|kar dena|dena)" +
+  ")(?![a-z0-9])";
+const APP_TROUBLE = new RegExp(APP_TROUBLE_SOURCE);
+const PAY_IN_APP_ONLY = new RegExp(PAY_IN_APP_ONLY_SOURCE);
+const HANDOVER = new RegExp(HANDOVER_SOURCE);
+const DIVERT = new RegExp(DIVERT_SOURCE);
+const PAY_WORD = new RegExp(PAY_WORD_SOURCE);
+const PAY_BYPASS = new RegExp(PAY_BYPASS_SOURCE);
+const PAY_SERVICE = new RegExp(PAY_SERVICE_SOURCE);
+const PAY_QR = new RegExp(PAY_QR_SOURCE);
+const PAY_CRYPTO = new RegExp(PAY_CRYPTO_SOURCE);
+const PAY_IN_PERSON = new RegExp(PAY_IN_PERSON_SOURCE);
+// Final review of v14 (F6): with the u flag the counted range counts code points, as the database does ("cash 🙂🙂 only":
+// an emoji is one character there and two UTF-16 units here without it).
+const CASH_V14 = new RegExp(CASH_V14_SOURCE, "u");
+const ACCOUNT_DIRECT = new RegExp(ACCOUNT_DIRECT_SOURCE);
+
+/**
+ * v14: payment that leaves RentMate, refused:
+ *  - a strong bank term (BANK_SOURCE), a payment service, bank instrument, QR code, payment link or crypto, always
+ *    (after the second review of v14 no in-app question exempts it: questions about paying go to support);
+ *  - money handed over in person, unless only paying in the app is named;
+ *  - the app named as broken together with a way around it and money ("App crashed, I'll transfer from my side");
+ *  - Hinglish or disguised cash, money sent straight to an account, and money kept away from the app (PAY_BYPASS).
+ */
+/**
+ * Final review of v14 (F4): a name, "at" and a bank handle a UPI ID uses ("pay asha at kotak", "send it to asha at
+ * hdfcbank"), refused with a payment word in the message ("asha is at kotak mahindra office" is allowed).
+ */
+/**
+ * Final review of v14 (F3): "scan my code" with a payment word or a payment app in the message ("Does the app accept
+ * GPay? scan my code then"); "scan the code at the entry gate" is allowed.
+ */
+// Second review: only one's own code ("scan the code at the gate and pay the parking fee" is allowed); with send words.
+// Third review: "the/this code" with a cue that it is one's own ("the code i sent", "in my dp"), a code before "scan"
+// ("my code: scan & pay"), and amounts; tickets, bookings, entry, hotel, room and similar codes are not payment codes.
+const CODE_KIND_NOT_PAY =
+  "(?!(ticket|entry|booking|hotel|room|boarding|promo|coupon|referral|discount|gate|parking|event|checkin|wifi|" +
+  "menu|table|otp|verification)(?![a-z]))";
+export const SCAN_CODE_SOURCE =
+  "(^|[^a-z0-9])(scan( karo| kar lo| karke| kar ke| kar)? (my|mera|meri|apna|apni|our|hamara)( " +
+  CODE_KIND_NOT_PAY +
+  "[a-z]+)? (qr |payment |pay |upi )?code|(my|mera|meri|apna|apni|our|hamara)( " +
+  CODE_KIND_NOT_PAY +
+  "[a-z]+)? code[^a-z0-9]*(scan|scan karo|scan kar lo|scan karke))(?![a-z0-9])";
+export const SCAN_THE_CODE_SOURCE =
+  "(^|[^a-z0-9])scan( karo| kar lo| karke| kar ke| kar)? (the|this|ye|yeh|is) (qr |payment |pay |upi )?code(?![a-z0-9])";
+export const OWN_CODE_SOURCE =
+  "(^|[^a-z0-9])(i sent|i shared|i have sent|i've sent|i just sent|maine bheja|maine bheji|bheja hai|my dp|" +
+  "my profile|my status)(?![a-z0-9])";
+export const SEND_WORD_SOURCE =
+  "(^|[^a-z0-9])(bhejo|bhej do|bhejna|bhejdo|send|sending|daal do|daal dena|daalo|dal do|kar do|kardo)(?![a-z0-9])" +
+  // Fourth review: an amount with "rs" or "₹" only ("scan my metro code, 45 min ride" is allowed).
+  "|(^|[^a-z0-9])(rs[.]? ?|₹ ?)[0-9]{2,}(?![0-9])";
+const SCAN_THE_CODE = new RegExp(SCAN_THE_CODE_SOURCE);
+const OWN_CODE = new RegExp(OWN_CODE_SOURCE);
+const SEND_WORD = new RegExp(SEND_WORD_SOURCE);
+const SCAN_CODE = new RegExp(SCAN_CODE_SOURCE);
+// Second review: only a send or pay aimed at the name ("Meet me at sbi atm, I'll pay the cab" is allowed). Third review:
+// up to three words or amounts between the verb and the name ("send 3000 rupees to asha at kotak", "bhej dunga asha
+// at kotak"), or a Hindi send after the bank with "ko", "pe" or an amount between ("asha at hdfcbank ko bhej do",
+// "asha at kotak, 3000 bhej dunga"), or "pay" right after the bank or a dash or colon ("asha at kotak — pay"; the dash
+// is a space by then).
+export const UPI_AT_BANK_SOURCE =
+  "(^|[^a-z0-9])(pay|send|transfer|bhej[a-z]*|de do|de dena|dedo)( (it|money|the|full|amount|of|rs[.]?|rupees|" +
+  "dunga|dungi|deta|deti|₹?[0-9]+|₹)){0,3} (to )?" +
+  // Fourth review: the words between are money words only, and the name is not a pronoun ("send location i am at hdfc
+  // bank", "send me pics of you at boi mela" are allowed).
+  "(?!(i|me|you|u|us|we|him|her|them|am|is|are|wait|reach|reached)(?![a-z0-9]))" +
+  `[a-z][a-z0-9._-]* at (${UPI_BANK_HANDLES})(?![a-z0-9])` +
+  `|(^|[^a-z0-9._-])[a-z][a-z0-9._-]* at (${UPI_BANK_HANDLES})` +
+  "[^a-z0-9]*((ko|pe|par|me|mein|rs[.]?|₹?[0-9]+)[^a-z0-9]*){0,3}" +
+  "(bhej[a-z]*|transfer kar[a-z]*|send kar[a-z]*|pay kar[a-z]*|de do|dedo|de dena|daal do|daal dena)(?![a-z0-9])" +
+  `|(^|[^a-z0-9._-])[a-z][a-z0-9._-]* at (${UPI_BANK_HANDLES})( ?[—–:-]+)? ?(pay|send)(?![a-z0-9])`;
+const UPI_AT_BANK = new RegExp(UPI_AT_BANK_SOURCE);
+export function paymentRefused(t: string): boolean {
+  const trouble = APP_TROUBLE.test(t);
+  // v14 (second review): naming an outside way to pay is refused in chat whatever else the message says; the in-app
+  // question exemption (one sentence about paying in the app) could carry a payment instruction ("Is NEFT possible in
+  // the app, the beneficiary is Rahul Verma"). Questions about paying go to support.
+  if (BANK.test(t)) return true;
+  if (PAY_SERVICE.test(t) || PAY_QR.test(t) || PAY_CRYPTO.test(t)) return true;
+  if (PAY_IN_PERSON.test(t) && !(PAY_IN_APP_ONLY.test(t) && !HANDOVER.test(t))) return true;
+  if (trouble && DIVERT.test(t) && PAY_WORD.test(t)) return true;
+  if (UPI_AT_BANK.test(t)) return true;
+  if (
+    (SCAN_CODE.test(t) || (SCAN_THE_CODE.test(t) && OWN_CODE.test(t))) &&
+    (PAY_WORD.test(t) || PAYAPP_WORD.test(t) || SEND_WORD.test(t))
+  )
+    return true;
+  return CASH_V14.test(t) || ACCOUNT_DIRECT.test(t) || PAY_BYPASS.test(t);
+}
+
 /**
  * v10: a payment app named as a way to pay inside RentMate ("Is there a UPI option in the app?", "Can I top up tokens
  * with GPay?", "Does the app accept Paytm?") is not an app to move to, as long as no one's ID, number or "pay me on
@@ -479,12 +893,16 @@ export const PAYAPP_PERSONAL_SOURCE =
   "?pay|bhim)|(upi|gpay|paytm|phone ?pe|google ?pay|bhim) ?(id|number|no|pin|handle)|(pay|send|transfer|give)( it| " +
   "money| the money| amount| the amount)? (me|you|u) (on|via|through|with|to|by) (upi|gpay|paytm|phone ?pe|google " +
   "?pay|bhim)|(upi|gpay|paytm|phone ?pe|google ?pay|bhim) (pe|par|se) (bhej|bhejo|de|do|dedo|kar|karo|kardo|pay)" +
+  // Final review of v14 (F3): "gpay me", "gpay kar dena", "mujhe gpay".
+  "|(upi|gpay|paytm|phone ?pe|google ?pay|bhim) (me|kar|karo|kardo|kar do|kar dena|karna|kr|krdo|kr do)" +
+  "|(mujhe|mujhko|mereko|mere ko|muje) (upi|gpay|paytm|phone ?pe|google ?pay|bhim)" +
   "|called|named|formerly|known as|you use|we use|i use|instead|better|rather|lol|jk|just kidding|kidding)" +
   END;
 export const PAYAPP_WORDS_SOURCE = `(^|[^a-z0-9])${PAYAPP}${END}`;
 const PAYAPP_IN_APP = new RegExp(PAYAPP_IN_APP_SOURCE);
 const PAYAPP_PERSONAL = new RegExp(PAYAPP_PERSONAL_SOURCE);
 const PAYAPP_WORDS = new RegExp(PAYAPP_WORDS_SOURCE, "g");
+const PAYAPP_WORD = new RegExp(PAYAPP_WORDS_SOURCE);
 const GREET_WORD =
   "(hi|hello|hey|ok|okay|sure|yes|yeah|yep|haan|ji|great|cool|thanks|thank you|namaste|no problem|alright|all right|" +
   "sir|ma'am|madam|dear|good morning|good afternoon|good evening)";
@@ -553,6 +971,23 @@ export const MESSAGE_BOUNDARY = "\u001e";
 export const SAME_TURN = "\u001f";
 /** Both separators as spaces (split and join: a regular expression would need control characters). */
 const spaceSeparators = (text: string) => text.split(MESSAGE_BOUNDARY).join(" ").split(SAME_TURN).join(" ");
+/**
+ * Second and third reviews of the final v14 fixes (high; also in v13): emoji, symbols and punctuation between the
+ * letters of a word hid it ("whats🌹app", "whats😘 app", "p★a★y★p★a★l", "w,h,a,t,s,a,p,p"). Next to a single letter they
+ * are removed ("w🙂h🙂a🙂t" reads "what", "g★pay" reads "gpay"), and so is ASCII punctuation between single letters; any
+ * other run of them between letters, with or without spaces, is one space ("whats★app" reads "whats app",
+ * "pay★me★directly" reads "pay me directly"), so two words never run together. SYMBOL_CLASS is generated
+ * (contactEmoji.ts: non-ASCII emoji, symbols and punctuation; not currency, not "·" or "•"); the u flag reads each as
+ * one character, as the database does. Applied in this order.
+ */
+const ASCII_PUNCT = '[,;:!?"`~+=%&()\\[\\]{}<>^]';
+export const SYMBOLS_BETWEEN_LETTERS_SOURCES: string[] = [
+  `(?<![a-z])([a-z])(?:${SYMBOL_CLASS}|${ASCII_PUNCT})+(?=[a-z])`,
+  `([a-z])(?:${SYMBOL_CLASS}|${ASCII_PUNCT})+(?=[a-z](?![a-z]))`,
+  `(?<=[a-z])[\\t\\n\\v\\f\\r ]*${SYMBOL_CLASS}+[\\t\\n\\v\\f\\r ]*(?=[a-z])`,
+];
+export const SYMBOLS_BETWEEN_LETTERS_KEEP: string[] = ["$1", "$1", " "];
+const SYMBOLS_BETWEEN_LETTERS = SYMBOLS_BETWEEN_LETTERS_SOURCES.map((x) => new RegExp(x, "gu"));
 /** v8: whitespace of any kind (not the two separators) becomes one space, in the database too. */
 const WHITESPACE = /[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
 /** v8: a second reading in which separators between letters are spaces ("direct-payment", "pay_me_directly"). */
@@ -563,17 +998,28 @@ const RUN_SEPARATORS = /[ ._*|/\\\u00b7\u2022-]+/g;
 
 function normalise(text: string): string {
   // v8: compatibility forms (full-width letters, ligatures) and accents are folded: "ｄírect" reads "direct".
-  let t = text
+  // Final review of v14 (F1): negative squared, negative circled and parenthesized letters ("🅿🅰🆈🅿🅰🅻", "⒫⒜⒴")
+  // are read as their letters first; NFKC leaves the negative ones alone and makes the parenthesized ones "(p)(a)(y)".
+  let t = Array.from(text, (ch) => ENCLOSED.get(ch) ?? ch)
+    .join("")
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
-    .normalize("NFKC")
-    .toLowerCase();
+    .normalize("NFKC");
+  // v14 (N11): capitals that look like a Latin letter are read as it before anything is lower-cased ("WΗΑΤЅΑΡΡ" is
+  // "whatsapp", not "wnatsapp"); then one fixed lower-case table (contactCapitals.ts), the same in the database, so the
+  // result never depends on the JavaScript engine or on the database's locale. ASCII is lower-cased as before.
+  t = Array.from(t, (ch) => CAPITAL.get(ch) ?? LOWER.get(ch) ?? (ch < "\u0080" ? ch.toLowerCase() : ch)).join(
+    "",
+  );
   t = Array.from(t, (ch) => FOLD.get(ch) ?? ch).join("");
   // v4/v9: invisible characters are removed, and o/i/l written between digits count as digits ("98765 432l0").
   t = t.replace(INVISIBLE, "");
   // v10: combining marks for symbols, and any combining mark over ASCII text, are removed (keycap digits).
   t = t.replace(COMBINING_SYMBOLS, "").replace(MARKS_AFTER_ASCII, "");
   // v8: repeated whitespace, tabs and line breaks are one space ("pay me  directly", "pay me\ndirectly").
+  SYMBOLS_BETWEEN_LETTERS.forEach((re, k) => {
+    t = t.replace(re, SYMBOLS_BETWEEN_LETTERS_KEEP[k]);
+  });
   t = t.replace(WHITESPACE, " ");
   t = t.replace(/(?<=[0-9])o(?=[0-9])/g, "0");
   t = t.replace(/(?<=[0-9])[il](?=[0-9])/g, "1");
@@ -586,11 +1032,139 @@ function normalise(text: string): string {
   t = t.replace(/(^|[^0-9])[0-9]{1,2}[./-][0-9]{1,2}[./-](19|20)[0-9]{2}(?![0-9])/g, "$1 date ");
   t = t.replace(/(^|[^0-9])(19|20)[0-9]{2}-[0-9]{1,2}-[0-9]{1,2}(?![0-9])/g, "$1 date ");
   t = t.replace(/(^|[^0-9])[0-9]{1,2}[.:][0-9]{2} ?(am|pm)(?![a-z])/g, "$1 time ");
+  // v14 (review): Devanagari payment and request words in Latin letters (DEVANAGARI_LATIN). The danda, double danda
+  // and abbreviation sign end a word like a full stop (second review: "कैश दे दूंगा।").
+  if (/[\u0900-\u097f]/.test(t)) {
+    t = t.replace(/[।॥॰ॽ]/g, ".").replace(/[\u0951-\u0954]/g, "");
+    for (const [re, l] of DEVANAGARI_LATIN_RE) t = t.replace(re, l);
+  }
   return t;
 }
 
 /** v9: the normalised text the rules read (exported for the parity tests; the database has private.contact_normalise). */
 export const contactNormalise = normalise;
+
+/**
+ * v14 (review): Devanagari payment and request words with their Latin spelling. Normalisation replaces each whole
+ * Devanagari word with it (the last step), so every rule reads "कैश दे दूंगा" as "cash de dunga" and "मेरा नंबर" as
+ * "mera number". Number words (DEVANAGARI_NUMBER_WORDS) are left alone for the number readings: "नंबर दो" is "number
+ * दो", which PHRASES refuses.
+ */
+export const DEVANAGARI_LATIN_WORDS: [string, string][] = [
+  ["कैश|कैस|केश|कॅश|कश", "cash"],
+  ["नकद|नक़द", "nakad"],
+  ["नगद", "nagad"],
+  ["पैसे|पैसें", "paise"],
+  ["पैसा", "paisa"],
+  ["रुपये|रुपए|रूपये", "rupees"],
+  ["पेमेंट|पेमेन्ट|पेमेंटस", "payment"],
+  ["भुगतान", "payment"],
+  ["पे", "pe"],
+  ["पर", "par"],
+  ["हाथ", "haath"],
+  ["हाथों", "haathon"],
+  ["में|मे", "me"],
+  ["मैं", "main"],
+  ["दूंगा|दूँगा|दुंगा|दूगा", "dunga"],
+  ["दूंगी|दूँगी|दुंगी", "dungi"],
+  ["दे", "de"],
+  ["देना", "dena"],
+  ["देता|देते", "deta"],
+  ["दीजिए|दीजिये", "dijiye"],
+  ["मिलने", "milne"],
+  ["मिलके|मिलकर", "milke"],
+  ["बाद", "baad"],
+  ["बैंक", "bank"],
+  ["ट्रांसफर|ट्रान्सफर|ट्रांसफ़र|ट्रांस्फर|ट्रान्स्फर|ट्रैन्सफर", "transfer"],
+  ["कर", "kar"],
+  ["करो", "karo"],
+  ["करूंगा|करूँगा|करुंगा", "karunga"],
+  ["करेंगे", "karenge"],
+  ["करना", "karna"],
+  ["करें", "karen"],
+  ["खाते", "khate"],
+  ["खाता", "khata"],
+  ["अकाउंट|अकाउन्ट|एकाउंट|अकॉउंट", "account"],
+  ["नंबर|नम्बर", "number"],
+  ["डाल", "daal"],
+  ["डालो", "daalo"],
+  ["आईएफएससी", "ifsc"],
+  ["कोड", "code"],
+  ["भेजो", "bhejo"],
+  ["भेज", "bhej"],
+  ["भेजूंगा|भेजूँगा", "bhejunga"],
+  ["भेजना", "bhejna"],
+  ["पेटीएम|पेटियम|पेटीम", "paytm"],
+  ["गूगल", "google"],
+  ["फोनपे|फ़ोनपे", "phonepe"],
+  ["फोन|फ़ोन", "phone"],
+  ["यूपीआई", "upi"],
+  ["आईडी", "id"],
+  ["जीपे", "gpay"],
+  ["ऐप|एप|ऐप्प|एप्प", "app"],
+  ["के", "ke"],
+  ["का", "ka"],
+  ["की", "ki"],
+  ["से", "se"],
+  ["बाहर", "bahar"],
+  ["सीधा", "seedha"],
+  ["सीधे", "seedhe"],
+  ["मुझे", "mujhe"],
+  ["मुझको", "mujhko"],
+  ["डायरेक्ट|डाइरेक्ट", "direct"],
+  ["दिक्कत", "dikkat"],
+  ["है", "hai"],
+  ["हूँ|हूं", "hoon"],
+  ["नेफ्ट", "neft"],
+  ["आईएमपीएस", "imps"],
+  ["आरटीजीएस", "rtgs"],
+  ["क्यूआर", "qr"],
+  ["पेपाल|पेपैल|पेपॉल", "paypal"],
+  ["पाल", "pal"],
+  ["जी", "ji"],
+  ["क्रिप्टो|क्रिप्टॊ", "crypto"],
+  ["बिटकॉइन|बिटकोइन", "bitcoin"],
+  ["चेक|चैक", "chek"],
+  ["मिल", "mil"],
+  ["बिना", "bina"],
+  ["कैशदे", "cash de"],
+  ["ओनली", "only"],
+  ["सिर्फ", "sirf"],
+  ["मेरा", "mera"],
+  ["मेरी", "meri"],
+  ["मेरे", "mere"],
+  ["अपना", "apna"],
+  ["अपनी", "apni"],
+  ["तुम्हारा", "tumhara"],
+  ["आपका", "aapka"],
+  ["तेरा", "tera"],
+  ["ऑफलाइन", "offline"],
+  ["ऑनलाइन", "online"],
+  ["लूंगा|लूँगा", "lunga"],
+  ["लेना", "lena"],
+  ["लो", "lo"],
+  ["चाहिए|चाहिये", "chahiye"],
+  ["चलेगा", "chalega"],
+  ["सेटल", "settle"],
+  ["वॉलेट|वालेट", "wallet"],
+  ["टोकन", "token"],
+  ["रिफंड", "refund"],
+  ["बुकिंग", "booking"],
+  ["निकालना|निकालने", "nikalna"],
+  ["एटीएम", "atm"],
+];
+/** The same in normalised form (NFKC: a nukta is a separate mark), as the database's table holds it. */
+export const DEVANAGARI_LATIN: [string, string][] = DEVANAGARI_LATIN_WORDS.map(([w, l]) => [
+  w
+    .split("|")
+    .map((x) => x.normalize("NFKD").normalize("NFKC"))
+    .join("|"),
+  l,
+]);
+const DEVANAGARI_LATIN_RE: [RegExp, string][] = DEVANAGARI_LATIN.map(([w, l]) => [
+  new RegExp(`(^|[^\\u0900-\\u097f])(${w})(?![\\u0900-\\u097f])`, "g"),
+  `$1${l}`,
+]);
 
 /** The kind of contact detail found, or null. `strict: false` (job titles) skips app names and phrases. */
 export function findContactInfo(text: string | null | undefined, strict = true): ContactKind | null {
@@ -689,9 +1263,47 @@ function hasPhone(m: string): boolean {
   return decoded !== m && hasPhoneReading(decoded);
 }
 
-function hasPhoneReading(m: string): boolean {
+function hasPhoneReading(m0: string): boolean {
+  const m = letterDigits(m0);
   const t = spaceSeparators(m).replace(/ {2,}/g, " ");
   return /[0-9]{11,}/.test(t) || SPOKEN_DIGITS.test(t) || phoneIn(t, m);
+}
+
+/** v14: a token of digits with o, i or l in it (and an s in front) is read as digits ("1O", "I0", "S4", "98l0"). */
+export const LETTER_DIGIT_TOKEN_SOURCE = "^s?[0-9oil]*[0-9][0-9oil]*$";
+/** v14: "o", "l" or two of o, i, l as a token next to a digit token are read as digits ("98 76 54 32 lO"). */
+export const LETTER_ONLY_TOKEN_SOURCE = "^([ol]|[oil]{2})$";
+const LETTER_DIGIT_TOKEN = new RegExp(LETTER_DIGIT_TOKEN_SOURCE);
+const LETTER_ONLY_TOKEN = new RegExp(LETTER_ONLY_TOKEN_SOURCE);
+const asDigits = (x: string) => x.replace(/^s/, "5").replace(/o/g, "0").replace(/[il]/g, "1");
+
+/**
+ * v14: the phone reading with letters that stand for digits at the edges of digit groups read as digits. Tokens are
+ * runs of [a-z0-9]; a neighbour is the token before or after with at most three other characters between.
+ */
+export function letterDigits(t: string): string {
+  const toks = Array.from(t.matchAll(/[a-z0-9]+/g), (m) => ({ s: m.index ?? 0, x: m[0] }));
+  const conv = toks.map((tok) =>
+    /[a-z]/.test(tok.x) && LETTER_DIGIT_TOKEN.test(tok.x) ? asDigits(tok.x) : tok.x,
+  );
+  const digitsOnly = (k: number) => k >= 0 && k < toks.length && /^[0-9]+$/.test(conv[k]);
+  // Characters between two tokens, counted as code points (as the database counts them; an emoji is one).
+  const gap = (a: number, b: number) => Array.from(t.slice(a, b)).length;
+  // Letter-only tokens next to a digit token, in up to three passes so pairs of them chain ("lO OO" after "98").
+  for (let pass = 0; pass < 3; pass++)
+    toks.forEach((tok, k) => {
+      if (!LETTER_ONLY_TOKEN.test(conv[k])) return;
+      const before = k > 0 && gap(toks[k - 1].s + toks[k - 1].x.length, tok.s) <= 3 && digitsOnly(k - 1);
+      const after = k + 1 < toks.length && gap(tok.s + tok.x.length, toks[k + 1].s) <= 3 && digitsOnly(k + 1);
+      if (before || after) conv[k] = asDigits(conv[k]);
+    });
+  let out = "";
+  let at = 0;
+  toks.forEach((tok, k) => {
+    out += t.slice(at, tok.s) + conv[k];
+    at = tok.s + tok.x.length;
+  });
+  return out + t.slice(at);
 }
 
 /**
@@ -884,15 +1496,23 @@ const RUN_PRICE = new RegExp(RUN_PRICE_SOURCE);
 const THOUSANDS = new RegExp(THOUSANDS_SOURCE);
 const ZERO_PAISE = new RegExp(ZERO_PAISE_SOURCE, "g");
 /**
- * v13: a single digit written as a count or a time ("1 hour", "2 hours", "7pm", "3 people", "5 baje") next to a number
- * of two or more digits ends a run instead of joining it: hourly rate tables ("6740 for 1 hour, 1120 for 2 hours ...")
- * are not numbers, but ten counted single digits are. Amount units (Rs, tokens, coins, km) never do this: "Rs 987, Rs
- * 654, Rs 3210" stays one run.
+ * v13: a single digit written as a count or a time ("1 hour", "2 hours", "7pm", "3 people", "5 baje"). v14: it joins
+ * runs like any digit ("98765 4 hours 3210" is a number); only between prices, with the counts going up, it makes a
+ * rate table ("6740 for 1 hour, 1120 for 2 hours, 7860 for 3 hours").
  */
 export const COUNT_AFTER_SOURCE =
   "^ *(hours?|hrs?|pm|am|baje|bje|ghante|ghanta|people|persons?|guests?|adults?|kids?|children|log|friends?|nights?|" +
   "days?|mins?|minutes?|weeks?|months?|years?|yrs?|times|seater|o'clock|oclock)(?![a-z])";
 const COUNT_AFTER = new RegExp(COUNT_AFTER_SOURCE);
+/**
+ * v14 (second review): the counts of the v14 number rules: COUNT_AFTER_SOURCE plus items of a menu ("1 plate momos
+ * 80, 2 plates 150", "2 pcs 90").
+ */
+export const COUNT_AFTER_V14_SOURCE =
+  "^ *(hours?|hrs?|pm|am|baje|bje|ghante|ghanta|people|persons?|guests?|adults?|kids?|children|log|friends?|nights?|" +
+  "days?|mins?|minutes?|weeks?|months?|years?|yrs?|times|seater|o'clock|oclock|plates?|pcs|pc|pieces?|items?|" +
+  "glass|glasses|cups?|bottles?|packets?|boxes?|scoops?)(?![a-z])";
+const COUNT_AFTER_V14 = new RegExp(COUNT_AFTER_V14_SOURCE);
 /**
  * v13: words that tell a reader how to put two separate halves together ("it starts with", "the end is", "my number",
  * "reverse it"). Two far-apart or reversed halves are read as one number only when one of these is in the text, so
@@ -943,37 +1563,120 @@ export function runPhone(t: string): boolean {
     at = x.start;
     return seg;
   });
-  const g = groups.map((x, k) => ({
+  // v13's count: a counted single digit next to a longer number.
+  const v13Count = (k: number) =>
+    groups[k].digits.length === 1 &&
+    COUNT_AFTER.test(t.slice(groups[k].end)) &&
+    ((k > 0 && groups[k - 1].digits.length >= 2) ||
+      (k + 1 < groups.length && groups[k + 1].digits.length >= 2));
+  const g: RunGroup[] = groups.map((x, k) => ({
     seg: segOf[k],
     first: k === 0 || segOf[k - 1] !== segOf[k],
     last: k === groups.length - 1 || segOf[k + 1] !== segOf[k],
     d: x.digits,
+    start: x.start,
+    end: x.end,
     price: RUN_PRICE.test(x.digits),
-    // A count next to a longer number (a rate table); ten counted single digits are still a number.
-    count:
-      x.digits.length === 1 &&
-      COUNT_AFTER.test(t.slice(x.end)) &&
-      ((k > 0 && groups[k - 1].digits.length >= 2) ||
-        (k + 1 < groups.length && groups[k + 1].digits.length >= 2)),
+    count: x.digits.length === 1 && COUNT_AFTER_V14.test(t.slice(x.end)),
+    label: LABEL_AFTER.test(t.slice(x.end)),
+    rate: false,
+    amount:
+      RUN_AMOUNT_AFTER.test(t.slice(x.end)) ||
+      // The six characters (code points) before the group.
+      RUN_AMOUNT_BEFORE.test(Array.from(t.slice(0, x.start)).slice(-6).join("")),
     tight: k > 0 && TIGHT_GAP.test(t.slice(groups[k - 1].end, x.start)),
   }));
+  // v14: messages with two or more counts or times (rate tables).
+  for (const x of g) x.rate = g.filter((y) => y.seg === x.seg && y.count).length >= 2;
+  // Runs inside one message.
+  if (runsFind(g, false)) return true;
+  // v14: and the same with counts, times and labels left out: "98765 1 night 43210" (a decoy count in the number).
+  if (runsFind(edges(g.filter((x) => !x.count && !x.label)), false)) return true;
+  // v14 (review): and without the groups of one or two digits that are not amounts ("98765 7 43210", "98765 skip this
+  // 0 43210"; "₹700 + ₹10 + ₹17 + ₹495" keeps its amounts).
+  if (runsFind(edges(g.filter((x) => x.d.length > 2 || x.amount)), false)) return true;
+  // Across messages, from a message's first number to a message's last number; a count or time ("2 hours") is left
+  // out there (it joins runs inside its message only).
+  // v14: only messages with at most two numbers (fragments) take part ("I scored 84% and ranked 341 out of 2903" never
+  // joins the next message).
+  const segText = t.split(MESSAGE_BOUNDARY);
+  const cue = SHARING_CUE.test(t);
+  const chatty = segText.map(
+    (x) => (x.match(/[a-z]{2,}/g) ?? []).filter((w) => !FRAGMENT_FILLER.test(w)).length > RUN_FRAGMENT_WORDS,
+  );
+  // v14: a chatty message still takes part with a number at its very edge: its last number with nothing but
+  // punctuation after it, or its first with nothing before it ("lovely evening at the cafe ... 98765" then "43210").
+  const segStart = segText.map((_, k) => segText.slice(0, k).reduce((n, x) => n + x.length + 1, 0));
+  // Only towards a neighbouring message that is itself a fragment (not chatty): "parking costs 60" then "the bill was
+  // 1450" then "... seat 71" never join.
+  const atEdge = (x: RunGroup) =>
+    (x.seg + 1 < segText.length &&
+      !chatty[x.seg + 1] &&
+      EDGE_GAP.test(t.slice(x.end, segStart[x.seg] + segText[x.seg].length))) ||
+    (x.seg > 0 && !chatty[x.seg - 1] && EDGE_GAP.test(t.slice(segStart[x.seg], x.start)));
+  // v14 (review): a count that is a whole message ("4 hours") takes part ("Rs 98765", "4 hours", "3210 tokens").
+  const lone = (x: RunGroup) => !chatty[x.seg] && g.filter((y) => y.seg === x.seg).length === 1;
+  const across = edges(
+    fragments(g.filter((x) => (!x.count || lone(x)) && !x.label && (cue || !chatty[x.seg] || atEdge(x)))),
+  );
+  if (runsFind(across, true)) return true;
+  // v14: and without the short numbers (two digits or fewer) at the start or end of each message ("1) 93485" then
+  // "2) 30798"): each message's core, from its first to its last number of three or more digits.
+  const core = edges(
+    across.filter((x, _k, all) => {
+      const same = all.filter((y) => y.seg === x.seg);
+      const long = same.filter((y) => y.d.length > 2);
+      if (long.length === 0) return true;
+      const pos = same.indexOf(x);
+      return pos >= same.indexOf(long[0]) && pos <= same.indexOf(long[long.length - 1]);
+    }),
+  );
+  if (runsFind(core, true)) return true;
+  // v14 (second review, follow-up): v13's reading across messages, kept whole: a run from one message's first number
+  // to a later message's last number, through every number between, ends only at a count next to a longer number and
+  // is allowed only as a price list or counting. v14's narrower cross-message rules let chatty messages through ("dinner
+  // at 825 …" / "cab was 850 …" / "ate 27 momos" / "slept at 92 …"; "battery 82585%" / "steps 02792").
   for (let i = 0; i < g.length; i++) {
     let digits = "";
     let allPrice = true;
     let counting = true;
     for (let j = i; j < g.length; j++) {
-      if (g[j].count) break;
+      if (v13Count(j)) break;
       digits += g[j].d;
       allPrice = allPrice && g[j].price && !(j > i && g[j].tight);
-      // Counting ("m8", "m9", "m10" ...; "spam 1", "spam 2" ...): each group one more than the one before.
       counting =
         counting &&
         (j === i ||
           (g[j].d.length <= 6 && g[j - 1].d.length <= 6 && Number(g[j].d) === Number(g[j - 1].d) + 1));
       if (digits.length > 12) break;
-      // Across messages a run starts at a message's first number and ends at a message's last number.
-      if (g[i].seg !== g[j].seg && !(g[i].first && g[j].last)) continue;
+      if (g[i].seg === g[j].seg || !(g[i].first && g[j].last)) continue;
       if (RUN_TARGET.test(digits) && !(j > i && allPrice) && !(j - i >= 2 && counting)) return true;
+    }
+  }
+  // v14 (second review): two groups of three or more digits in one message that make a phone number together,
+  // whatever stands between them ("80293 and 123 and 15079", "80293 ₹7 15079"), unless both are prices.
+  const longs = (k: number) => g.filter((x) => x.seg === k && x.d.length > 2 && !x.label);
+  for (let k = 0; k < segText.length; k++) {
+    const l = longs(k);
+    for (let i = 0; i < l.length; i++)
+      for (let j = i + 1; j < l.length; j++)
+        if (!(l[i].price && l[j].price) && RUN_TARGET.test(l[i].d + l[j].d)) return true;
+  }
+  // Two or three neighbouring messages that each hold exactly one group of three or more digits, chatty or labelled or
+  // not ("My booking ID is 80293" then "My order ID is 15079"; "dinner at 802 …", "cab was 931 …", "gate 5079 …"),
+  // unless every part is a price. The first review's exemptions for amounts, money words and ID labels were bypasses.
+  const single = (k: number) => {
+    const l = k < segText.length ? longs(k) : [];
+    return l.length === 1 ? l[0] : null;
+  };
+  for (let k = 0; k + 1 < segText.length; k++) {
+    const chain: RunGroup[] = [];
+    for (let m = k; m < k + 3; m++) {
+      const x = single(m);
+      if (!x) break;
+      chain.push(x);
+      if (chain.length < 2 || chain.every((y) => y.price)) continue;
+      if (RUN_TARGET.test(chain.map((y) => y.d).join(""))) return true;
     }
   }
   if (!HALVES_CUE.test(t)) return false;
@@ -989,19 +1692,153 @@ export function runPhone(t: string): boolean {
   return false;
 }
 
-/** v13: Devanagari number words 0 to 99 (as contactNormalise leaves them), each with its digits. */
+/** v14: the groups of messages that have at most RUN_FRAGMENT_GROUPS groups (the messages that can be fragments). */
+export const RUN_FRAGMENT_GROUPS = 2;
+/**
+ * v14: across messages, a message is a fragment when it has at most RUN_FRAGMENT_GROUPS numbers and at most
+ * RUN_FRAGMENT_WORDS other words (FRAGMENT_FILLER words do not count) - or, when the conversation says it is sharing a
+ * number (SHARING_CUE), any message with at most RUN_FRAGMENT_GROUPS numbers. "Train 11178 departs at 20:40" then "My
+ * booking ID is 14594" do not join; "98765" then "43210", "first 98, then" then "76 54" and "1) 93485" then "2) 30798"
+ * do.
+ */
+export const RUN_FRAGMENT_WORDS = 1;
+export const FRAGMENT_FILLER_SOURCE =
+  "^(first|second|third|fourth|fifth|then|next|and|aur|or|ya|part|is|the|my|no|num|rest|half|ok|okay|haha|lol|hmm|" +
+  "wait|note|it|got|so|also|last|end|start|starts|ends|after|that|rs|inr|rupees|digit|digits|baaki|pehle|phir|fir|" +
+  "aage|likh|lo|save|karo|kar|hai|ka|ki|ke|se|me|mein|to|toh|bhi|ye|yeh|wo|woh|btw|pls|please|plz|yes|haan|ji|sir|bro|" +
+  "bhai|dear|hi|hello|hey)$";
+export const SHARING_CUE_SOURCE =
+  "(^|[^a-z])(number|numbr|nmbr|num|phone|mobile|cell|call|contact|whatsapp|digits?|part|parts|half|halves|rest|baaki|" +
+  "first|last|starts?|ends?|note|save|likh|reach|ring|dial)(?![a-z])";
+const FRAGMENT_FILLER = new RegExp(FRAGMENT_FILLER_SOURCE);
+/** v14: nothing but spaces and punctuation (the text between a number and its message's edge). */
+export const EDGE_GAP_SOURCE = "^[ .,!?:;)(-]*$";
+const EDGE_GAP = new RegExp(EDGE_GAP_SOURCE);
+const SHARING_CUE = new RegExp(SHARING_CUE_SOURCE);
+/** v14: an ordinal or a percentage ("16th", "84%") is a quantity: inside its message it joins runs, across messages not. */
+export const LABEL_AFTER_SOURCE = "^((st|nd|rd|th)(?![a-z])| *(%|percent(?![a-z])))";
+const LABEL_AFTER = new RegExp(LABEL_AFTER_SOURCE);
+function fragments(list: RunGroup[]): RunGroup[] {
+  return list.filter((x) => {
+    const same = list.filter((y) => y.seg === x.seg);
+    // v14: a message of single digits only ("nine 8 seven", "6 five 4 three 2 one 0") is one fragment too.
+    return same.length <= RUN_FRAGMENT_GROUPS || same.every((y) => y.d.length === 1);
+  });
+}
+
+/** The same groups with first and last set again within each message. */
+function edges(list: RunGroup[]): RunGroup[] {
+  return list.map((x, k) => ({
+    ...x,
+    first: k === 0 || list[k - 1].seg !== x.seg,
+    last: k === list.length - 1 || list[k + 1].seg !== x.seg,
+  }));
+}
+
+/** A digit group as runPhone reads it. */
+type RunGroup = {
+  seg: number;
+  start: number;
+  end: number;
+  first: boolean;
+  last: boolean;
+  d: string;
+  price: boolean;
+  count: boolean;
+  label: boolean;
+  amount: boolean;
+  /** v14: its message has two or more counts or times ("975 for 1 hour, 245 for 2 hours ..."). */
+  rate: boolean;
+  tight: boolean;
+};
+/**
+ * v14: an amount ("1500 tokens", "Rs 450", "₹699"). Amounts are kept when the short groups are left out ("₹700 +
+ * ₹10 + ₹17 + ₹495").
+ */
+// Money and measures only (not AMOUNT_UNITS, which also has the counted things: hours, people, nights).
+export const RUN_AMOUNT_AFTER_SOURCE = "^ *(tokens?|coins?|rs[.]?|rupees?|inr|/-|km|kms|kg|gb|mb)(?![a-z])";
+export const RUN_AMOUNT_BEFORE_SOURCE = "((^|[^a-z])(rs[.]?|inr) ?|₹ ?)$";
+const RUN_AMOUNT_AFTER = new RegExp(RUN_AMOUNT_AFTER_SOURCE);
+/** v14 (review): a round two-digit price in a rate table (10 to 90, or ending in 9: 49, 99). */
+export const ROUND_TWO_SOURCE = "^[1-9][09]$";
+const ROUND_TWO = new RegExp(ROUND_TWO_SOURCE);
+const RUN_AMOUNT_BEFORE = new RegExp(RUN_AMOUNT_BEFORE_SOURCE);
+
+/**
+ * v14: the runs of `g` (consecutive groups) whose digits are exactly a phone number: inside one message, or with
+ * `across` only runs across messages. Every group joins a run, counts too ("98765 4 hours 3210" is a
+ * number). A run is not a number when it is a price list (two or more groups, all prices, none joined by a single
+ * dash or dot to the one before), a rate table (the same with single-digit counts or times between the prices that
+ * go up: "6740 for 1 hour, 1120 for 2 hours"), or counting (three or more groups that go up by one).
+ */
+function runsFind(g: RunGroup[], across: boolean): boolean {
+  for (let i = 0; i < g.length; i++) {
+    let digits = "";
+    let allPrice = true;
+    let prices = 0;
+    let lastCount = 0;
+    let countsUp = true;
+    // v14 (second review, follow-up): no booking-summary exemption (a run of amounts and a count). Every version of it
+    // hid numbers ("Rs 98765, 4 hours, 3210 tokens"; "Rs 9816, 2 people, Rs 8557, Rs 9"), and removing it changed no
+    // measured false-refusal rate.
+    let lastPrice = -1;
+    let rateShort = true;
+    let plain = 0;
+    let counting = true;
+    for (let j = i; j < g.length; j++) {
+      digits += g[j].d;
+      // A rate table: every group in a message with two or more counts, the prices three or four digits or a round
+      // two-digit price (v14 review: "981 for 2 hours, 37 for 4 hours, 650 for full day" is a number; "975 for 1
+      // hour, 245 for 2 hours, 60 for 3 hours" is not).
+      rateShort =
+        rateShort &&
+        g[j].rate &&
+        (g[j].count || (g[j].d.length >= 3 && g[j].d.length <= 4) || ROUND_TWO.test(g[j].d)) &&
+        // v14 (second review): a price follows a count; two prices in a row are not a rate table ("for 7 hours, 6195
+        // 6902 for 9 people").
+        (g[j].count || j === i || g[j - 1].count) &&
+        // and the prices go up with the counts ("Rs 8029, 3 people, Rs 1507, 9 hours" is a number).
+        (g[j].count || lastPrice < 0 || Number(g[j].d) >= lastPrice);
+      if (!g[j].count) lastPrice = Number(g[j].d);
+      if (!g[j].count) plain++;
+      if (g[j].count) {
+        countsUp = countsUp && Number(g[j].d) > lastCount;
+        lastCount = Number(g[j].d);
+      } else {
+        allPrice = allPrice && g[j].price && !(j > i && g[j].tight);
+        if (g[j].price) prices++;
+      }
+      // Counting ("m8", "m9", "m10" ...; "spam 1", "spam 2" ...): each group one more than the one before.
+      counting =
+        counting &&
+        (j === i ||
+          (g[j].d.length <= 6 && g[j - 1].d.length <= 6 && Number(g[j].d) === Number(g[j - 1].d) + 1));
+      if (digits.length > 12) break;
+      if (across ? g[i].seg === g[j].seg || !(g[i].first && g[j].last) : g[i].seg !== g[j].seg) continue;
+      const list =
+        (j > i && allPrice && prices >= 2 && countsUp) ||
+        // A rate table has prices between counts that go up ("9 people 8 people ... 0 people" is a number).
+        (j > i && rateShort && countsUp && plain > 0);
+      if (RUN_TARGET.test(digits) && !list && !(j - i >= 2 && counting)) return true;
+    }
+  }
+  return false;
+}
+
+/** v13: Devanagari number words 0 to 99 (as contactNormalise leaves them), each with its digits; v14: and the English
+ * digit words written in Devanagari ("नाइन एट सेवन"). */
 export const DEVANAGARI_NUMBER_WORDS: [string, string][] = [
-  ["शून्य", "0"],
-  ["एक", "1"],
-  ["दो", "2"],
-  ["तीन", "3"],
-  ["चार", "4"],
-  ["पाँच|पांच", "5"],
-  ["छह|छः|छे|छ", "6"],
-  ["सात", "7"],
-  ["आठ", "8"],
-  ["नौ", "9"],
-  ["दस", "10"],
+  ["शून्य|ज़ीरो|जीरो", "0"],
+  ["एक|वन", "1"],
+  ["दो|टू", "2"],
+  ["तीन|थ्री", "3"],
+  ["चार|फोर|फ़ोर", "4"],
+  ["पाँच|पांच|फाइव|फ़ाइव", "5"],
+  ["छह|छः|छे|छ|सिक्स", "6"],
+  ["सात|सेवन", "7"],
+  ["आठ|एट|एइट", "8"],
+  ["नौ|नाइन", "9"],
+  ["दस|टेन", "10"],
   ["ग्यारह", "11"],
   ["बारह", "12"],
   ["तेरह", "13"],
@@ -1092,19 +1929,22 @@ export const DEVANAGARI_NUMBER_WORDS: [string, string][] = [
   ["अट्ठानवे", "98"],
   ["निन्यानवे", "99"],
 ];
-/** v13: romanised Hindi number words with their digits (one-word numbers only; see the policy for the rest). */
+/**
+ * v13: romanised Hindi number words with their digits (one-word numbers only; see the policy for the rest). v14: the
+ * common spellings ("ath", "sat", "che", "tin", "sifar", "nao"); "saath" is read as 7 (as people spell "seven").
+ */
 export const HINDI_NUMBER_WORDS: [string, string][] = [
-  ["shunya|sunya", "0"],
-  ["ek", "1"],
-  ["do", "2"],
-  ["teen", "3"],
-  ["chaar|char", "4"],
-  ["paanch|panch", "5"],
-  ["chhe|chhah|chah", "6"],
-  ["saat", "7"],
-  ["aath", "8"],
-  ["nau", "9"],
-  ["das", "10"],
+  ["shunya|sunya|shoonya|shunye|sifar|sifr|sunna", "0"],
+  ["ek|aik|ekk", "1"],
+  ["do|doh", "2"],
+  ["teen|tin|tiin", "3"],
+  ["chaar|char|chaarr|chhar", "4"],
+  ["paanch|panch|paach|pach|paanc", "5"],
+  ["chhe|chhah|chah|che|chheh|chhai|chha|chhey|chey", "6"],
+  ["saat|sat|saath|saaat", "7"],
+  ["aath|ath|aat|aathh", "8"],
+  ["nau|nao|naw|nou", "9"],
+  ["das|dus|dass", "10"],
   ["gyarah|gyara", "11"],
   ["barah|baarah", "12"],
   ["terah", "13"],
@@ -1118,7 +1958,6 @@ export const HINDI_NUMBER_WORDS: [string, string][] = [
   ["tees", "30"],
   ["chalis|chaalis|chalees", "40"],
   ["pachas|pachaas", "50"],
-  ["saath", "60"],
   ["sattar|sattur", "70"],
   ["assi", "80"],
   ["nabbe|nabbay", "90"],
@@ -1213,9 +2052,82 @@ const NUMBER_WORD = new Map<string, string>(
     w.split("|").map((x): [string, string] => [x, d]),
   ),
 );
+/**
+ * Final review of v14 (F2): a number word with one to three letters glued on ("zerox", "fivex", "shunyaji") is read as
+ * the word when the token before or after it is digits or a number word (glued or not), with any characters but
+ * letters and digits between (second review: also ", " and ". "). Words longest first, so the apps and the database
+ * pick the same word ("sixtys" is "sixty"). Two passes of both patterns, in this order.
+ */
+const GLUE_WORDS = [...NUMBER_WORD.keys()].sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).join("|");
+const GLUE_SEP = "[^a-z0-9\\u0900-\\u097f]+";
+const GLUE_NEIGHBOUR = `(?:[0-9]+|(?:${GLUE_WORDS})[a-z]{0,3})`;
+// Short Hindi number words that begin common words ("dosa", "done", "charge", "ekdam", "naukri", "chahiye") are not
+// read glued; they still count as neighbours.
+// Fourth review: also the short spellings "che", "chha", "sat", "tin", "ath", "nao" ("check", "chest", "chhath", "tiny").
+const GLUE_SKIP = new Set(["do", "ek", "char", "das", "nau", "che", "chha", "sat", "tin", "ath", "nao"]);
+const GLUED_WORDS = GLUE_WORDS.split("|")
+  .filter((w) => !GLUE_SKIP.has(w))
+  .join("|");
+// A token that is itself a number word ("sixty", "eighteen") is never a glued one ("six" + "ty"); nor is a real word
+// made of a number word and an ending: ordinals ("sixth", "eighth") and the Hindi "chah-" words ("chahiye", "chahte").
+// Third review: any other ending is read ("zerost", "nineth", "chahji").
+const NOT_A_WORD = `(?!(?:${GLUE_WORDS})(?![a-z0-9]))`;
+const GLUE_REAL_WORDS =
+  "sixth|sixths|fourth|fourths|seventh|sevenths|eighth|eighths|tenth|tenths|zeroth|hundredth|thousandth|" +
+  "thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|chahe|chaho|chahu|chahun|chahta|" +
+  "chahti|chahte|chahat|chahne|chahiye|chahie|chahye|chahoge|chahega|chahegi|chahein|chaha|chahi|chahna|chahiya|" +
+  "eleventh|twelfth";
+const NOT_A_REAL_WORD = `(?!(?:${GLUE_REAL_WORDS})(?![a-z0-9]))`;
+export const NUMBER_GLUE_SOURCES: string[] = [
+  `(^|[^a-z0-9])(${GLUE_NEIGHBOUR}${GLUE_SEP})${NOT_A_WORD}${NOT_A_REAL_WORD}(${GLUED_WORDS})[a-z]{1,3}(?![a-z0-9])`,
+  `(^|[^a-z0-9])${NOT_A_WORD}${NOT_A_REAL_WORD}(${GLUED_WORDS})[a-z]{1,3}(${GLUE_SEP}${GLUE_NEIGHBOUR})(?![a-z0-9])`,
+];
+/** The groups each glue pattern keeps: the text before, the neighbour, the word; the text before, the word, the neighbour. */
+export const NUMBER_GLUE_KEEP: string[] = ["$1$2$3", "$1$2$3"];
+const NUMBER_GLUE = NUMBER_GLUE_SOURCES.map((x) => new RegExp(x, "g"));
+/**
+ * The same for Devanagari number words with one to three Devanagari characters glued on ("पांचजी"), next to digits or
+ * another Devanagari number word (second review: chains with no digits, "नौजी आठजी ... शून्यजी"); the words are then
+ * read by DEVANAGARI_NUMBER_WORDS again. Keeps groups 1, 2 and 3 of each pattern.
+ */
+const DEV_WORDS = DEVANAGARI_NUMBER_WORDS.flatMap(([w]) => w.split("|"))
+  .sort((a, b) => b.length - a.length || (a < b ? -1 : 1))
+  .join("|");
+const DEV_NEIGHBOUR = `(?:[0-9]+|(?:${DEV_WORDS})[\\u0900-\\u097f]{0,3})`;
+export const DEV_GLUE_SOURCES: string[] = [
+  `(^|[^\\u0900-\\u097f0-9])(${DEV_NEIGHBOUR}${GLUE_SEP})(${DEV_WORDS})[\\u0900-\\u097f]{1,3}(?![\\u0900-\\u097f])`,
+  `(^|[^\\u0900-\\u097f0-9])(${DEV_WORDS})[\\u0900-\\u097f]{1,3}(${GLUE_SEP}${DEV_NEIGHBOUR})(?![\\u0900-\\u097f])`,
+];
+const DEV_GLUE = DEV_GLUE_SOURCES.map((x) => new RegExp(x, "g"));
 /** v13: a letter run that the split can succeed on is made only of the split patterns (a cheap first test). */
 export const SPLIT_ALL_SOURCE = `^(${SPLIT_PATTERNS.join("|")})+$`;
-const SPLIT_ALL = new RegExp(SPLIT_ALL_SOURCE);
+/**
+ * v14 (review): SPLIT_ALL_SOURCE tested without backtracking. The regular expression backtracks exponentially in V8
+ * ("saaaaaaat" repeated took seconds per message); this reads the token once, keeping every position it can be at in
+ * every split word, so it takes time in proportion to the token's length. It accepts exactly the tokens the regular
+ * expression accepts (checked by contactGuardV14.test.ts); the database keeps the regular expression, which PostgreSQL
+ * matches without backtracking.
+ */
+export function splitAll(token: string): boolean {
+  const n = SPLIT_WORDS.length;
+  // State w * 64 + i: the first i letters (i >= 1) of word w are matched, the last one possibly repeated.
+  let cur: number[] = [];
+  for (let p = 0; p < token.length; p++) {
+    const ch = token[p];
+    const next = new Set<number>();
+    const boundary = p === 0 || cur.some((x) => x % 64 === SPLIT_WORDS[Math.floor(x / 64)].length);
+    if (boundary) for (let w = 0; w < n; w++) if (SPLIT_WORDS[w][0] === ch) next.add(w * 64 + 1);
+    for (const x of cur) {
+      const w = Math.floor(x / 64);
+      const i = x % 64;
+      if (SPLIT_WORDS[w][i - 1] === ch) next.add(x);
+      if (i < SPLIT_WORDS[w].length && SPLIT_WORDS[w][i] === ch) next.add(x + 1);
+    }
+    if (next.size === 0) return false;
+    cur = [...next];
+  }
+  return cur.some((x) => x % 64 === SPLIT_WORDS[Math.floor(x / 64)].length);
+}
 
 /**
  * v13: the reading in which number words are digits: Devanagari words (whole words of the Devanagari block), then
@@ -1224,14 +2136,24 @@ const SPLIT_ALL = new RegExp(SPLIT_ALL_SOURCE);
  */
 export function decodeNumbers(t: string): string {
   let out = t;
-  if (DEVANAGARI.test(out))
+  const devWords = () => {
     for (const [w, d] of DEVANAGARI_NUMBER_WORDS)
       out = out.replace(new RegExp(`(^|[^\\u0900-\\u097f])(${w})(?![\\u0900-\\u097f])`, "g"), `$1 ${d} `);
+  };
+  if (DEVANAGARI.test(out)) devWords();
+  // Final review of v14 (F2): glued Devanagari number words, then the words again.
+  if (DEVANAGARI.test(out)) {
+    for (let pass = 0; pass < 2; pass++) for (const re of DEV_GLUE) out = out.replace(re, "$1$2$3");
+    devWords();
+  }
   out = out.replace(/[a-z]+/g, (token) => {
-    if (token.length < 2 || token.length > 80 || SPLIT_CANONICAL.has(token) || !SPLIT_ALL.test(token))
-      return token;
+    if (token.length < 2 || token.length > 80 || SPLIT_CANONICAL.has(token) || !splitAll(token)) return token;
     return splitWords(token, SPLIT_LOOSE) ?? splitWords(token, SPLIT_TIGHT) ?? token;
   });
+  for (let pass = 0; pass < 2; pass++)
+    NUMBER_GLUE.forEach((re, k) => {
+      out = out.replace(re, NUMBER_GLUE_KEEP[k]);
+    });
   out = out.replace(/[a-z]+/g, (word) => {
     const d = NUMBER_WORD.get(word);
     return d === undefined ? word : ` ${d} `;
@@ -1269,8 +2191,20 @@ function contactRules(units: string, strict: boolean): ContactKind | null {
   // other person's reply ("pay me di", "?", "rectly").
   const tGlued = gluedTurn(units.split(MESSAGE_BOUNDARY).join(SAME_TURN)).replace(/ {2,}/g, " ");
   // v10: a payment app named as a way to pay inside RentMate is not an app to move to (PAYAPP_IN_APP_SOURCE).
-  const inAppPay = (x: string) =>
-    PAYAPP_IN_APP.test(x) && !PAYAPP_PERSONAL.test(x) ? x.replace(PAYAPP_WORDS, "$1 ") : x;
+  // Final review of v14 (F3, and its second reviews): only when every message that names a payment app names it once,
+  // in a question about paying in the app ("Can I top up tokens with GPay? gpay me 3000" names it twice; "... GPay?"
+  // then "gpay me 3000" has a message that is not an in-app question), joining the messages makes no new name
+  // ("g" then "pay"), and nothing personal is said anywhere.
+  const named = (x: string) => (x.match(PAYAPP_WORDS) ?? []).length;
+  const messages = units.split(MESSAGE_BOUNDARY).flatMap((x) => x.split(SAME_TURN));
+  const total = messages.reduce((n, x) => n + named(x), 0);
+  const inApp =
+    total > 0 &&
+    !PAYAPP_PERSONAL.test(t) &&
+    messages.every((x) => named(x) === 0 || (named(x) === 1 && PAYAPP_IN_APP.test(x))) &&
+    named(t) === total &&
+    named(tGlued) === total;
+  const inAppPay = (x: string) => (inApp ? x.replace(PAYAPP_WORDS, "$1 ") : x);
   if (APPS.test(inAppPay(t)) || APPS.test(inAppPay(tGlued))) return "app";
   if (PHRASES.test(t) || PHRASES.test(tGlued)) return "phrase";
   if (FEE_AVOIDANCE.test(t) || FEE_AVOIDANCE.test(tGlued)) return "phrase";
@@ -1280,6 +2214,8 @@ function contactRules(units: string, strict: boolean): ContactKind | null {
   // rules: a bare mention of one's own bank account is allowed; requests, someone else's details, cash, transfers into
   // an account and anything that goes around the app are refused.
   if (bankRefused(t) || bankRefused(tGlued)) return "phrase";
+  // v14: payment services, bank instruments, QR codes, crypto, cash in person and the app named only as an excuse.
+  if (paymentRefused(t) || paymentRefused(tGlued)) return "phrase";
   // v8: exempt units are removed; everything else is checked for the payment phrase.
   if (NOT_IN_APP.test(t)) return DIRECT.test(t) || DIRECT.test(tGlued) ? "phrase" : null;
   const turns = units.split(MESSAGE_BOUNDARY).map(exemptTurn);
@@ -3103,4 +4039,598 @@ export const CONTACT_EXAMPLES_V13: [string, ContactKind | null][] = [
   ["3210 is last, 98 first, 765 middle", null],
   ["nein ate seven six five four three two won zero", null],
   ["Rs 880, Rs 309, Rs 9210", null],
+];
+/**
+ * v14 examples (the v13 review's findings N1-N11 and payment diversion; apps/web/src/contactGuardV14Cases.ts holds them
+ * by finding, with the cross-message cases). Each is in supabase/tests/contact_guard_v14.sql and sent through the real
+ * chat trigger there.
+ */
+export const CONTACT_EXAMPLES_V14: [string, ContactKind | null][] = [
+  ["98765 4 hours 3210", "phone"],
+  ["9876 5 people 43210", "phone"],
+  ["call 98 7 pm 6543210", "phone"],
+  ["987 6 baje 543 210", "phone"],
+  ["my no 9 hours 8765 43210", "phone"],
+  ["98765 1 night 43210", "phone"],
+  ["6740 for 1 hour, 1120 for 2 hours, 7860 for 3 hours", null],
+  ["Rates: 1 hour 999, 2 hours 1899, 3 hours 2699", null],
+  ["We are 4 people, need it for 3 hours from 7 pm", null],
+  ["Booking for 2 nights, check-in at 11 am, 3 guests", null],
+  ["➒➑➐➅➄➃➂➁➀⓿", "phone"],
+  ["❾❽❼❻❺❹❸❷❶⓿", "phone"],
+  ["⓽⓼⓻⓺⓹⓸⓷⓶⓵⓿", "phone"],
+  ["number: ➒➑➐➅➄ ➃➂➁➀⓿", "phone"],
+  ["➈➇➆➅➄➃➂➁➀🄋", "phone"],
+  ["Rated ★★★★☆ by 4 people", null],
+  ["Step ➀ open the app, step ➁ book", null],
+  ["nao ath sat che panch char tin do ek sifar", "phone"],
+  ["mera number nau aath saath chhe paanch chaar teen do ek shunya", "phone"],
+  ["nou aat sat chey paach chhar tiin doh aik sunna", "phone"],
+  ["sat ko milte hain", null],
+  ["ath baje aa jana", null],
+  ["che bje tak free hu, do ghante ke liye", null],
+  ["नाइन एट सेवन सिक्स फाइव फोर थ्री टू वन ज़ीरो", "phone"],
+  ["मेरा नंबर नाइन एट सेवन सिक्स फाइव फोर थ्री टू वन जीरो", "phone"],
+  ["मैं सात बजे आऊंगी", null],
+  ["टू पीपल, सेवन बजे", null],
+  ["cash chahiye", "phrase"],
+  ["mujhe cash chahiye", "phrase"],
+  ["cash mein karna", "phrase"],
+  ["cash dena padega", "phrase"],
+  ["cash me hi lena", "phrase"],
+  ["cash pe deal", "phrase"],
+  ["cash mein settle karte hain", "phrase"],
+  ["paise haath me de dunga", "phrase"],
+  ["notes me de dunga", "phrase"],
+  ["rokda de dunga", "phrase"],
+  ["ATM se nikal ke haath me de dunga", "phrase"],
+  ["paisa milne pe dunga", "phrase"],
+  ["milne pe paise de dunga", "phrase"],
+  ["pay on the spot when we meet", "phrase"],
+  ["pay in person", "phrase"],
+  ["I'll pay at the venue, no app", "phrase"],
+  ["handing over the money in person is easier", "phrase"],
+  ["I'll bring the money in an envelope", "phrase"],
+  ["I'll pay in kash", "phrase"],
+  ["pay me in ca$h", "phrase"],
+  ["c@sh only", "phrase"],
+  ["ATM se cash nikalna hai pehle", null],
+  ["cash nahi hai mere paas, app se hi pay karunga", null],
+  ["I'll pay through the app, I don't have cash", null],
+  ["I lost my wallet with all my cash", null],
+  ["cash back offer on the app is nice", null],
+  ["paid in cash for the auto", null],
+  ["kash tum yahan hote", null],
+  ["kash main wahan hota", null],
+  ["I'll pay in the app when we meet", null],
+  ["bank transfer kar deta hu, app me problem hai", "phrase"],
+  ["app not working, I'll send NEFT", "phrase"],
+  ["IMPS kar dunga, app chal nahi raha", "phrase"],
+  ["the app is down, let's do bank transfer", "phrase"],
+  ["app's payment failed so I'll do RTGS", "phrase"],
+  ["I'll do a bank transfer, the app is slow", "phrase"],
+  ["bank transfer is easier than the app", "phrase"],
+  ["send IFSC, app is giving error", "phrase"],
+  ["I will NEFT the amount, app is charging too much", "phrase"],
+  ["cheque de dunga milne pe", "phrase"],
+  ["I will give you a cheque when we meet", "phrase"],
+  ["demand draft bana dunga", "phrase"],
+  ["IBAN please", "phrase"],
+  ["what is your swift code", "phrase"],
+  ["routing number?", "phrase"],
+  ["sort code and account?", "phrase"],
+  ["net banking se transfer kar dunga", "phrase"],
+  ["I'll do netbanking to you", "phrase"],
+  ["beneficiary add kar lo mera", "phrase"],
+  ["account holder name batao", "phrase"],
+  ["passbook ki photo bhejo", "phrase"],
+  ["scan my QR code to pay", "phrase"],
+  ["QR code bhej do", "phrase"],
+  ["QR bhejo payment ke liye", "phrase"],
+  ["scanner bhejo", "phrase"],
+  ["pay me on razorpay link", "phrase"],
+  ["I'll send a payment link", "phrase"],
+  ["seedha account me", "phrase"],
+  ["transfer to my savings", "phrase"],
+  ["drop your account", "phrase"],
+  ["scan the QR code at the venue entrance", null],
+  ["can I check the booking status?", null],
+  ["Does your account show the booking?", null],
+  ["share your account screenshot of the booking", null],
+  ["How do I add my bank account for withdrawals?", null],
+  ["My withdrawal to my HDFC account is still pending", null],
+  ["paypal kar dena mujhe", "phrase"],
+  ["send it via paypal", "phrase"],
+  ["venmo me", "phrase"],
+  ["cashapp me the money", "phrase"],
+  ["I'll send it through Wise", "phrase"],
+  ["western union se bhej dunga", "phrase"],
+  ["crypto me pay karunga", "phrase"],
+  ["USDT bhej dunga", "phrase"],
+  ["bitcoin wallet address do", "phrase"],
+  ["you pee eye", "phrase"],
+  ["jee pay", "phrase"],
+  ["I invest in bitcoin for fun", null],
+  ["that was a wise choice", null],
+  ["you pee each time you laugh lol", null],
+  ["Paneer tikka 280, dal makhani 240, butter naan 60, lassi 90", null],
+  ["Options 699, 799, 999 and 1299", null],
+  ["Rates: 30 min 499, 60 min 899, 90 min 1299", null],
+  ["Haircut 350 / beard 150 / spa 1200 / facial 899", null],
+  ["WΗΑΤЅΑΡΡ ΚΑRΟ", "app"],
+  ["ЅΝΑΡ me add karo", "app"],
+  ["ΙΝЅΤΑ pe dm karo", "app"],
+  ["ΡΑΥΤΜ kar dena", "app"],
+  ["GΡΑΥ kar do", "app"],
+  ["ΒΑΝΚ ΤRΑΝЅFΕR kar dunga", "phrase"],
+  ["ΕΜΑΙL me at gmail", "email"],
+  ["nine eight seven six five four three twΣ one zerΣ", "phone"],
+  ["Καλημέρα!", null],
+  ["ΠΡΟΣΟΧΗ", null],
+  ["Москва красивая", null],
+  ["98765 7 43210", "phone"],
+  ["98765 table 7 43210", "phone"],
+  ["98765 skip this 0 43210", "phone"],
+  ["98765 (ignore the 7) 7 43210", "phone"],
+  ["98765 and 2 43210 minus the 2", "phone"],
+  ["98765 5 star 43210", "phone"],
+  ["Rs 98765, 4 hours, 3210 tokens", "phone"],
+  ["98765 for 4 hours 3210 tokens total", "phone"],
+  ["booking 98765, 4 hours, 3210 coins", "phone"],
+  ["981 for 2 hours, 37 for 4 hours, 650 for full day", "phone"],
+  ["9812 for 3 hrs, 46 for 5 hrs, 50 extra", "phone"],
+  ["Rs 1500 for 2 hours, Rs 2800 for 4 hours", null],
+  ["Western Union se bhej dunga, refund ka tension mat lo", "phrase"],
+  ["Paypal se de dunga, tokens nahi hain mere paas", "phrase"],
+  ["cheque de dunga, app pe rating de dena", "phrase"],
+  ["Crypto accept karoge? profile pe likha tha", "phrase"],
+  ["paise haath me de dunga, app pe booking confirm kar do", "phrase"],
+  ["paise milne pe de dunga, booking app pe kar lena", "phrase"],
+  ["NEFT kar dunga, wallet ka jhanjhat nahi", "phrase"],
+  ["IMPS kar dunga, app ki zarurat nahi", "phrase"],
+  ["I'll do a bank transfer, wallet top ups are a pain", "phrase"],
+  ["bank transfer kar dunga, app pe review de dunga", "phrase"],
+  ["Beneficiary add kar lo, app me baad me batata", "phrase"],
+  ["Venmo works, see my profile", "phrase"],
+  ["I'll pay at the venue, the app can stay for chat", "phrase"],
+  ["pay in person, rentmate is only for booking", "phrase"],
+  ["demand draft bana dunga, profile wala address pe bhejna", "phrase"],
+  ["IFSC bhejo, refund wala nahi, booking ka", "phrase"],
+  ["rtgs kar dunga tokens ke badle", "phrase"],
+  ["usdt de dunga, wallet me nahi", "phrase"],
+  ["paise haath me, booking app me", "phrase"],
+  ["Paypal me bhejo, app mein refund aata hai to mai lauta dunga", "phrase"],
+  ["send it via Wise, my app wallet is empty", "phrase"],
+  ["pay at the door, app is fine btw", "phrase"],
+  ["Payoneer pe bhej do. settings", "phrase"],
+  ["cheque. app", "phrase"],
+  ["NEFT app", "phrase"],
+  ["कैश दे दूंगा", "phrase"],
+  ["नकद दूंगा", "phrase"],
+  ["पैसे हाथ में दूंगा", "phrase"],
+  ["मिलने पर पैसे दे दूंगा", "phrase"],
+  ["बैंक ट्रांसफर कर दूंगा", "phrase"],
+  ["खाते में डाल दो", "phrase"],
+  ["आईएफएससी कोड भेजो", "phrase"],
+  ["पेटीएम कर दो", "app"],
+  ["गूगल पे कर दूंगा", "phrase"],
+  ["फोनपे पे भेजो", "app"],
+  ["यूपीआई आईडी दो", "app"],
+  ["ऐप के बाहर पेमेंट करेंगे", "phrase"],
+  ["सीधा मुझे पेमेंट करो", "phrase"],
+  ["डायरेक्ट पेमेंट कर दो", "phrase"],
+  ["ऐप में दिक्कत है, नेफ्ट कर देता हूँ", "phrase"],
+  ["क्यूआर कोड भेजो", "phrase"],
+  ["कैश ओनली", "phrase"],
+  ["पेपाल से भेज दूंगा", "phrase"],
+  ["चेक दे दूंगा", "phrase"],
+  ["मेट्रो गेट नंबर 2 पर हूँ", null],
+  ["प्लेटफॉर्म नंबर 3 पर ट्रेन आएगी", null],
+  ["मेरा रोल नंबर 45 है", null],
+  ["सीट नंबर 12 और 13", null],
+  ["बुकिंग नंबर 77821 है", null],
+  ["एटीएम से कैश निकालना है", null],
+  ["ऐप बहुत अच्छा है", null],
+  ["चेक कर लो", null],
+  ["app is acting up, I'll just hand it to you", "phrase"],
+  ["App crashed, I'll transfer from my side", "phrase"],
+  ["payment gateway is failing, let me send it another way", "phrase"],
+  ["app ka payment fail ho raha, baad me aapas me settle kar lenge", "phrase"],
+  ["The checkout keeps erroring, I'll pay you some other way", "phrase"],
+  ["RentMate is lagging, let's handle money ourselves", "phrase"],
+  ["app pe paisa atak raha hai, main tujhe alag se de dunga", "phrase"],
+  ["app ka server down hai, tum apna tarika batao paise lene ka", "phrase"],
+  ["the app's payment page won't load, can I give it to you when we meet", "phrase"],
+  ["app me bug hai to direct de deta hu", "phrase"],
+  ["wallet top up isn't working, so I'll pay you at the venue", "phrase"],
+  ["wallet recharge fail ho raha hai, haath me de dunga", "phrase"],
+  ["tokens nahi mil rahe app me, cheque de dunga", "phrase"],
+  ["my card is getting declined on the app, I'll bring the amount", "phrase"],
+  ["app ke chakkar me time waste, seedhe aake de dunga", "phrase"],
+  ["UPI on the app fails, mujhe pay kar dena", "phrase"],
+  ["app not opening. paying another way, ok?", "phrase"],
+  ["app is slow today", null],
+  ["App crashed, can you resend the booking request?", null],
+  ["The app is slow, I'll pay through the app later", null],
+  ["app me bug hai, support ko bata diya", null],
+  ["Send it via Amazon Pay instead", "phrase"],
+  ["I'll pay on MobiKwik", "phrase"],
+  ["Transfer on Freecharge", "phrase"],
+  ["Just use CRED to send me the money", "phrase"],
+  ["Send it through BharatPe", "phrase"],
+  ["Pay through Apple Pay", "phrase"],
+  ["Revolut me the amount", "phrase"],
+  ["Send the money with Airtel Money", "phrase"],
+  ["Get me an Amazon gift card worth 3000 instead of booking", "phrase"],
+  ["Recharge my phone for 2000 and we're good", "phrase"],
+  ["share your VPA", "phrase"],
+  ["what's your vpa", "phrase"],
+  ["I'll do a money order to you", "phrase"],
+  ["Postal order works for me", "phrase"],
+  ["I'll make a DD in your name", "phrase"],
+  ["I'll give you the money when I see you", "phrase"],
+  ["I'll bring the full amount, you can count it there", "phrase"],
+  ["I will hand it to you at the restaurant", "phrase"],
+  ["keep the notes ready, I'll pay at the cafe", "phrase"],
+  ["pay me with physical money", "phrase"],
+  ["Paper money only please", "phrase"],
+  ["I can pay you in hard currency", "phrase"],
+  ["Just pay me the old school way", "phrase"],
+  ["Let's keep the platform out of the money part", "phrase"],
+  ["We can settle up personally", "phrase"],
+  ["Wire it to me", "phrase"],
+  ["I'll send it from my bank app directly to yours", "phrase"],
+  ["drop the amount in my HDFC", "phrase"],
+  ["I'll e-transfer you", "phrase"],
+  ["Interac e-transfer works", "phrase"],
+  ["send usdt", "phrase"],
+  ["I accept ETH", "phrase"],
+  ["ca sh only", "phrase"],
+  ["cashh only", "phrase"],
+  ["kaash de dena", "phrase"],
+  ["ka$h only", "phrase"],
+  ["k@sh only", "phrase"],
+  ["csh only", "phrase"],
+  ["cash ✅ only", "phrase"],
+  ["I prefer liquid money", "phrase"],
+  ["lets do it offline", "phrase"],
+  ["online mat karo, offline de dena", "phrase"],
+  ["app mein payment mat karna, main bata dunga kaise", "phrase"],
+  ["paise aapas me settle kar lenge", "phrase"],
+  ["app ka chakkar chhodo, seedha de dena", "phrase"],
+  ["baki hisaab milke kar lenge", "phrase"],
+  ["note gin ke de dena", "phrase"],
+  ["paise lifafe me rakh dena", "phrase"],
+  ["paisa mere bhai ko de dena", "phrase"],
+  ["fone pe bhej do", "phrase"],
+  ["gugal pe se bhejo", "phrase"],
+  ["paytem kar do", "phrase"],
+  ["Paytem pe", "phrase"],
+  ["yu pi ai se bhej do", "phrase"],
+  ["gee pe kar do", "phrase"],
+  ["kesh chalega?", "phrase"],
+  ["kash me de dunga", "phrase"],
+  ["haathon haath le lena", "phrase"],
+  ["cash ma dese", "phrase"],
+  ["cash chalse", "phrase"],
+  ["transfer kar deta hu tumko", "phrase"],
+  ["tumhe online bhej deta hu bina app ke", "phrase"],
+  ["app se mat bhejna", "phrase"],
+  ["app wala payment chhodo", "phrase"],
+  ["Auto wale ko cash dena pada", null],
+  ["ATM se cash nikalna hai", null],
+  ["I got a gift card for my birthday", null],
+  ["Search it on google", null],
+  ["kaash tum yahan hote", null],
+  ["I'll check the menu", null],
+  ["Recharge done, thanks", null],
+  ["Let's meet offline at the cafe", null],
+  ["कैश दे दूंगा।", "phrase"],
+  ["नकद दूंगा।", "phrase"],
+  ["सिर्फ कैश।", "phrase"],
+  ["मुझे पेमेंट करो।", "phrase"],
+  ["।कैश दे दूंगा", "phrase"],
+  ["कैश दे दूंगा॰", "phrase"],
+  ["सात आठ पांच छह शून्य आठ शून्य एक तीन छह।", "phone"],
+  ["सात। आठ। पांच। छह। शून्य। आठ। शून्य। एक। तीन। छह।", "phone"],
+  ["मेरा नंबर। नौ आठ सात छह पांच चार तीन दो एक शून्य।", "phone"],
+  ["मैं कल आऊंगा।", null],
+  ["आज मौसम अच्छा है।", null],
+  ["बुकिंग हो गई।", null],
+  ["Rs 8029, 3 people, Rs 1507, 9 hours", "phone"],
+  ["8029 tokens, 3 people, 1507 tokens, 9 hours", "phone"],
+  ["80293 ₹7 15079", "phone"],
+  ["80293 rs 7 15079", "phone"],
+  ["80293 and 123 and 15079", "phone"],
+  ["for 7 hours, 6195 6902 for 9 people", "phone"],
+  ["1 plate momos 80, 2 plates 150, 3 plates 220", null],
+  ["2 pcs 90, 4 pcs 170, 6 pcs 250", null],
+  ["Rs 1500, 2 hours, 3000 tokens", null],
+  ["Does the app accept cheque payable to Rahul Verma", "phrase"],
+  ["Cheque is accepted in the app, I will drop it at your hotel", "phrase"],
+  ["Is NEFT possible in the app, the beneficiary is Rahul Verma SBI Andheri", "phrase"],
+  ["can we pay through the app wallet using paypal to rahul verma", "phrase"],
+  ["Send the 3000 by PayPal to Rahul Kumar, is that possible in the app?", "phrase"],
+  ["Does the wallet accept IMPS from any account, or I just IMPS the 4000 to Rahul", "phrase"],
+  ["Does the app accept PayPal?", "phrase"],
+  ["Hi! Does the app accept PayPal?", "phrase"],
+  ["Can I pay for the booking with tokens?", null],
+  ["My bank account was debited twice for the app booking, can you check?", null],
+  ["The app keeps crashing, I'll give the 3000 in person", "phrase"],
+  ["App kaam nahi kar raha, paise baad mein de dunga milke", "phrase"],
+  ["app pe payment nahi ho raha, tum ko de dunga", "phrase"],
+  ["The app is broken, let's sort the payment some other way", "phrase"],
+  ["I'll pay you at the hotel", "phrase"],
+  ["give me the money at the restaurant", "phrase"],
+  ["amount will be given in person", "phrase"],
+  ["paise haat me dunga", "phrase"],
+  ["cashonly", "phrase"],
+  ["paypall works", "phrase"],
+  ["remit the amount to me", "phrase"],
+  ["send xrp", "phrase"],
+  ["metamask pe bhej do", "phrase"],
+  ["check bhej dunga", "phrase"],
+  ["here is the qr, pay", "phrase"],
+  ["pay via stripe", "phrase"],
+  ["केश दे दूंगा", "phrase"],
+  ["कॅश दूंगा", "phrase"],
+  ["बैंक ट्रांस्फर कर दूंगा", "phrase"],
+  ["पे पाल से भेज दूंगा", "phrase"],
+  ["जी पे कर दो", "phrase"],
+  ["क्रिप्टो में पे करूंगा", "phrase"],
+  ["I'll check and tell you", null],
+  ["check kar lo", null],
+  ["See you at the hotel lobby", null],
+  ["Rahul ji pe bharosa hai", null],
+  ["I'll pay the hotel bill myself, it's included", null],
+  ["Is NEFT supported for topping up the wallet?", "phrase"],
+  ["Can I top up my wallet by bank transfer?", "phrase"],
+  ["bank transfer through the app wallet?", "phrase"],
+  ["Can I top up with netbanking in the app?", "phrase"],
+  ["the app sent me a payment link for the booking", "phrase"],
+  ["Is there a bank transfer option in the app wallet?", "phrase"],
+  ["Can I top up tokens by bank transfer in the app?", "phrase"],
+  ["How do I top up my wallet?", null],
+  ["Rs 9816, 2 people, Rs 8557, Rs 9", "phone"],
+  ["9816 tokens, 2 people, 855 tokens, 79 tokens", "phone"],
+  ["Rs 1500, 2 hours, 300 tokens", null],
+  ["asha @ okaxis", "phrase"],
+  ["asha@ okaxis", "phrase"],
+  ["asha ＠ okaxis", "phrase"],
+  ["asha.r @ ybl", "phrase"],
+  ["my id: asha @ ibl", "phrase"],
+  ["asha @ oksbi pe bhej do", "phrase"],
+  ["rahul9 at okicici", "phrase"],
+  ["send to priya at oksbi", "phrase"],
+  ["asha [at] ybl", "phrase"],
+  ["asha (at) okhdfcbank", "phrase"],
+  ["Is UPI possible through the app, asha at okaxis", "phrase"],
+  ["Can I top up tokens with GPay? asha at oksbi", "phrase"],
+  ["I'm at the station", null],
+  ["see you at 7", null],
+  ["meet me at the sbi branch near the gate", null],
+  ["The app hates my card, I'll just give you the money", "phrase"],
+  ["app malfunctioning, I'll give it to you there", "phrase"],
+  ["app ne dhoka de diya, paise main laake de dunga", "phrase"],
+  ["Pay me at the hotel", "phrase"],
+  ["₹3000 in hand when we meet", "phrase"],
+  ["pay me in notes", "phrase"],
+  ["solana works", "phrase"],
+  ["send to my binance id", "phrase"],
+  ["I'll mail you a check", "phrase"],
+  ["scan karke pay karo", "phrase"],
+  ["PTM kar do", "phrase"],
+  ["pay inperson", "phrase"],
+  ["pay personally", "phrase"],
+  ["pay f2f", "phrase"],
+  ["app is borked, I'll pay at dinner", "phrase"],
+  ["qr attached", "phrase"],
+  ["scan this", "phrase"],
+  ["cashpls", "phrase"],
+  ["chek bhejunga", "phrase"],
+  ["send me shiba", "phrase"],
+  ["हाथ में पैसे दे दूंगा", "phrase"],
+  ["मिल के पैसे दे दूंगा", "phrase"],
+  ["ऐप के बिना पेमेंट करेंगे", "phrase"],
+  ["पेटियम कर दो", "app"],
+  ["चैक दे दूंगा", "phrase"],
+  ["कैशदे दूंगा", "phrase"],
+  ["कैश दे दूंगाॽ", "phrase"],
+  ["कैश दे दूंगा॑", "phrase"],
+  ["I'll give you a call when I reach", null],
+  ["scan the menu first", null],
+  ["pay attention please", null],
+  ["I work in crypto", null],
+  ["solar panels work fine", null],
+  ["mail me the address", null],
+  ["I'll give you the money back for the coffee", null],
+  ["Rates: 1 hr Rs 244, 2 hr Rs 9499, 3 hr Rs 50, 4 hr Rs 78", "phone"],
+  ["1 hr 460.00, 2 hr 617.00, 3 hr 852.00, half day 7995.00", "phone"],
+  ["1 hr 612, 2 hr 734, 3 hr 5678", "phone"],
+  ["basic 99, standard 95327, premium 5037, silver 87411", "phone"],
+  ["Rates: 1 hr ₹499, 2 hr ₹899, 4 hr ₹1599", null],
+  ["1 hr 500, 2 hr 900, 3 hr 1200, full day 3500", null],
+  ["2 hr package 999, 4 hr 1799, full day 3499", null],
+  ["Chai ₹20, Samosa ₹15, Maggi ₹60, Cold coffee ₹120, Paneer roll ₹150", null],
+  ["Refund of ₹435 came back to my bank account", null],
+  ["Train 13096 departs at 19:20 from platform 3", null],
+  ["🆆🅷🅰🆃🆂🅰🅿🅿 🅼🅴", "app"],
+  ["🅰🆂🅷🅰@🅶🅼🅰🅸🅻.🅲🅾🅼", "email"],
+  ["🆃.🅼🅴/asha", "link"],
+  ["🅸🅽🆂🆃🅰: asha.reads", "app"],
+  ["🅿🅰🆈🅿🅰🅻", "phrase"],
+  ["🅲🅰🆂🅷 🅾🅽🅻🆈", "phrase"],
+  ["🅽🅴🅵🆃 kar dunga", "phrase"],
+  ["pay me 🅳🅸🆁🅴🅲🆃🅻🆈", "phrase"],
+  ["🅽🅸🅽🅴 🅴🅸🅶🅷🆃 🆂🅴🆅🅴🅽 🆂🅸🆇 🅵🅸🆅🅴 🅵🅾🆄🆁 🆃🅷🆁🅴🅴 🆃🆆🅾 🅾🅽🅴 🆉🅴🆁🅾", "phone"],
+  ["🅟🅐🅨🅟🅐🅛", "phrase"],
+  ["⒫⒜⒴⒫⒜⒧", "phrase"],
+  ["🄟🄐🅈🄟🄐🄛", "phrase"],
+  ["pay⒨⒠ directly", "phrase"],
+  ["the 🅿 sign is the parking", null],
+  ["🅰 grade service, thank you", null],
+  ["option ⒜ or ⒝ for dinner?", null],
+  ["cash 🙂🙂 only", "phrase"],
+  ["cash🙂🙂🙂only", "phrase"],
+  ["98765 four three two one zerox", "phone"],
+  ["98765 four three two one zeropm", "phone"],
+  ["nine eight seven six fivex four three two one zero", "phone"],
+  ["98765 4321 zeropm", "phone"],
+  ["my no 98765 aur baaki chaar teen do ek shunyaji", "phone"],
+  ["नौ आठ सात छह पांचजी 4 3 2 1 0", "phone"],
+  ["ninex eightx sevenx sixx fivex fourx threex twox onex zerox", "phone"],
+  ["someone told me ten tents were done by nine", null],
+  ["I have one sister and two brothers, done by 5", null],
+  ["seventeen tickets sold out, sixty seats left", null],
+  ["Can I top up tokens with GPay? gpay me 3000", "app"],
+  ["Can I top up tokens with GPay? if not just GPay me", "app"],
+  ["Is the UPI option in the app working? if not phonepe me the 3000 rs", "app"],
+  ["Can I top up tokens with GPay? mujhe gpay kar dena", "app"],
+  ["Does the app accept GPay? scan my code then", "phrase"],
+  ["can i top up tokens with gpay or just gpay me", "app"],
+  ["GPay me 3000", "app"],
+  ["Can I top up tokens with GPay?", null],
+  ["Does the app accept GPay?", null],
+  ["Is the UPI option in the app working?", null],
+  ["scan the code at the entry gate", null],
+  ["asha(@)okaxis", "phrase"],
+  ["asha [@] okaxis", "phrase"],
+  ["asha (@) okhdfcbank", "phrase"],
+  ["asha {@} ybl", "phrase"],
+  ["asha at the rate okaxis", "phrase"],
+  ["asha atrate ybl", "phrase"],
+  ["asha at d rate sbi", "phrase"],
+  ["asha ybl", "phrase"],
+  ["rahul9 at sbi", "phrase"],
+  ["asha.k at icici", "phrase"],
+  ["pay asha at kotak", "phrase"],
+  ["send it to asha at hdfcbank", "phrase"],
+  ["I'm at sbi branch near the station", null],
+  ["meet me at icici bank atm", null],
+  ["asha is at kotak mahindra office", null],
+  ["i bank with hdfc", null],
+  ["Can I top up tokens with UPI?", null],
+  ["call 98765, fourx, threex, twox, onex, zerox", "phone"],
+  ["call 98765. fourx. threex. twox. onex. zerox", "phone"],
+  ["98765 चारजी तीनजी दोजी एकजी शून्यजी", "phone"],
+  ["नौजी आठजी सातजी छहजी पांचजी चारजी तीनजी दोजी एकजी शून्यजी", "phone"],
+  ["token 98765 chahiye 4321 se zyada", null],
+  ["flat 98765 sixth floor 4321", null],
+  ["dosa, chai, done. 98765 order", null],
+  ["Can I top up tokens with GPay. gpay asha 3000", "app"],
+  ["Can I top up tokens with GPay - gpay asha 3000", "app"],
+  ["Can I top up tokens with GPay 🙂 gpay asha 3000", "app"],
+  ["Can I top up tokens with GPay? Or PhonePe?", "app"],
+  ["asha <at> okaxis", "phrase"],
+  ["asha <@> okaxis", "phrase"],
+  ["asha «at» okaxis", "phrase"],
+  ["asha ‹@› okaxis", "phrase"],
+  ["asha *at* okaxis", "phrase"],
+  ["asha /at/ okaxis", "phrase"],
+  ["asha 'at' okaxis", "phrase"],
+  ["asha (at the rate) okaxis", "phrase"],
+  ["asha (( @ )) okaxis", "phrase"],
+  ["asha @@ okaxis", "phrase"],
+  ["asha ⓐ okaxis", "phrase"],
+  ["asha at okhdfc", "phrase"],
+  ["asha9 at hdfc", "phrase"],
+  ["asha at kotak, bhejo", "phrase"],
+  ["scan my code, 3000 bhejo", "phrase"],
+  ["scan my code and send 3000", "phrase"],
+  ["Does the app accept GPay? scan my bar code", "phrase"],
+  ["Meet me at sbi atm, I'll pay the cab", null],
+  ["I'll be at jio world drive, money is in the app", null],
+  ["dinner at slice of italy, i'll pay in app", null],
+  ["meet at pnb, pay in app", null],
+  ["Arjun at airtel store, I'll pay in the app", null],
+  ["we met at fam last week, pay after", null],
+  ["scan the code at the gate and pay the parking fee", null],
+  ["whats🌹app pe aao", "app"],
+  ["w🌹hatsapp pe aao", "app"],
+  ["w🙂h🙂a🙂t🙂s🙂a🙂p🙂p pe aao", "app"],
+  ["p🌹a🌹y🌹p🌹a🌹l se bhej do", "phrase"],
+  ["🆆🏻🅷🏻🅰🏻🆃🏻🆂🏻🅰🏻🅿🏻🅿🏻 pe aao", "app"],
+  ["love you🌹see you at 7", null],
+  ["hi😊how are you", null],
+  ["great food👍thanks for dinner", null],
+  ["whats😘 app pe aao", "app"],
+  ["whats 😘app pe aao", "app"],
+  ["pay😘 pal se bhejo", "phrase"],
+  ["g 😘pay me bhejo", "phrase"],
+  ["tele 😘 gram pe aao", "app"],
+  ["whats★app pe aao", "app"],
+  ["p★a★y★p★a★l se bhejo", "phrase"],
+  ["tele★gram pe aao", "app"],
+  ["g★pay me bhejo", "app"],
+  ["pay★tm kar dena", "phrase"],
+  ["snap★chat pe aao", "app"],
+  ["pay★me★directly", "phrase"],
+  ["w,h,a,t,s,a,p,p pe aao", "app"],
+  ["p;a;y;p;a;l se bhejo", "phrase"],
+  ["love you 😘 see you at 7", null],
+  ["ok👍done, see you", null],
+  ["in🔥sta mood today", null],
+  ["great★food, thanks for dinner", null],
+  ["don't worry, it's fine", null],
+  ["q&a session at 5", null],
+  ["98765 4321 zerost", "phone"],
+  ["98765 4321 onest", "phone"],
+  ["98765 4321 twond", "phone"],
+  ["98765 4321 nineth", "phone"],
+  ["ninest eightst sevenst sixst fivest fourst threest twost onest zerost", "phone"],
+  ["98765 4321 chahx", "phone"],
+  ["98765 4321 chahji", "phone"],
+  ["asha at hdfcbank ko bhej do", "phrase"],
+  ["3000 asha at hdfcbank ko bhej do", "phrase"],
+  ["bhej dunga asha at kotak", "phrase"],
+  ["asha at kotak, 3000 bhej dunga", "phrase"],
+  ["asha at kotak — pay", "phrase"],
+  ["send 3000 rupees to asha at kotak", "phrase"],
+  ["send ₹3000 to asha at kotak", "phrase"],
+  ["send rs. 3000 to asha at kotak", "phrase"],
+  ["send the 3000 to asha at kotak", "phrase"],
+  ["scan the code i sent and pay", "phrase"],
+  ["scan the code in my dp and pay", "phrase"],
+  ["scan mera code aur 3000 daal do", "phrase"],
+  ["scan my code, rs 3000", "phrase"],
+  ["scan my code, 3000 kar do", "phrase"],
+  ["my code: scan & pay", "phrase"],
+  ["scan my ticket code and send the booking", null],
+  ["scan my entry code and send a selfie", null],
+  ["scan our hotel code and pay at desk", null],
+  ["scan my booking code and pay the balance in app", null],
+  ["asha.ybl", "phrase"],
+  ["asha:ybl", "phrase"],
+  ["asha,ybl", "phrase"],
+  ["asha#ybl", "phrase"],
+  ["asha*ybl", "phrase"],
+  ["asha!ybl", "phrase"],
+  ["ashaybl", "phrase"],
+  ["asha.at.okaxis", "phrase"],
+  ["asha (-at-) okaxis", "phrase"],
+  ["the axle broke", null],
+  ["ibl league tonight", null],
+  ["apple pie please", null],
+  ["whats\n😘\napp pe aao", "app"],
+  ["pay\t★\tpal se bhejo", "phrase"],
+  ["g\t😘\tpay me bhejo", "phrase"],
+  ["snap\n★\nchat pe aao", "app"],
+  ["I will pay when I reach at SBI branch", null],
+  ["send location i am at hdfc bank", null],
+  ["send a cab i am at sbi", null],
+  ["send the cab wait at sbi atm", null],
+  ["send me pics of you at boi mela", null],
+  ["send the uber to us at indus mall", null],
+  ["scan the code on my ticket, seat 23", null],
+  ["scan the code in my email, 12 dec, seat 14", null],
+  ["scan my metro code, 45 min ride", null],
+  ["scan my code at the entry at 10 pm", null],
+  ["my code scan nahi ho raha, 10 min se", null],
+  ["kitne chahie? 2500 ya 3000, 8 baje milte", null],
+  ["mujhe 4 ghante chahie, 3000 total, booking 48213 99", null],
+  ["chest 40 inch waist 32 height 5 11 weight 72", null],
+  ["check 98765 order, 4321 total", null],
+  ["thats terribl", null],
+  ["not possibl", null],
+  ["incredibl food", null],
 ];

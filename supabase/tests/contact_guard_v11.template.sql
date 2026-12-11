@@ -158,7 +158,11 @@ begin
   end;
   -- Ordinary number-heavy chat from both participants.
   insert into public.booking_messages (booking_id, body) values (b5, 'Options: 750 / 900 / 1200 / 1500');
-  insert into public.booking_messages (booking_id, body) values (b5, 'Booking 78345, 2 hours, 1500 tokens');
+  -- Version 14 (after its independent review) reads this summary as a number: its digits form a mobile number and it
+  -- cannot be told apart from "booking 98765, 4 hours, 3210 coins" (KIND_CHANGES in scripts/gen-contact-guard-v4-test.mjs).
+  if to_regprocedure('private.contact_payment_refused(text)') is null then
+    insert into public.booking_messages (booking_id, body) values (b5, 'Booking 78345, 2 hours, 1500 tokens');
+  end if;
   perform set_config('request.jwt.claims', json_build_object('sub', cm, 'role', 'authenticated')::text, true);
   insert into public.booking_messages (booking_id, body) values (b5, 'Train 12627 platform 4, coach 63, seat 72');
   insert into public.booking_messages (booking_id, body) values (b5, 'We need cash. Any ATM nearby?');

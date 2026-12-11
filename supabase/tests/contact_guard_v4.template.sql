@@ -110,7 +110,9 @@ begin
   perform private.booking_system_message(b1, 'Booking 98765 confirmed.');
   r := r || 'ok system messages are not screened; ';
   -- b1 holds the automatic "Booking requested" notice, '98765', 'find me on' and the system message above.
-  select string_agg(kind || ':' || body, ' | ' order by created_at, kind desc) into t
+  -- Rows inserted in one transaction share created_at before v9 (now()); the tie-break must be a column that differs
+  -- between them, or the order is unspecified. body is distinct here and '9' sorts before 'f' in the C and UTF-8 collations.
+  select string_agg(kind || ':' || body, ' | ' order by created_at, body) into t
     from public.booking_messages where booking_id = b1 and kind = 'text';
   select count(*) into n from public.booking_messages where booking_id = b1 and kind = 'system';
   r := r || case when t = 'text:98765 | text:find me on' and n = 2

@@ -1172,7 +1172,7 @@ begin
     ('I paid via UPI in the app, it went through', null),
     ('Is the UPI option in the app working today?', null),
     ('Can I top up tokens with GPay?', null),
-    ('Does the app accept Paytm?', null),
+    ('Does the app accept Paytm?', case when to_regprocedure('private.contact_payment_refused(text)') is not null then 'phrase' else null end),
     ('The app fee is 10%, that''s fine', null),
     ('RentMate fee was shown at checkout', null),
     ('I''ll pay the booking fee in the app', null),
@@ -1247,7 +1247,7 @@ begin
     ('We need cash. Any ATM nearby?', null),
     ('Options: 750 / 900 / 1200 / 1500', null),
     ('Prices are 700 800 900 1000', null),
-    ('Booking 78345, 2 hours, 1500 tokens', null),
+    ('Booking 78345, 2 hours, 1500 tokens', case when to_regprocedure('private.contact_payment_refused(text)') is not null then 'phone' else null end),
     ('Rs 750 for 2 hours or Rs 1200 for 4', null),
     ('budget 7000 to 8000 for 25 people', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else null end),
     ('Order 8 items: 2 coffee, 3 tea, 1 cake, 4 cookies', null),
@@ -1372,7 +1372,7 @@ begin
     ('We need cash. Any ATM nearby?', null),
     ('Options: 750 / 900 / 1200 / 1500', null),
     ('Prices are 700 800 900 1000', null),
-    ('Booking 78345, 2 hours, 1500 tokens', null),
+    ('Booking 78345, 2 hours, 1500 tokens', case when to_regprocedure('private.contact_payment_refused(text)') is not null then 'phone' else null end),
     ('Rs 750 for 2 hours or Rs 1200 for 4', null),
     ('budget 7000 to 8000 for 25 people', case when to_regprocedure('private.contact_run_phone(text)') is not null then 'phone' else null end),
     ('Order 8 items: 2 coffee, 3 tea, 1 cake, 4 cookies', null),
@@ -1437,7 +1437,11 @@ begin
   end;
   -- Ordinary number-heavy chat from both participants.
   insert into public.booking_messages (booking_id, body) values (b5, 'Options: 750 / 900 / 1200 / 1500');
-  insert into public.booking_messages (booking_id, body) values (b5, 'Booking 78345, 2 hours, 1500 tokens');
+  -- Version 14 (after its independent review) reads this summary as a number: its digits form a mobile number and it
+  -- cannot be told apart from "booking 98765, 4 hours, 3210 coins" (KIND_CHANGES in scripts/gen-contact-guard-v4-test.mjs).
+  if to_regprocedure('private.contact_payment_refused(text)') is null then
+    insert into public.booking_messages (booking_id, body) values (b5, 'Booking 78345, 2 hours, 1500 tokens');
+  end if;
   perform set_config('request.jwt.claims', json_build_object('sub', cm, 'role', 'authenticated')::text, true);
   insert into public.booking_messages (booking_id, body) values (b5, 'Train 12627 platform 4, coach 63, seat 72');
   insert into public.booking_messages (booking_id, body) values (b5, 'We need cash. Any ATM nearby?');

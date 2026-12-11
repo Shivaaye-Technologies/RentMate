@@ -10,6 +10,7 @@
 //   supabase/tests/contact_guard_v11.sql <- CONTACT_EXAMPLES .. _V11 (the seventh review; _V11 also through the trigger)
 //   supabase/tests/contact_guard_v12.sql <- CONTACT_EXAMPLES .. _V12 (the eighth review; _V12 also through the trigger)
 //   supabase/tests/contact_guard_v13.sql <- CONTACT_EXAMPLES .. _V13 (the v13 redesign; _V13 also through the trigger)
+//   supabase/tests/contact_guard_v14.sql <- CONTACT_EXAMPLES .. _V14 (v14: N1-N11 and payments; _V14 also through the trigger)
 // node scripts/gen-contact-guard-v4-test.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -41,6 +42,7 @@ const V10 = [...V9, "CONTACT_EXAMPLES_V10"];
 const V11 = [...V10, "CONTACT_EXAMPLES_V11"];
 const V12 = [...V11, "CONTACT_EXAMPLES_V12"];
 const V13 = [...V12, "CONTACT_EXAMPLES_V13"];
+const V14 = [...V13, "CONTACT_EXAMPLES_V14"];
 
 export function examples(names = V8) {
   const src = readFileSync("apps/web/src/contactGuard.ts", "utf8");
@@ -75,7 +77,17 @@ export function examples(names = V8) {
  * expect whichever kind the installed version gives.
  */
 const V13_INSTALLED = "to_regprocedure('private.contact_run_phone(text)') is not null";
+const V14_INSTALLED = "to_regprocedure('private.contact_payment_refused(text)') is not null";
 const KIND_CHANGES = [
+  // Version 14 reads a count or time inside a number as part of it (finding N1); version 13 ended the run there.
+  ["98765 then 4 people then 3210", null, "phone", V14_INSTALLED],
+  // After the independent review of v14: a booking summary's other groups must be plausible amounts, so a summary whose
+  // digits form a mobile number is read as one ("booking 98765, 4 hours, 3210 coins" cannot be told apart from it).
+  ["Booking 78345, 2 hours, 1500 tokens", null, "phone", V14_INSTALLED],
+  // After the second independent review of v14: naming an outside way to pay is refused even in an in-app question.
+  ["Does the app accept Paytm?", null, "phrase", V14_INSTALLED],
+  ["Is there a bank transfer option in the app wallet?", null, "phrase", V14_INSTALLED],
+  ["Can I top up tokens by bank transfer in the app?", null, "phrase", V14_INSTALLED],
   // Version 13 reads every run of digit groups whose digits are a phone number; labels and units no longer exempt it.
   ["my number: 98765 (call after 6) and then 43210", "phrase", "phone", V13_INSTALLED],
   ["budget 7000 to 8000 for 25 people", null, "phone", V13_INSTALLED],
@@ -117,7 +129,8 @@ const KIND_CHANGES = [
 const kindLiteral = (k) => (k ? `'${k}'` : "null");
 function kindSql(t, k) {
   const change = KIND_CHANGES.find(([text]) => text === t);
-  if (change && k === change[2])
+  // The example lists may hold the kind before the change (the older list) or after it (the newer one).
+  if (change && (k === change[2] || k === change[1]))
     return `case when ${change[3]} then ${kindLiteral(change[2])} else ${kindLiteral(change[1])} end`;
   return kindLiteral(k);
 }
@@ -147,4 +160,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   write(V11, "supabase/tests/contact_guard_v11.template.sql", "supabase/tests/contact_guard_v11.sql");
   write(V12, "supabase/tests/contact_guard_v12.template.sql", "supabase/tests/contact_guard_v12.sql");
   write(V13, "supabase/tests/contact_guard_v13.template.sql", "supabase/tests/contact_guard_v13.sql");
+  write(V14, "supabase/tests/contact_guard_v14.template.sql", "supabase/tests/contact_guard_v14.sql");
 }

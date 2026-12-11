@@ -322,9 +322,245 @@ refused for the payment app, and a phone number is refused wherever it appears.
   Latin letters other than the one-word numbers listed ("athanve", "chhappan"), and number words in other Indian
   languages. The split check's limits (more than 5 messages or 15 minutes). Images and voice notes are out of scope.
 
+- **Version 14** (migration `20261211090000`, after the review of version 13 at `5d845aa`, then two independent
+  reviews of version 14 itself). Changes:
+  - **Look-alike capitals and lower case (N11).** Capitals that look like a Latin letter are read as it before
+    lower-casing ("WΗΑΤЅΑΡΡ ΚΑRΟ", "ΡΑΥΤΜ"), and lower case comes from one fixed table
+    (`apps/web/src/contactCapitals.ts`, `scripts/gen-contact-capitals.py`) in the apps and the database. Until v13 the
+    database used `lower()`, whose result depends on its locale: the same capitals were refused with `LC_CTYPE=C` and
+    allowed with a UTF-8 locale.
+  - **More ways to write digits.** Dingbat and circled digits (N2); letters for digits at the edges of digit groups
+    ("98 76 54 32 lO", N7); more Hindi spellings ("nao ath sat che tin sifar", N3); English digit words in Devanagari
+    ("नाइन एट सेवन", N4).
+  - **Numbers inside one message.**
+    - A single-digit count or time inside a number joins it ("98765 4 hours 3210") or is left out ("98765 1 night
+      43210") (N1).
+    - Digit groups of one or two digits that are not amounts are left out ("98765 7 43210").
+    - Any two groups of three or more digits that make a mobile number together are refused, whatever stands between
+      them ("80293 and 123 and 15079", "80293 ₹7 15079"), unless both are prices.
+    - A rate table is allowed only when counts and prices alternate, the counts go up and the prices go up with them
+      ("Rates: 1 hour 999, 2 hours 1899, 3 hours 2699"). Prices are three or four digits or a round two-digit price
+      (10–90, 19–99). Menu items count as counts ("1 plate momos 80, 2 plates 150").
+    - There is no booking-summary exemption any more: every version of it hid numbers ("Rs 98765, 4 hours, 3210
+      tokens"; "Rs 9816, 2 people, Rs 8557, Rs 9"), and removing it changed no measured false-refusal rate.
+  - **Numbers across messages.**
+    - v13's reading is kept whole: a run from one message's first number to a later message's last number, through
+      every number between, is read as one number unless it is a price list or counting. During this round v14 had
+      narrowed it to number fragments and numbers at a chatty message's edge, which halved refused conversations; both
+      reviews found that this let any number through in chatty messages ("dinner at 825 …" / "cab was 850 …" / "ate 27
+      momos" / "slept at 92 …"; "battery 82585%" / "steps 02792"; one half in words). The narrower rule is an option
+      below.
+    - In addition, two or three neighbouring messages that each hold exactly one group of three or more digits join
+      whatever their words, labels or amounts ("My booking ID is 80293" then "My order ID is 15079"), unless every part
+      is price-shaped (`RUN_PRICE`).
+  - **Payment that leaves RentMate is refused** (N5, N6, `paymentRefused` / `private.contact_payment_refused`):
+    - bank transfer terms (NEFT, IMPS, RTGS, IFSC, account number, wire, bank transfer);
+    - payment services, gateways and misspellings (PayPal, Venmo, Wise, Western Union, Stripe, Razorpay, CRED, Amazon
+      Pay, "paypall", "fone pe", "gugal pe" …), VPA, money and postal orders, remittances, demand drafts, cheques
+      (also "check bhej dunga"), IBAN, SWIFT, routing or sort codes, net banking, beneficiary, passbook;
+    - UPI IDs, also with a spaced or full-width "@", any symbols around "@" or "at" ("asha (at) okhdfcbank",
+      "asha(@)okaxis", "asha <at> okaxis", "asha «at» okaxis", "asha (( @ )) okaxis"), "@@", "at the rate" ("asha at
+      the rate okaxis", "asha atrate ybl"), "at" or nothing before a handle only UPI IDs use ("rahul9 at okicici",
+      "asha ybl"), "at" before a bank handle when the name has a digit, underscore or inner dot ("rahul9 at sbi",
+      "asha.k at icici"), and a send or pay aimed at a name "at" a bank ("pay asha at kotak", "asha at kotak,
+      bhejo", "send 3000 rupees to asha at kotak", "asha at hdfcbank ko bhej do"), and a UPI-only handle after a
+      symbol or nothing with no spaces ("asha.ybl", "asha#ybl", "ashaybl", "asha.at.okaxis"). "I'm at sbi branch",
+      "Meet me at sbi atm, I'll pay the cab" and "Asha at SBI" are allowed;
+    - QR codes, scanners and payment links to pay with ("here is the qr, pay", "qr attached", "scan karke pay karo";
+      "scan my code" or "scan the code I sent" with a payment, payment-app or send word or an amount in the message —
+      "scan the code at the gate and pay the parking fee" and "scan my ticket code and send the booking" are allowed);
+      crypto, coins and exchanges with a payment word ("send usdt", "solana works", "metamask pe bhej do", "my binance
+      id") — a bare mention ("I work in crypto") is not refused;
+    - cash handed over in person ("paise haath me de dunga", "milne pe paise", "I'll give the 3000 in person", "I'll
+      pay you at the hotel", "haathon haath", "note gin ke"), Hinglish, Gujarati or disguised cash ("cash chahiye",
+      "ca$h", "kesh", "cashonly", "cash ✅ only", "paper money");
+    - money kept away from the app ("paise aapas me settle kar lenge", "offline de dena", "app ka chakkar chhodo",
+      "bina app ke bhej deta hu", "wire it to me"), payment in kind ("get me an Amazon gift card worth 3000",
+      "recharge my phone for 2000");
+    - the app named as broken or slow together with a way around it and money ("App crashed, I'll transfer from my
+      side", "app pe paisa atak raha hai, main tujhe alag se de dunga").
+    - **No in-app exemption for these.** A message these rules refuse is refused even inside a question about the app
+      ("Does the app accept PayPal?", "Is there a bank transfer option in the app wallet?"). Names that are ordinary
+      words or need context (Wise, QR code, crypto and coins) are refused only with a payment word next to them, in a
+      question or not: "Is Wise accepted in the app or can we do it like last time" is allowed. Each version of an in-app exemption was bypassed: by a bare mention of the app ("NEFT app"), then by an
+      instruction in the same sentence ("Is NEFT possible in the app, the beneficiary is Rahul Verma"). Members ask
+      payment questions through support. **Support route (product owner decision, 2026-12-11: the exemption stays
+      removed).** Bookings are paid only in tokens. Tokens are bought from the in-app token store (the mobile app's
+      token packs; the wallet shows purchases and refunds), never by a transfer between members. A payment problem
+      on a booking goes through the booking's "Report a problem" action, which reaches the admin "Bookings &
+      disputes" queue. Open item: there is no general member support inbox yet, so a payment question that is not
+      about a booking has no in-app route until one is built. Version 10's exemption for UPI payment apps (UPI, GPay, Paytm, PhonePe) named
+      as a way to pay in the app, with no ID or number, stays ("Can I top up tokens with GPay?") — since the final review
+      only when the message names a payment app once ("Can I top up tokens with GPay? gpay me 3000" and "Can I top up
+      tokens with GPay? Or PhonePe?" are refused), and not when it says "gpay me", "gpay kar dena" or "mujhe gpay"; a UPI ID next to it
+      is refused. Paying in the app stays allowed when no cash, notes or hands are named ("I'll pay in the app when we
+      meet").
+  - **Devanagari payment words** are read in Latin letters (`DEVANAGARI_LATIN`: "कैश दे दूंगा" is "cash de dunga"),
+    so every rule applies to them. The danda, double danda, abbreviation sign and "ॽ" end a word like a full stop,
+    and Vedic accent marks are dropped ("कैश दे दूंगा।" was allowed). The bare word "नंबर" is no longer refused ("मेट्रो गेट नंबर 2 पर हूँ"); "मेरा नंबर" and
+    "नंबर दो" are.
+  - **Final independent review of v14 (2026-12-11).** No v14 regression against v13 in 26,232 corpus strings and about
+    25,600 generated attacks. Four gaps that v13 also had were fixed:
+    - **Letters drawn as symbols** (high): negative squared, negative circled and parenthesized letters ("🆆🅷🅰🆃🆂🅰🅿🅿",
+      "🅟🅐🅨🅟🅐🅛", "⒫⒜⒴") are read as their letters before anything else (`ENCLOSED_FROM` in `contactCapitals.ts`: every
+      visible symbol Unicode names after a Latin letter, 187 code points).
+    - **Letters glued onto a number word** (medium): "98765 four three two one zerox", "fivex", "shunyaji", "पांचजी":
+      a number word with one to three letters after it is read as the word when digits or another number word stand
+      next to it (`NUMBER_GLUE_SOURCES`). The short Hindi words "do", "ek", "char", "das" and "nau" are not read this
+      way, because they begin ordinary words ("dosa", "done", "charge", "naukri"): with them every measured
+      false-refusal rate rose (menus 6.27% to 7.60%); without them none changed.
+    - **The UPI-app exemption** (medium) now covers only the clause that asks about paying in the app (see above).
+    - **More UPI ID forms** (medium; see above).
+    - The apps counted an emoji as two characters in the cash rule ("cash 🙂🙂 only" was allowed by the apps and
+      refused by the database); they now count code points as the database does (low).
+    - **Second review of these fixes:** glued number words with punctuation between them ("98765, fourx, threex"),
+      Devanagari glued chains with no digits, the in-app exemption with other punctuation ("…GPay. gpay asha 3000"),
+      more UPI forms, and false refusals from the first UPI fix ("Meet me at sbi atm, I'll pay the cab") were fixed;
+      a slowdown it brought ("a_" repeated: 1.3 s in the apps) is gone (12 ms). It also found that an emoji between
+      the letters of a word hid it in every version ("whats🌹app pe aao", "p🌹a🌹y🌹p🌹a🌹l"; high): emoji and skin-tone
+      marks between two letters are now read.
+    - **Third review:** the same with symbols ("whats★app", "p★a★y★p★a★l"), an emoji next to a space ("whats😘 app")
+      and punctuation between single letters ("w,h,a,t,s,a,p,p"); and three of the fixes above were narrower than
+      their first versions ("98765 4321 zerost", "asha at hdfcbank ko bhej do", "scan the code i sent and pay").
+      Non-ASCII emoji, symbols and punctuation between letters (`SYMBOL_CLASS`, generated in `contactEmoji.ts` from
+      Unicode's Extended_Pictographic, So, Sm, Sk and P, without currency, "·" and "•") are now removed next to a
+      single letter and read as one space otherwise, so words never run together ("pay★me★directly" reads "pay me
+      directly"); ASCII punctuation between single letters is removed. 3,000 generated emoji-heavy chat lines: 7
+      refused before and after. Every measured attack and false-refusal rate is unchanged.
+    - **Fourth review** (a focused check of the third review's fixes): no regression in 36,599 items and no
+      difference between the apps and the database in 5,135 probes. A symbol between letters with a line break or tab
+      around it is now read too ("whats\n😘\napp"), and the false refusals it found are fixed: "send location i am at
+      hdfc bank" (only money words may stand between a send or pay and the name, which is not a pronoun), "scan the
+      code on my ticket, seat 23" (a plain number is not a payment amount; "on my" is not a sign of one's own code),
+      "chahie", "chest", "check" and "eleventh" next to numbers (the short spellings "che", "chha", "sat", "tin", "ath"
+      and "nao" are not read glued, like "do" and "ek"), and "possibl"/"terribl" (read as the UPI handle "ibl").
+  - **Speed.** Splitting a word into number words no longer backtracks in the apps: one crafted word took about 10
+    seconds, and would have taken about an hour at 73 characters; it now takes milliseconds (the apps take at most
+    about 200 ms per crafted message and 800 ms joined, measured under load). In the database, digit groups and tokens are found in one pass. A
+    2,000-character message of many short tokens still takes up to about 1.2 seconds to check in the database on an
+    idle machine (v13: about 1.15 seconds), and up to about 2.6 seconds when the split check joins five earlier
+    200-character messages (v13: 2.5 seconds). The largest slowdown is a run of single digits ("1 " repeated): 0.64
+    against 0.32 seconds alone, 2.2 against 1.3 seconds joined. Ordinary messages take about 40 ms (v13: 26 ms). On a
+    loaded 2-CPU machine an independent reviewer measured 2–4 seconds (v13: 0.7–3 seconds) and 5–7 seconds joined (v13:
+    3–5 seconds). The cost grows with the square of the length (mostly the number-word
+    decoder, as in v13) and the split check repeats it for each recent message. Lowering the 2,000-character chat limit
+    would bound it. Ordinary 2,000-character text takes about 0.2–0.4 seconds, as in v13.
+- **Version 14 measured rates** (TypeScript, the same decisions as the database; `apps/web/src/contactGuardV14.test.ts`
+  pins them):
+
+  | Set                                                                     | Version 13    | Version 14    |
+  | ----------------------------------------------------------------------- | ------------- | ------------- |
+  | Phone attacks / split attacks / bank and cash attacks missed            | 0 / 0 / 0     | 0 / 0 / 0     |
+  | v14 regression cases (441, by finding and review)                       | most wrong    | 0 wrong       |
+  | Number-heavy conversations refused (generated, 1,500)                   | 73 (4.9%)     | 80 (5.3%)     |
+  | The first reviewer's conversations refused (1,500)                      | 185 (12.3%)   | 206 (13.7%)   |
+  | The reviewer's hold-out price lists refused (3,000)                     | 40 (1.33%)    | 49 (1.63%)    |
+  | Generated stress price lists refused (3,200)                            | 419 (13.1%)   | 502 (15.7%)   |
+  | The first reviewer's stress price lists refused (3,500)                 | 13.1%         | 19.8%         |
+  | Ordinary messages with numbers refused (3,000)                          | 10 (0.33%)    | 10 (0.33%)    |
+  | Generated menus refused (1,500 each: round prices / prices ending in 5) | 6.27% / 8.13% | 6.27% / 8.20% |
+  | **Residual:** numbers writable as a list of usual prices (5,000)        | 1.72%         | 1.72%         |
+  | **Residual:** a number in three parts around a decoy (400)              | 341 allowed   | 153 allowed   |
+
+  Every decision on the earlier corpora that version 14 changed is listed in
+  `docs/reviews/evidence/tenth-review-v14-corpus.json` (616 texts, 17 conversations).
+
+- **Version 14 trade-offs (accepted false refusals).**
+  - In-app questions and complaints that name an outside way to pay are refused (see above).
+  - A booking summary whose digits form a mobile number is refused ("Booking 78345, 2 hours, 1500 tokens"). It cannot be
+    told apart from "booking 98765, 4 hours, 3210 coins".
+  - Ordinary chats whose numbers line up as a mobile number across messages are refused, as in v13 ("parking costs 60",
+    "the bill was 1450", "seat 71", "parking costs 60"; "Booking ID RM680463 for 4 hours" then "the bill was 1450"). An
+    independent reviewer's ID-heavy chat (order IDs, invoices, pincodes, fares) was refused 10.0% of the time in one
+    message, 9.7% over two messages and 20.8% over three, against 9.4%, 8.0% and 18.1% in v13.
+  - Rate tables whose prices fall as the hours rise ("975 for 1 hour, 245 for 2 hours, 60 for 3 hours"), and lists
+    with two long odd numbers that make a mobile number, are refused.
+  - Menus and price lists with two-digit prices that line up as ten digits are still refused (6.27–8.20% of
+    generated menus).
+  - **False-refusal review (2026-12-11, `review5-false-refusals`).** Each refusal in the benign sets was traced to the
+    rule that made it. Every one reads as a valid mobile number that could be sent verbatim, so none could be allowed
+    without letting numbers through; the product owner kept every protection.
+    - The first reviewer's conversations (206 refused): 185 by v13's reading across messages, the same 185 v13
+      refuses; 21 by v14's rule for two or three neighbouring one-number messages ("Order #8393 is ready", "I have 624
+      tokens left", "Shoe size 8, height 157 cm" is 8393624157, which v13 allowed). The generated conversations (80):
+      62 by v13's reading across messages (v13 refuses 59 of them), 9 in one message (all refused by v13), 9 by the
+      neighbouring-message rule (v13 refuses 1). Each of these conversations has a number in nearly every message;
+      single ordinary messages with numbers are refused 0.33% of the time, as in v13.
+    - Price lists refused by v14 and not v13 (234 of the first reviewer's 3,500; 83 of the generated 3,200): mostly
+      rate cards (189), and 181 of those have prices that fall or jump as the hours rise ("1 hr 72849, 2 hr 995"),
+      which no real rate card does. The other 8 rise but use prices that are not price-shaped ("1 hr 460, 2 hr 617,
+      3 hr 852, half day 7995"). Allowing rising rate cards of three- or four-digit prices would let 18.2% of random
+      mobile numbers be sent as one ("1 hr 612, 2 hr 734, 3 hr 5678" is 6127345678, which v13 allowed); with
+      five-digit prices 33%. The rest are lists with two long odd numbers that make a mobile number, or with short
+      numbers left out.
+    - Menus are refused as in v13 (94 / 122 of 1,500; v14 refuses one more). Ordinary messages: the same 10 of 3,000.
+    - Realistic rate cards with rising prices, menus, and conversations with numbers in ordinary sentences stay
+      allowed; the regression cases pin both sides.
+  - **Options, not adopted** (product-owner choices, each measured):
+    - v14's narrower reading across messages (number fragments, and chatty messages only at their edge): refused
+      conversations 5.3% to 1.2% and 13.7% to 4.5% (the first reviewer's set). But any number split over four or five
+      chatty messages, or with percent or ordinal labels, or with one half in words, gets through.
+    - Counting two-digit round prices (20, 30 … 90, 99, 49, \*5) as prices in menus: menu refusals 6.27% to 0% and
+      8.13% to 3.27%, but numbers writable as a price list double (1.72% to 3.40%) and 2 of 7,600 generated phone
+      attacks get through.
+- **Known residuals (version 14).**
+  - A decoy number between parts: 153 of the 400 decoy attacks in the ninth-review corpus are still allowed. A
+    reviewer found single-message decoys now always refused, but one extra three-digit number in each of two messages
+    ("cafe 82585 tonight with 120 people" / "table 02792 seats 150 guests") still hides any number, as in v13.
+  - A number written as a real-looking rate table: counts going up, alternating with rising three- or four-digit prices
+    ("8 hours, Rs 6178, 9 people, Rs 8907"). A reviewer could write 16.7% of random mobile numbers this way.
+  - Numbers writable as a list of usual prices (1.72%).
+  - A number split over three messages with the middle part in words ("dinner at 801 …" / "cab was one six three …" /
+    "gate 2767 tonight"), as in v13.
+  - Parts in scrambled order, homophones, arithmetic ("multiply 4938271605 by 2"), and Roman numerals.
+  - Number words in Tamil, Telugu, Bengali or Gurmukhi (Latin or native script), radio spellings ("niner"), German.
+  - Payment wording not in the lists. After the last review, about 6–20% of an independent reviewer's hand-written
+    probes per category were still allowed, for example "I'll pay at the restaurant", "Rupees 3000 in hand", "WU
+    transfer", "payapl is fine", "send me a collect request", "नकदी दूंगा", "यू पी आई आईडी दो", "कैशओनली", a UPI ID
+    with a space inside the handle ("asha at ok axis"), and a coin with the payment word far away.
+  - Payment words in other Indian scripts (Gurmukhi, Bengali, Gujarati, Tamil, Telugu, Kannada, Malayalam, Odia,
+    Urdu).
+  - The split check's limits (5 messages, 15 minutes, the last 200 characters of an earlier message).
+  - After the final reviews (each was looked at and left on purpose):
+    - letters glued onto "do", "ek", "char", "das" or "nau" ("98765 4321 dox"), more than three glued letters
+      ("zeroxxxx"), letters glued in front ("xzero"), a filler word between ("987654321 and zerox");
+    - "Asha at SBI" with no payment word, digit or dot (it cannot be told apart from where someone is), and a
+      follow-up that points back to the payment app instead of naming it ("Can I top up tokens with GPay, or just
+      send you the 3000 that way?");
+    - look-alikes outside the tables: a capital I for l ("teIegram"), Greek ω for w, digits for letters ("te1egram",
+      "p4yp4l"), letters drawn with symbols Unicode does not name after a Latin letter, and ASCII punctuation between
+      longer pieces of a word ("tele'gram", "whats(app") — each needs its own reading and would refuse ordinary text
+      ("don't", "it's"); a keycap digit inside a word ("whats1️⃣app") is a digit.
+    - also (fourth review, low): currency signs, private-use characters, modifier letters and "#", "'", "@" or "$"
+      between letters ("whats€app", "w#h#a#t#s#a#p#p"), single letters with a comma and space ("w, h, a, t, s, a, p,
+      p"); a ticket, menu, table or booking code to scan with an amount ("scan my menu code, 3000 bhej do"); more
+      name-at-bank wordings ("send 3000 to my friend asha at kotak", "payment to asha at kotak").
+
 - **Historical messages are never re-checked or altered** when the rules change.
 
 ## Tests
+
+- **Version 14.** `supabase/tests/contact_guard_v14.sql` checks all 1,872 shared examples up to `CONTACT_EXAMPLES_V14`
+  on the database. It also:
+  - sends the `CONTACT_EXAMPLES_V14` messages through the real booking chat trigger;
+  - sends the cross-message attacks of both reviews (two chatty messages, two labelled messages, three chatty
+    messages, "Rs 98765" / "4 hours" / "3210 tokens") and ordinary multi-message chats one message at a time;
+  - sends Devanagari payment with and without a danda, a gate number in Devanagari, and a bank transfer with the app
+    named;
+  - checks that the new helpers are private and invoker-only, and the capital, lower-case, dingbat, letter-digit and
+    payment readings.
+
+  `apps/web/src/contactGuardV14.test.ts`:
+  - runs every case group of `contactGuardV14Cases.ts`; each was reproduced on the code before its fix (v13 for the
+    v13 review's findings, v14 for each independent review's findings);
+  - checks every v14 source and the Devanagari word table verbatim in the migration, and that the generated tables are
+    up to date;
+  - checks that the split check accepts what `SPLIT_ALL_SOURCE` accepts and stays fast;
+  - pins the measured rates;
+  - checks that the rollback restores version 13's functions.
+
+  `scripts/test-rollback.mjs` rehearses the v14 rollback first. App/database parity is checked in a database with
+  `LC_CTYPE=C` and in one with a UTF-8 locale.
 
 - **Version 13.** `supabase/tests/contact_guard_v13.sql` checks all 1,527 shared examples up to `CONTACT_EXAMPLES_V13`
   on the database, sends the 195 `CONTACT_EXAMPLES_V13` messages through the real booking chat trigger, checks the new

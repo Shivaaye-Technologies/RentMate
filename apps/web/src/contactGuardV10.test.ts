@@ -46,6 +46,10 @@ const migrationV13 = readFileSync(
   join(root, "supabase", "migrations", "20261208090000_contact_guard_v13_number_runs_and_bank_intent.sql"),
   "utf8",
 );
+const migrationV14 = readFileSync(
+  join(root, "supabase", "migrations", "20261211090000_contact_guard_v14_payments_lookalikes_and_runs.sql"),
+  "utf8",
+);
 const fixedInV11 = new Set(
   (
     JSON.parse(
@@ -89,8 +93,9 @@ describe("contact guard version 10: sixth-review corpus", () => {
   });
 
   it("allows every ordinary message (false positives counted separately)", () => {
-    const fp = corpus.legit_single.filter((t) => findContactInfo(t) !== null);
-    const fpSplit = corpus.legit_split.filter((c) => oneSender(c).kind !== null);
+    // v14 (second review) refuses in-app questions that name an outside way to pay (changed_by_v14).
+    const fp = corpus.legit_single.filter((t) => findContactInfo(t) !== nowExpected(t, null));
+    const fpSplit = corpus.legit_split.filter((c) => oneSender(c).kind !== nowExpectedSplit(c, null));
     expect({ singles: fp, splits: fpSplit }).toEqual({ singles: [], splits: [] });
     // The review's 121 ordinary messages are 115 here plus the 6 accepted false positives; the rest are new.
     expect(corpus.legit_single.length).toBeGreaterThanOrEqual(170);
@@ -111,7 +116,7 @@ describe("contact guard version 10: sixth-review corpus", () => {
   it("every _V10 example agrees with the module and is in the generated database suite", () => {
     const sql = readFileSync(join(root, "supabase", "tests", "contact_guard_v10.sql"), "utf8");
     for (const [text, kind] of CONTACT_EXAMPLES_V10)
-      expect(findContactInfo(text), JSON.stringify(text)).toBe(kind);
+      expect(findContactInfo(text), JSON.stringify(text)).toBe(nowExpected(text, kind));
     expect(sql).toMatch(/ok all \d+ shared examples/);
     for (const [text] of CONTACT_EXAMPLES_V10)
       if (/^[\x20-\x7e]*$/.test(text)) expect(sql, text).toContain(text.replace(/'/g, "''"));
@@ -256,7 +261,7 @@ describe("contact guard version 10: one rule set for the apps and the database",
     );
     expect(sources.length).toBeGreaterThanOrEqual(15);
     // Long SQL string literals are split as '...' || '...'; join them back before comparing.
-    const sqlText = (migration + migrationV11 + migrationV12 + migrationV13)
+    const sqlText = (migration + migrationV11 + migrationV12 + migrationV13 + migrationV14)
       .replace(/'\s*\|\|\s*'/g, "")
       .replace(/''/g, "'");
     for (const [name, src] of sources) {
