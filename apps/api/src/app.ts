@@ -10,8 +10,7 @@ import { displayDistanceKm, isOnline, rankMatches, summarize, type MatchProfile 
 import { DeleteAccountInput, ProfileInput } from "./validation.js";
 import { AccountDeletionError, type AccountDeleter } from "./account.js";
 import { AgeAttestationRequiredError } from "./profileErrors.js";
-import { liveRouter, type LiveDeps } from "./live/routes.js";
-import { callsRouter } from "./live/calls.js";
+import { callsRouter, type CallDeps } from "./live/calls.js";
 import { webhookRouter, type WebhookDeps } from "./live/webhook.js";
 import { billingRouter, rtdnRouter, type BillingDeps } from "./billing/routes.js";
 import { pushDevicesRouter } from "./push/routes.js";
@@ -82,63 +81,6 @@ export const ROUTES = [
     description: "Propose a meeting place (verified with Google)",
   },
   {
-    method: "GET",
-    path: "/api/v1/live/streams",
-    auth: true,
-    description: "Live and upcoming streams you may watch",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/join",
-    auth: true,
-    description: "Short-lived room token after policy checks",
-  },
-  { method: "GET", path: "/api/v1/live/streams/:id/stats", auth: true, description: "Live viewer count" },
-  {
-    method: "POST",
-    path: "/api/v1/live/sessions/:id/join",
-    auth: true,
-    description: "Join a private session",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/terminate",
-    auth: true,
-    description: "Moderators: end a stream now",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/sessions/:id/terminate",
-    auth: true,
-    description: "Moderators: end a session now",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/emergency-stop",
-    auth: true,
-    description: "Moderators: stop all live",
-  },
-  { method: "GET", path: "/api/v1/live/admin/health", auth: true, description: "Moderators: stream health" },
-  { method: "GET", path: "/api/v1/live/admin/providers", auth: true, description: "Admins: provider setup" },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/end",
-    auth: true,
-    description: "Creator: end the stream",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/guests/:user/mute",
-    auth: true,
-    description: "Host: mute a guest's microphone or camera",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/guests/:user/remove",
-    auth: true,
-    description: "Host: remove a guest now",
-  },
-  {
     method: "POST",
     path: "/api/v1/calls/:id/join",
     auth: true,
@@ -149,6 +91,12 @@ export const ROUTES = [
     path: "/api/v1/calls/:id/end",
     auth: true,
     description: "Hang up and close the call room",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/calls/admin/provider",
+    auth: true,
+    description: "Admins: whether the call provider is configured on the server (never the credentials)",
   },
   {
     method: "POST",
@@ -166,7 +114,7 @@ export const ROUTES = [
     method: "POST",
     path: "/api/v1/live/webhook",
     auth: false,
-    description: "LiveKit signed webhooks (signature checked)",
+    description: "LiveKit signed webhooks for voice and video calls (signature checked)",
   },
   {
     method: "POST",
@@ -207,8 +155,9 @@ export interface AppDeps {
   verifyToken: TokenVerifier | null;
   /** Returns the store for an authenticated request (Supabase uses the caller's token). */
   storeFor: (req: Request) => ProfileStore;
-  /** SOULMATE LIVE (optional: without it the live routes return 503). */
-  live?: LiveDeps;
+  /** Voice and video calls over LiveKit (optional: without it the call routes return 503). Live rooms and live
+   * streaming were removed (task 1b): /api/v1/live/* answers 410, except the signed LiveKit webhook calls rely on. */
+  live?: CallDeps;
   /** LiveKit webhooks (optional: without them the webhook route returns 503). */
   webhook?: WebhookDeps;
   /** Server-side account deletion (optional: without it DELETE /api/v1/account returns 503). */
@@ -410,13 +359,14 @@ export function createApp({
   api.use("/places", placesRouter(placesDeps));
   api.use("/bookings", bookingPlaceRouter(placesDeps));
 
+  // Live rooms and live streaming were removed (task 1b; the database also refuses them). The signed webhook above
+  // stays mounted: LiveKit sends call-room events there.
+  api.use("/live", (_req, res) => {
+    res.status(410).json({ error: "Live streaming is no longer available" });
+  });
   if (live) {
-    api.use("/live", liveRouter(live));
     api.use("/calls", callsRouter(live));
   } else {
-    api.use("/live", (_req, res) => {
-      res.status(503).json({ error: "Live streaming is not configured" });
-    });
     api.use("/calls", (_req, res) => {
       res.status(503).json({ error: "Calls are not configured" });
     });

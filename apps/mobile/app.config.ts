@@ -30,7 +30,7 @@ const config: ExpoConfig = {
   android: {
     package: ANDROID_PACKAGE,
     // EAS remote appVersionSource owns Android versionCode; do not set a local versionCode here.
-    // LiveKit calls and live rooms need camera and microphone. Android prompts at runtime before publishing.
+    // LiveKit voice and video calls need camera and microphone. Android prompts at runtime before publishing.
     permissions: ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"],
     blockedPermissions: [
       "android.permission.ACCESS_FINE_LOCATION",
@@ -50,8 +50,8 @@ const config: ExpoConfig = {
       "expo-image-picker",
       {
         photosPermission: "Allow RentMate to choose profile photos.",
-        cameraPermission: "Allow RentMate to use your camera for opt-in calls and live video.",
-        microphonePermission: "Allow RentMate to use your microphone for opt-in calls and live audio.",
+        cameraPermission: "Allow RentMate to use your camera for opt-in video calls.",
+        microphonePermission: "Allow RentMate to use your microphone for opt-in voice and video calls.",
       },
     ],
     // Google Play Billing (sandbox token packs and the monthly plan). Pinned to the Play store so the APK links only the

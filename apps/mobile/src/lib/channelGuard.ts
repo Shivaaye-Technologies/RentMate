@@ -1,3 +1,4 @@
-// Android uses the website's pre-send check for live-room chat (and marketplace chat and reviews), the same code,
-// imported the way lib/shared.ts imports the contact guard, so both apps refuse exactly what the database refuses.
+// The website's pre-send check for marketplace chat and reviews, shared with Android the way lib/shared.ts shares the
+// contact guard (the same code), so both apps refuse exactly what the database refuses. Android's live-room chat was
+// removed with live streaming (task 1b).
 export { channelSendProblem, reviewCommentProblem, type ChannelMessage } from "../../../web/src/channelGuard";

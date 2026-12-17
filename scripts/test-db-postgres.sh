@@ -12,7 +12,7 @@ DB="rentmate_pgsuites_$$"
 PSQL=(psql -X -q -At -v ON_ERROR_STOP=1)
 SUITES=(contact_guard_v4.sql contact_guard_v5.sql contact_guard_v6.sql contact_guard_v7.sql contact_guard_v8.sql contact_guard_v9.sql
   contact_guard_v10.sql contact_guard_v11.sql contact_guard_v12.sql contact_guard_v13.sql contact_guard_v14.sql
-  contact_guard_channels.sql schema_security_audit.sql)
+  contact_guard_channels.sql live_rooms_closed.sql schema_security_audit.sql)
 cleanup() { "${PSQL[@]}" -d postgres -c "drop database if exists $DB" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
@@ -25,9 +25,18 @@ trap cleanup EXIT
 echo "Migrations applied to a fresh PostgreSQL $("${PSQL[@]}" -d "$DB" -c 'show server_version') ($("${PSQL[@]}" -d "$DB" -c "select datcollate from pg_database where datname = current_database()"))."
 
 fail=0
+# Suites written while live rooms were open (closed by 20261212100000_live_rooms_closed, task 1b) run in one transaction
+# that first applies the closure's rollback; everything is rolled back afterwards (as in scripts/test-db.mjs).
+LIVE_REOPENED=" contact_guard_channels.sql "
+REOPEN_LIVE=$(sed -E '/^(begin|commit);$/d' docs/rollback/20261212_live_rooms_closed.rollback.sql)
 for s in "${SUITES[@]}"; do
   # Every suite ends with: raise exception 'ROLLED BACK. RESULTS: ...'. Anything else is a failure.
-  out=$(psql -X -q -At -d "$DB" -f "supabase/tests/$s" 2>&1 || true)
+  if [[ "$LIVE_REOPENED" == *" $s "* ]]; then
+    out=$({ printf 'begin;\n%s\n' "$REOPEN_LIVE"; cat "supabase/tests/$s"; printf '\nrollback;\n'; } \
+      | psql -X -q -At -d "$DB" -f - 2>&1 || true)
+  else
+    out=$(psql -X -q -At -d "$DB" -f "supabase/tests/$s" 2>&1 || true)
+  fi
   results=$(printf '%s\n' "$out" | sed -n 's/.*ROLLED BACK. RESULTS: //p' | head -1)
   if [ -z "$results" ]; then
     echo "FAIL $s: no results: $(printf '%s' "$out" | tail -3 | tr '\n' ' ')"

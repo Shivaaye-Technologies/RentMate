@@ -105,7 +105,7 @@ describe("admin screens", () => {
 
   it("starts by checking the member's role", () => {
     const html = renderToStaticMarkup(createElement(AdminConsole, { onExit: () => undefined }));
-    expect(html).toContain("RentMate Live · Admin");
+    expect(html).toContain("RentMate · Admin");
     expect(html).toContain("spinner");
   });
 });

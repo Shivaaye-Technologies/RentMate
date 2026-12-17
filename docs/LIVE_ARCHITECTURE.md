@@ -1,5 +1,12 @@
 # SOULMATE LIVE — architecture and compliance controls
 
+> **Removed (task 1b, December 2026).** Live rooms and live streaming are no longer part of RentMate. The web and
+> Android entry points and the `/api/v1/live/*` API are gone (410), and migration
+> `20261212100000_live_rooms_closed` closes them in the database: emergency stop on, client writes and the 18
+> live-room functions revoked, no history deleted. Ordinary voice and video calls keep LiveKit, the signed webhook
+> (`/api/v1/live/webhook`) and the room-removal queue. Rollback: `docs/rollback/20261212_live_rooms_closed.rollback.sql`
+> plus reverting the app changes. The rest of this document describes the feature as it was built.
+
 Status: foundation only (database, policy, provider adapter, API). Nothing is live until the owner applies
 the migration, records a provider's approved terms and sets the server credentials.
 

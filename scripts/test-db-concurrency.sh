@@ -444,6 +444,7 @@ fi
 # it: anyone else (a member claiming another sender, or an outsider writing as themselves) must get 42501 at once,
 # without waiting on a lock another connection holds, and the same 42501 whatever the text. A real participant still
 # waits for the lock and is refused when the message completes a number split across their own messages.
+# Live-room chat has since been closed (20261212100000_live_rooms_closed): its check below proves nobody gets in.
 # Live-room outsider: M2, blocked by the host (CM), so not allowed in the room.
 ATT=$M2
 CONV=33333333-0000-4000-8000-000000000001
@@ -480,7 +481,7 @@ hold_lock() { # $1 lock key; held for 3 seconds by another connection
   sleep 1
 }
 ms_since() { echo $((($(date +%s%N) - $1) / 1000000)); }
-for target in "conversation_messages conversation_id $CONV c" "live_chat_messages stream_id $STREAM l"; do
+for target in "conversation_messages conversation_id $CONV c"; do
   set -- $target
   table=$1 col=$2 key=$3 lock="chat:$4:$3"
   # Without a held lock: the same answer for a guess that completes the victim's number and a neutral one, from a
@@ -519,6 +520,22 @@ for target in "conversation_messages conversation_id $CONV c" "live_chat_message
     bad "$table participant: '$member' after ${member_ms} ms (expected 23514 after waiting for the lock)"
   fi
 done
+# Live-room chat is closed (20261212100000_live_rooms_closed, task 1b): signed-in users have no insert privilege, so
+# everyone, a participant included, gets 42501 before any trigger runs, and never waits on a room lock.
+answers=""
+hold_lock "chat:l:$STREAM"
+start=$(date +%s%N)
+for who in "$M1" "$ATT"; do
+  answers="$answers|$(send_as "$who" live_chat_messages stream_id "$STREAM" "$who" 43210 1500ms | grep ERROR || true)"
+  answers="$answers|$(send_as "$ATT" live_chat_messages stream_id "$STREAM" "$M1" "hello there" 1500ms | grep ERROR || true)"
+done
+live_ms=$(ms_since "$start")
+wait || true
+if [ "$answers" = "|ERROR:  42501|ERROR:  42501|ERROR:  42501|ERROR:  42501" ] && [ "$live_ms" -lt 1500 ]; then
+  ok "live_chat_messages: closed, so everyone (participant, outsider, spoofed sender) gets 42501 at once (${live_ms} ms for 4)"
+else
+  bad "live_chat_messages closed: answers '$answers' after ${live_ms} ms"
+fi
 
 rm -f /tmp/race_pay_[a-n].$$
 rm -f /tmp/race_[a-x].$$

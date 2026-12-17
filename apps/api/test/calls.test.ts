@@ -46,7 +46,7 @@ class CallStore implements LiveStore {
   private no(): never {
     throw new Error("not used in call tests");
   }
-  roles = async () => [];
+  roles = async (): Promise<string[]> => [];
   listStreams = async () => this.no();
   broadcastCheck = async () => this.no();
   watchCheck = async () => this.no();
@@ -72,7 +72,7 @@ function setup(provider: MemoryProvider | null = new MemoryProvider("livekit")) 
     config,
     verifyToken: verifier,
     storeFor: () => new MemoryProfileStore(),
-    live: { liveStoreFor: () => store, providers, countryHeader: null },
+    live: { liveStoreFor: () => store, providers },
   });
   return { app, store, provider };
 }
@@ -222,6 +222,46 @@ const joined = JSON.stringify({
   createdAt: "1795255200",
   room: { name: "call-abc" },
   participant: { identity: "u-outsider" },
+});
+
+describe("call provider status (admin console)", () => {
+  it("requires sign-in and the admin role", async () => {
+    const { app, store } = setup();
+    expect((await request(app).get("/api/v1/calls/admin/provider")).status).toBe(401);
+    const res = await request(app).get("/api/v1/calls/admin/provider").set(auth);
+    expect(res.status).toBe(403);
+    store.roles = async () => ["moderator"];
+    expect((await request(app).get("/api/v1/calls/admin/provider").set(auth)).status).toBe(403);
+  });
+
+  it("tells admins whether the call provider is configured, never the credentials", async () => {
+    const provider = new LiveKitProvider({
+      url: "wss://x.livekit.cloud",
+      apiKey: "key-id",
+      apiSecret: SECRET,
+    });
+    const { app, store } = setup(provider as unknown as MemoryProvider);
+    store.roles = async () => ["admin"];
+    const res = await request(app).get("/api/v1/calls/admin/provider").set(auth);
+    expect(res.status).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.body).toEqual({ providers: [{ key: "livekit", configured: true }] });
+    expect(JSON.stringify(res.body)).not.toMatch(/key-id|test-secret|livekit\.cloud/);
+  });
+
+  it("reports an unconfigured provider as not configured", async () => {
+    const { app, store } = setup(null);
+    store.roles = async () => ["admin"];
+    const res = await request(app).get("/api/v1/calls/admin/provider").set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ providers: [{ key: "livekit", configured: false }] });
+  });
+
+  it("restores no live-room route: the old status URL still answers 410", async () => {
+    const { app, store } = setup();
+    store.roles = async () => ["admin"];
+    expect((await request(app).get("/api/v1/live/admin/providers").set(auth)).status).toBe(410);
+  });
 });
 
 describe("LiveKit webhook", () => {

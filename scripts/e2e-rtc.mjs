@@ -1,12 +1,13 @@
 /* global document, window -- used inside page.evaluate() / init scripts, which run in the browser */
-// Real-time media end-to-end test: voice calls, video calls, public broadcast, viewers, chat, guests, removal and
-// webhooks, through a REAL LiveKit server and the REAL RentMate API code, in real Chromium with fake camera and
+// Real-time media end-to-end test: voice calls, video calls, declined calls, media permission and webhooks, through a
+// REAL LiveKit server and the REAL RentMate API code, in real Chromium with fake camera and
 // microphone devices. Only Supabase is replaced by a small in-memory stand-in (the database rules themselves are tested
 // by the SQL suites in npm run test:db). Never touches a real account, database or provider.
 //
 // Needs: a LiveKit server (LIVEKIT_TEST_URL, default ws://127.0.0.1:7880) with key LIVEKIT_TEST_KEY / secret
 // LIVEKIT_TEST_SECRET and a webhook pointing at http://127.0.0.1:4555/api/v1/live/webhook, plus Playwright.
 // Run: npm run test:e2e:rtc   (CI starts livekit-server in the rtc job.)
+// Live rooms and live streaming were removed (task 1b): section 6 checks that their links and API are gone.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -72,7 +73,6 @@ execFileSync("npx", ["vite", "build", "--outDir", webDir, "--emptyOutDir", "--lo
 });
 const { createApp } = await import(join(root, "apps/api/dist/app.js"));
 const { LiveKitProvider, signJwt } = await import(join(root, "apps/api/dist/live/providers.js"));
-const { drainKicks } = await import(join(root, "apps/api/dist/live/webhook.js"));
 
 // ---------- In-memory data (stand-in for Supabase) ----------
 const U = {
@@ -427,7 +427,7 @@ const app = createApp({
     getProfile: async () => null,
     listCandidates: async () => [],
   }),
-  live: { providers, countryHeader: null, liveStoreFor: (req) => liveStore(req.user.id) },
+  live: { providers, liveStoreFor: (req) => liveStore(req.user.id) },
   webhook: { providers, integration },
 });
 const api = await new Promise((r) => {
@@ -554,7 +554,7 @@ try {
   const asha = await personPage("asha");
   const bina = await personPage("bina", { viewport: { width: 390, height: 844 } });
   const voice = newCall(U.asha, U.bina, "voice");
-  await bina.page.goto(`${base}#live`); // any screen: the incoming-call banner is global
+  await bina.page.goto(base); // any screen: the incoming-call banner is global
   await asha.page.goto(`${base}#call/${voice.id}`);
   check(
     "voice: caller sees ringing",
@@ -632,7 +632,7 @@ try {
 
   // ===== 3. Video call =====
   const video = newCall(U.bina, U.asha, "video");
-  await asha.page.goto(`${base}#live`);
+  await asha.page.goto(base);
   await bina.page.goto(`${base}#call/${video.id}`);
   await until(() => asha.page.locator(".incoming-call").isVisible());
   await asha.page.getByRole("button", { name: "Accept" }).click();
@@ -689,7 +689,7 @@ try {
 
   // ===== 4. Declined call and an outsider =====
   const declined = newCall(U.asha, U.bina, "voice");
-  await bina.page.goto(`${base}#live`);
+  await bina.page.goto(base);
   await asha.page.goto(`${base}#call/${declined.id}`);
   await until(() => bina.page.locator(".incoming-call").isVisible());
   await bina.page.getByRole("button", { name: "Decline" }).click();
@@ -756,305 +756,44 @@ try {
   await noMediaBrowser.close();
   dcall.status = "cancelled";
 
-  // ===== 6. Broadcast, viewers, chat, guests, removal =====
+  // ===== 6. Live rooms and live streaming are removed =====
+  // Old links open the home screen (no broadcast, viewer or creator screen), and the API answers 410 Gone.
   const cara = await personPage("cara");
-  await cara.page.goto(`${base}#broadcast/${stream.id}`);
-  check(
-    "broadcast: the creator gets a camera preview before going live",
-    Boolean(
-      await until(async () => (await mediaState(cara.page, "[data-testid=preview-video]")).width > 0, 20000),
-    ),
-  );
-  check(
-    "broadcast: nothing is live during preview",
-    stream.status === "scheduled" && /Preview/.test(await text(cara.page, "[data-testid=broadcast-status]")),
-  );
-  await cara.page.getByRole("button", { name: "Go live" }).click();
-  check(
-    "broadcast: Go live starts the stream and publishes",
-    Boolean(
-      await until(async () => (await text(cara.page, "[data-testid=broadcast-status]")) === "LIVE", 20000),
-    ) && stream.status === "live",
-  );
-
-  const vik = await personPage("vik", { viewport: { width: 360, height: 780 } });
-  await vik.page.goto(`${base}#live`);
-  const link = await until(() => vik.page.locator("[data-testid=live-stream-link]").isVisible(), 15000);
-  check("viewer: the live stream appears in live discovery", Boolean(link));
-  await vik.page.locator("[data-testid=live-stream-link]").first().click();
-  check(
-    "viewer: watches the creator's video and audio",
-    Boolean(
-      await until(async () => (await mediaState(vik.page, "[data-testid=live-video]")).width > 0, 20000),
-    ),
-  );
-  check(
-    "viewer: phone layout (360 px) has no horizontal scrolling",
-    !(await vik.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)),
-  );
-  check(
-    "broadcast: the creator sees the viewer count from the media server",
-    Boolean(
-      await until(
-        async () => /1 watching/.test(await text(cara.page, "[data-testid=broadcast-viewers]")),
-        20000,
-      ),
-    ),
-    await text(cara.page, "[data-testid=broadcast-viewers]"),
-  );
-  await vik.page.getByLabel("Chat message").fill("Lovely song!");
-  await vik.page.getByRole("button", { name: "Send" }).click();
-  check(
-    "chat: the creator sees a viewer's message",
-    Boolean(await until(async () => /Lovely song!/.test(await text(cara.page, ".live-chat-list")), 10000)),
-  );
-  await vik.page.getByRole("button", { name: "Love it" }).click();
-  check(
-    "reactions: a viewer's reaction is recorded",
-    Boolean(
-      await until(() => db.live_reactions.some((r) => r.user_id === U.vik && r.kind === "heart"), 5000),
-    ),
-  );
-  await vik.page.getByRole("button", { name: "Report" }).click();
-  await vik.page.getByRole("button", { name: "Harassment or bullying" }).click();
-  check(
-    "report: viewers can report a live stream",
-    Boolean(
-      await until(
-        () => db.live_reports.some((r) => r.reporter_id === U.vik && r.reason === "harassment"),
-        5000,
-      ),
-    ),
-  );
-
-  // Guest: invited, accepts (with consent), joins as a co-host.
-  db.live_guest_invites.push({ id: randomUUID(), stream_id: stream.id, guest_id: U.gia, status: "invited" });
-  const gia = await personPage("gia");
-  await gia.page.goto(`${base}#live`);
-  await until(() => gia.page.getByRole("button", { name: "Accept" }).isVisible(), 10000);
-  await gia.page.getByRole("button", { name: "Accept" }).click();
-  check(
-    "guest: accepting records consent and opens the studio",
-    Boolean(await until(() => gia.page.url().includes(`#broadcast/${stream.id}`), 10000)) &&
-      db.performer_consents.some((c) => c.participant_id === U.gia),
-  );
-  await until(async () => (await mediaState(gia.page, "[data-testid=preview-video]")).width > 0, 20000);
-  await gia.page.getByRole("button", { name: "Join as guest" }).click();
-  check(
-    "guest: joins the broadcast as a publisher",
-    Boolean(
-      await until(async () => (await text(gia.page, "[data-testid=broadcast-status]")) === "LIVE", 20000),
-    ),
-  );
-  check(
-    "viewer: sees both the creator and the guest",
-    Boolean(
-      await until(async () => (await vik.page.locator("[data-testid=live-video]").count()) === 2, 20000),
-    ),
-    String(await vik.page.locator("[data-testid=live-video]").count()),
-  );
-  // ---- Host controls, checked against the media server's own state (Twirp GetParticipant) ----
-  const lkParticipant = async (room, identity) => {
-    const t = signJwt(
-      {
-        iss: LK_KEY,
-        nbf: Math.floor(Date.now() / 1000) - 5,
-        exp: Math.floor(Date.now() / 1000) + 60,
-        video: { room, roomAdmin: true },
-      },
-      LK_SECRET,
+  for (const link of [`#broadcast/${stream.id}`, `#live/${stream.id}`, "#live", "#creator"]) {
+    await cara.page.goto(`${base}${link}`);
+    await cara.page.waitForLoadState("networkidle").catch(() => undefined);
+    await cara.page.waitForTimeout(500);
+    const liveUi = await cara.page
+      .locator("[data-testid=live-video], [data-testid=viewer-status], .call-screen")
+      .count();
+    const body = await text(cara.page, "body");
+    check(
+      `live removed: ${link} shows no live-room screen`,
+      liveUi === 0 && !/End broadcast|Go live|creator studio/i.test(body),
+      body.slice(0, 200),
     );
-    const r = await fetch(`${LK_URL.replace(/^ws/, "http")}/twirp/livekit.RoomService/GetParticipant`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${t}` },
-      body: JSON.stringify({ room, identity }),
-    });
-    return r.ok ? r.json() : null;
-  };
-  const SRC = { camera: ["CAMERA", 1], microphone: ["MICROPHONE", 2] };
-  const liveTrack = (p, source) => (p?.tracks ?? []).some((t) => SRC[source].includes(t.source) && !t.muted);
-  const mayPublish = (p, source) =>
-    Boolean(p?.permission?.canPublish ?? p?.permission?.can_publish) &&
-    (() => {
-      const list = p?.permission?.canPublishSources ?? p?.permission?.can_publish_sources ?? [];
-      return list.length === 0 || list.some((x) => SRC[source].includes(x));
-    })();
-  const guestNow = () => lkParticipant(stream.room_name, U.gia);
-  const mute = (user, kind, muted, as = U.cara) =>
-    fetch(`http://127.0.0.1:${API_PORT}/api/v1/live/streams/${stream.id}/guests/${user}/mute`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${fakeJwt(as)}` },
-      body: JSON.stringify(muted === undefined ? { kind } : { kind, muted }),
-    });
-  // The viewer shows a guest tile as soon as any guest track exists (the microphone is published first), so wait
-  // until the media server itself has the guest's live camera before muting it.
-  check(
-    "guest: the media server has the guest's live camera and microphone",
-    Boolean(
-      await until(async () => {
-        const p = await guestNow();
-        return liveTrack(p, "camera") && liveTrack(p, "microphone");
-      }, 20000),
-    ),
-    JSON.stringify((await guestNow())?.tracks?.map((t) => ({ source: t.source, muted: t.muted }))),
-  );
-  // Host mutes the guest's camera through the API → MutePublishedTrack + UpdateParticipant (source removed).
-  const muteRes = await mute(U.gia, "video").then((r) => r.json());
-  check(
-    "host controls: muting a guest's camera mutes it on the media server",
-    muteRes.muted === 1,
-    JSON.stringify(muteRes),
-  );
-  check(
-    "host controls: after a camera mute the server has no live guest camera and no longer allows one",
-    Boolean(
-      await until(async () => {
-        const p = await guestNow();
-        return (
-          p &&
-          !liveTrack(p, "camera") &&
-          !mayPublish(p, "camera") &&
-          mayPublish(p, "microphone") &&
-          liveTrack(p, "microphone")
-        );
-      }, 10000),
-    ),
-    JSON.stringify(await guestNow()),
-  );
-  check(
-    "guest: is told the host turned off their camera",
-    Boolean(
-      await until(
-        async () => /turned off your camera/.test(await text(gia.page, "[data-testid=host-notice]")),
-        10000,
-      ),
-    ),
-  );
-  await gia.page.getByRole("button", { name: "Camera on" }).click();
-  await gia.page.waitForTimeout(1500);
-  check(
-    "host controls: while muted, the guest's Camera on is refused and the server still has no live camera",
-    /turned off your camera for now/.test(await text(gia.page, ".alert.error")) &&
-      !liveTrack(await guestNow(), "camera"),
-  );
-  // Host allows the camera again: permission back, nothing switched on remotely; the guest turns it on.
-  const unmuteRes = await mute(U.gia, "video", false).then((r) => r.json());
-  check(
-    "host controls: allowing the camera again restores the permission without turning it on remotely",
-    unmuteRes.hostMuted === false &&
-      Boolean(await until(async () => mayPublish(await guestNow(), "camera"), 10000)) &&
-      !liveTrack(await guestNow(), "camera"),
-    JSON.stringify(unmuteRes),
-  );
-  check(
-    "guest: is told the camera is allowed again",
-    Boolean(
-      await until(
-        async () => /allowed your camera again/.test(await text(gia.page, "[data-testid=host-notice]")),
-        10000,
-      ),
-    ),
-  );
-  await gia.page.getByRole("button", { name: "Camera on" }).click();
-  check(
-    "host controls: after unmuting, the guest's own 'Camera on' publishes a live camera on the server again",
-    Boolean(await until(async () => liveTrack(await guestNow(), "camera"), 15000)),
-    JSON.stringify((await guestNow())?.tracks?.map((t) => ({ source: t.source, muted: t.muted }))),
-  );
-  // Same for the microphone.
-  const micRes = await mute(U.gia, "audio").then((r) => r.json());
-  check(
-    "host controls: muting a guest's microphone mutes it on the media server and removes the permission",
-    micRes.muted === 1 &&
-      Boolean(
-        await until(async () => {
-          const p = await guestNow();
-          return !liveTrack(p, "microphone") && !mayPublish(p, "microphone") && liveTrack(p, "camera");
-        }, 10000),
-      ),
-    JSON.stringify(micRes),
-  );
-  await mute(U.gia, "audio", false);
-  check(
-    "host controls: allowing the microphone again restores the permission; the guest unmutes it themselves",
-    Boolean(await until(async () => mayPublish(await guestNow(), "microphone"), 10000)) &&
-      !liveTrack(await guestNow(), "microphone"),
-  );
-  await gia.page.getByRole("button", { name: "Unmute" }).click();
-  check(
-    "host controls: the guest's microphone is live on the server again after they unmute",
-    Boolean(await until(async () => liveTrack(await guestNow(), "microphone"), 15000)),
-  );
-  // A mute must survive a reconnect: the guest reloads and rejoins while their camera is muted.
-  await mute(U.gia, "video");
-  await until(async () => !mayPublish(await guestNow(), "camera"), 10000);
-  await gia.page.reload();
-  await until(async () => (await mediaState(gia.page, "[data-testid=preview-video]")).width > 0, 20000);
-  await gia.page.getByRole("button", { name: "Join as guest" }).click();
-  check(
-    "host controls: a muted guest who reloads and rejoins is still muted (mic live, no camera, camera not allowed)",
-    Boolean(
-      await until(async () => {
-        const p = await guestNow();
-        return p && liveTrack(p, "microphone") && !liveTrack(p, "camera") && !mayPublish(p, "camera");
-      }, 20000),
-    ),
-    JSON.stringify(await guestNow()),
-  );
-  check(
-    "guest: after rejoining, is told the camera is off",
-    /turned off your camera/.test(await text(gia.page, "[data-testid=host-notice]")),
-  );
-  await mute(U.gia, "video", false);
-  const notHost = await fetch(
-    `http://127.0.0.1:${API_PORT}/api/v1/live/streams/${stream.id}/guests/${U.cara}/mute`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${fakeJwt(U.gia)}` },
-      body: JSON.stringify({ kind: "audio" }),
-    },
-  );
-  check("host controls: a guest cannot mute the host", notHost.status === 403);
-  // Host removes the guest → queued removal → drained by the API → LiveKit RemoveParticipant.
-  await fetch(`http://127.0.0.1:${API_PORT}/api/v1/live/streams/${stream.id}/guests/${U.gia}/remove`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${fakeJwt(U.cara)}` },
-    body: "{}",
+  }
+  const fakeToken = (sub) => `x.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.y`;
+  const gone = await fetch(`http://127.0.0.1:${API_PORT}/api/v1/live/streams`, {
+    headers: { Authorization: `Bearer ${fakeToken(U.cara)}` },
   });
-  await drainKicks(providers, integration);
+  check("live removed: the live API answers 410 Gone", gone.status === 410, String(gone.status));
+  const join = await fetch(`http://127.0.0.1:${API_PORT}/api/v1/live/streams/${stream.id}/join`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${fakeToken(U.cara)}`, "content-type": "application/json" },
+    body: JSON.stringify({ as: "broadcaster" }),
+  });
   check(
-    "guest removal: the guest is disconnected at once",
-    Boolean(await until(async () => /removed you/i.test(await text(gia.page, ".broadcast")), 15000)),
-    await text(gia.page, "[data-testid=broadcast-status]"),
-  );
-
-  // A suspended or blocked viewer already in the room is removed (kick queue → LiveKit).
-  kicks.push({ id: kickId++, roomName: stream.room_name, identity: U.vik, reason: "suspended" });
-  await drainKicks(providers, integration);
-  check(
-    "safety: a viewer suspended mid-stream is removed from the room",
-    Boolean(
-      await until(async () => /removed from this stream/i.test(await text(vik.page, ".live-viewer")), 15000),
-    ),
-  );
-
-  // End broadcast → room closed for everyone.
-  const vik2 = await personPage("vik");
-  await vik2.page.goto(`${base}#live/${stream.id}`);
-  await until(async () => (await mediaState(vik2.page, "[data-testid=live-video]")).width > 0, 20000);
-  await cara.page.getByRole("button", { name: "End broadcast" }).click();
-  check(
-    "broadcast: ending closes the room and viewers see it ended",
-    Boolean(
-      await until(async () => /Ended/.test(await text(vik2.page, "[data-testid=viewer-status]")), 15000),
-    ) && stream.status === "ended",
+    "live removed: joining a stream through the API answers 410 Gone",
+    join.status === 410,
+    String(join.status),
   );
 } catch (e) {
   check("unexpected error", false, e instanceof Error ? e.stack : String(e));
 } finally {
   check("no uncaught JavaScript errors on any page", pageErrors.length === 0, pageErrors.join(" | "));
   check(
-    "calls, viewing and broadcasting work under the production Content-Security-Policy (no violations)",
+    "calls work under the production Content-Security-Policy (no violations)",
     cspViolations.length === 0,
     cspViolations.slice(0, 5).join(" | "),
   );

@@ -181,7 +181,7 @@ export function AuthScreen({ initialProblem = null }: { initialProblem?: AuthPro
       <ul className="pillars" aria-label="RentMate experiences">
         <li>
           <strong>Online</strong>
-          <span>Matches, chat, and soon live rooms and private calls</span>
+          <span>Matches, chat, and private voice and video calls</span>
           <small className="pill-status ready">Dating & chat available</small>
         </li>
         <li>

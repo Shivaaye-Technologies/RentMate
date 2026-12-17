@@ -16,6 +16,18 @@ const migrations = readdirSync(join(root, "supabase/migrations")).sort();
 /** Newest first. Each step undoes `migrations` with `rollback`; `suites` test those migrations once re-applied. */
 const STEPS = [
   {
+    // Rolled back, live rooms are open again: EARLIER_SUITES (live_foundation.sql among them) prove it.
+    migrations: ["20261212100000_live_rooms_closed.sql"],
+    rollback: "docs/rollback/20261212_live_rooms_closed.rollback.sql",
+    suites: [
+      "live_rooms_closed.sql",
+      "api_role_grants.sql",
+      "marketplace.sql",
+      "booking_chat_history.sql",
+      "schema_security_audit.sql",
+    ],
+  },
+  {
     migrations: ["20261212090000_contact_guard_remaining_channels.sql"],
     rollback: "docs/rollback/20261212_contact_guard_remaining_channels.rollback.sql",
     suites: [

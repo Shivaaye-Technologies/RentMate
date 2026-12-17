@@ -39,12 +39,11 @@ const storeFor = (req: Request): ProfileStore =>
     ? new SupabaseProfileStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, req.accessToken)
     : memory;
 
-// SOULMATE LIVE: provider credentials come only from server environment variables.
+// Voice and video calls over LiveKit: provider credentials come only from server environment variables.
 const providers = buildRegistry(config);
 const live = supabaseReady
   ? {
       providers,
-      countryHeader: config.LIVE_COUNTRY_HEADER ?? null,
       liveStoreFor: (req: Request) =>
         new SupabaseLiveStore(SUPABASE_URL!, SUPABASE_ANON_KEY!, req.accessToken!),
     }

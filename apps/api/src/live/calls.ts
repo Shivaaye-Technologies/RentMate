@@ -94,6 +94,23 @@ export function callsRouter({ liveStoreFor, providers }: CallDeps) {
     }),
   );
 
+  // Admins: whether the call provider's credentials are set on this server (never the values). The admin console shows
+  // it beside the provider's setup. Live streaming was removed (task 1b); this reports the call provider only.
+  r.get(
+    "/admin/provider",
+    wrap(async (req, res) => {
+      const roles = await liveStoreFor(req).roles();
+      if (!roles.includes("admin")) {
+        res.status(403).json({ error: "You don't have permission to do that." });
+        return;
+      }
+      res.set("Cache-Control", "no-store");
+      res.json({
+        providers: [{ key: CALL_PROVIDER, configured: Boolean(providers.get(CALL_PROVIDER)?.configured) }],
+      });
+    }),
+  );
+
   r.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (err instanceof LiveStoreError) {
       res.status(err.status).json({ error: err.message });
