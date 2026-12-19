@@ -394,6 +394,243 @@ else
   bad "gift retry race: gifts=$gifts before=$before after=$after first=[$ga] second=[$gb] $(tr '\n' ' ' </tmp/race_pay_h.$$)"
 fi
 
-rm -f /tmp/race_pay_[a-h].$$
-rm -f /tmp/race_[a-x].$$
+# 16. A phone number split across two messages sent at the same moment: the rolling contact check must still see the
+# first half, so exactly one of the two is refused (contact guard v4).
+as_user "$M1" "insert into public.messages (match_id, sender_id, body) values ('$MATCH', '$M1', '98765');" 3 >/tmp/race_pay_i.$$ 2>&1 &
+sleep 1
+as_user "$M1" "insert into public.messages (match_id, sender_id, body) values ('$MATCH', '$M1', '43210');" 0 >/tmp/race_pay_j.$$ 2>&1 || true
+wait
+sent=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.messages where match_id = '$MATCH' and body in ('98765', '43210')")
+if [ "$sent" = "1" ] && grep -qi "phone" /tmp/race_pay_j.$$; then
+  ok "a number split across two simultaneous messages: one is refused, so the halves never both arrive"
+else
+  bad "split-message race: $sent of 2 halves stored; second session said: $(tr '\n' ' ' </tmp/race_pay_j.$$)"
+fi
+
+# 17. Contact guard v7: an unfinished in-app payment sentence and its negative continuation sent at the same moment.
+# The lock must make the second send see the first, so the continuation is refused and only the first is stored.
+as_user "$CM" "insert into public.messages (match_id, sender_id, body) values ('$MATCH', '$CM', 'direct payment through the app');" 3 >/tmp/race_pay_k.$$ 2>&1 &
+sleep 1
+as_user "$CM" "insert into public.messages (match_id, sender_id, body) values ('$MATCH', '$CM', 'is way too expensive');" 0 >/tmp/race_pay_l.$$ 2>&1 || true
+wait
+sent=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.messages where match_id = '$MATCH' and sender_id = '$CM' and body in ('direct payment through the app', 'is way too expensive')")
+if [ "$sent" = "1" ] && grep -qi "split across messages" /tmp/race_pay_l.$$; then
+  ok "an in-app payment sentence and its negative continuation sent at once: the continuation is refused (v7)"
+else
+  bad "v7 split race: $sent of 2 stored; second session said: $(tr '\n' ' ' </tmp/race_pay_l.$$)"
+fi
+
+# 18. Contact guard v8: the same with sentence punctuation, which version 7 treated as the end of the unit. Sent by M2
+# in a fresh match with CM so earlier cases do not join in.
+"${PSQL[@]}" -d "$DB" -c "insert into public.matches (user_a, user_b) values (least('$M2'::uuid, '$CM'::uuid), greatest('$M2'::uuid, '$CM'::uuid)) on conflict do nothing" >/dev/null 2>&1 || true
+MATCH2=$("${PSQL[@]}" -d "$DB" -c "select id from public.matches where (user_a = '$M2' and user_b = '$CM') or (user_a = '$CM' and user_b = '$M2') limit 1")
+if [ -n "$MATCH2" ]; then
+  as_user "$M2" "insert into public.messages (match_id, sender_id, body) values ('$MATCH2', '$M2', 'direct payment through the app.');" 3 >/tmp/race_pay_m.$$ 2>&1 &
+  sleep 1
+  as_user "$M2" "insert into public.messages (match_id, sender_id, body) values ('$MATCH2', '$M2', 'is way too expensive');" 0 >/tmp/race_pay_n.$$ 2>&1 || true
+  wait
+  sent=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.messages where match_id = '$MATCH2' and sender_id = '$M2'")
+  if [ "$sent" = "1" ] && grep -qi "split across messages" /tmp/race_pay_n.$$; then
+    ok "a punctuated in-app payment sentence and its continuation sent at once: the continuation is refused (v8)"
+  else
+    bad "v8 split race: $sent of 2 stored; first: $(tr '\n' ' ' </tmp/race_pay_m.$$) second: $(tr '\n' ' ' </tmp/race_pay_n.$$)"
+  fi
+else
+  bad "v8 split race: could not create a match between M2 and CM"
+fi
+
+# 19. Marketplace chat and live chat (migration 20261212090000). The split check takes a per-conversation or per-room
+# lock, before row-level security runs. Only the conversation's participants and the room's allowed viewers may take
+# it: anyone else (a member claiming another sender, or an outsider writing as themselves) must get 42501 at once,
+# without waiting on a lock another connection holds, and the same 42501 whatever the text. A real participant still
+# waits for the lock and is refused when the message completes a number split across their own messages.
+# Live-room chat has since been closed (20261212100000_live_rooms_closed): its check below proves nobody gets in.
+# Live-room outsider: M2, blocked by the host (CM), so not allowed in the room.
+ATT=$M2
+CONV=33333333-0000-4000-8000-000000000001
+STREAM=33333333-0000-4000-8000-000000000002
+"${PSQL[@]}" -d "$DB" >/dev/null <<SQL
+insert into public.conversations (id, member_id, companion_id) values ('$CONV', '$M1', '$CM');
+insert into public.conversation_messages (conversation_id, sender_id, body) values ('$CONV', '$M1', '98765');
+insert into public.live_providers (key, name, api_endpoint, credential_env, integration_status, permitted_categories,
+                                   contract_status, terms_reviewed_at)
+select 'livekit', 'LiveKit', 'wss://example.livekit.cloud', 'LIVEKIT', 'testing', array_agg(key), 'negotiating', now()
+from public.content_categories where available
+on conflict (key) do update set integration_status = 'testing';
+insert into public.creators (user_id, stage_name, country_code, categories, status)
+select '$CM', 'Host Name', 'IN', array[key], 'approved' from public.content_categories where available limit 1;
+insert into public.live_streams (id, creator_id, provider_key, title, category, status, started_at)
+select '$STREAM', '$CM', 'livekit', 'Evening', key, 'live', now() from public.content_categories where available limit 1;
+insert into public.live_chat_messages (stream_id, sender_id, body) values ('$STREAM', '$M1', '98765');
+insert into public.blocks (blocker_id, blocked_id) values ('$CM', '$ATT');
+SQL
+send_as() { # $1 signed-in user, $2 table, $3 key column, $4 key, $5 sender_id, $6 body, $7 lock_timeout
+  psql -X -q -At -d "$DB" 2>&1 <<SQL
+\set VERBOSITY sqlstate
+begin;
+set local role authenticated;
+set local lock_timeout = '$7';
+select set_config('request.jwt.claims', '{"sub":"$1","role":"authenticated"}', true) is null;
+insert into public.$2 ($3, sender_id, body) values ('$4', '$5', '$6');
+commit;
+SQL
+}
+hold_lock() { # $1 lock key; held for 3 seconds by another connection
+  "${PSQL[@]}" -d "$DB" -c "begin; select pg_advisory_xact_lock(hashtextextended('$1', 0)); select pg_sleep(3); commit;" \
+    >/dev/null 2>&1 &
+  sleep 1
+}
+ms_since() { echo $((($(date +%s%N) - $1) / 1000000)); }
+for target in "conversation_messages conversation_id $CONV c"; do
+  set -- $target
+  table=$1 col=$2 key=$3 lock="chat:$4:$3"
+  # Without a held lock: the same answer for a guess that completes the victim's number and a neutral one, from a
+  # spoofed sender and from an outsider writing as themselves.
+  answers=""
+  for who in "$M1" "$ATT"; do
+    for body in 43210 "hello there"; do
+      answers="$answers|$(send_as "$ATT" "$table" "$col" "$key" "$who" "$body" 1500ms | grep ERROR || true)"
+    done
+  done
+  # With the lock held by another connection: neither may wait for it.
+  hold_lock "$lock"
+  start=$(date +%s%N)
+  spoofed=$(send_as "$ATT" "$table" "$col" "$key" "$M1" 43210 1500ms | grep ERROR || true)
+  spoofed_ms=$(ms_since "$start")
+  start=$(date +%s%N)
+  outsider=$(send_as "$ATT" "$table" "$col" "$key" "$ATT" 43210 1500ms | grep ERROR || true)
+  outsider_ms=$(ms_since "$start")
+  wait || true
+  if [ "$answers" = "|ERROR:  42501|ERROR:  42501|ERROR:  42501|ERROR:  42501" ] \
+    && [ "$spoofed" = "ERROR:  42501" ] && [ "$outsider" = "ERROR:  42501" ] \
+    && [ "$spoofed_ms" -lt 1000 ] && [ "$outsider_ms" -lt 1000 ]; then
+    ok "$table: spoofed senders and outsiders get 42501 for every text and never wait on the lock (${spoofed_ms} / ${outsider_ms} ms)"
+  else
+    bad "$table outsiders: answers '$answers' while locked: spoofed '$spoofed' after ${spoofed_ms} ms, outsider '$outsider' after ${outsider_ms} ms"
+  fi
+  # The participant (M1) still takes the lock: they wait for it, then the second half of their number is refused.
+  hold_lock "$lock"
+  start=$(date +%s%N)
+  member=$(send_as "$M1" "$table" "$col" "$key" "$M1" 43210 10s | grep ERROR || true)
+  member_ms=$(ms_since "$start")
+  wait || true
+  if [ "$member" = "ERROR:  23514" ] && [ "$member_ms" -ge 1500 ]; then
+    ok "$table: a participant waits for the lock (${member_ms} ms) and the split number is refused"
+  else
+    bad "$table participant: '$member' after ${member_ms} ms (expected 23514 after waiting for the lock)"
+  fi
+done
+# Live-room chat is closed (20261212100000_live_rooms_closed, task 1b): signed-in users have no insert privilege, so
+# everyone, a participant included, gets 42501 before any trigger runs, and never waits on a room lock.
+answers=""
+hold_lock "chat:l:$STREAM"
+start=$(date +%s%N)
+for who in "$M1" "$ATT"; do
+  answers="$answers|$(send_as "$who" live_chat_messages stream_id "$STREAM" "$who" 43210 1500ms | grep ERROR || true)"
+  answers="$answers|$(send_as "$ATT" live_chat_messages stream_id "$STREAM" "$M1" "hello there" 1500ms | grep ERROR || true)"
+done
+live_ms=$(ms_since "$start")
+wait || true
+if [ "$answers" = "|ERROR:  42501|ERROR:  42501|ERROR:  42501|ERROR:  42501" ] && [ "$live_ms" -lt 1500 ]; then
+  ok "live_chat_messages: closed, so everyone (participant, outsider, spoofed sender) gets 42501 at once (${live_ms} ms for 4)"
+else
+  bad "live_chat_messages closed: answers '$answers' after ${live_ms} ms"
+fi
+
+# 21. Account deletion against a token booking at the same moment (20261218090000): the deletion check must see a
+# booking that is being made, as companion or as member, and a booking made while a deletion runs must fail cleanly.
+CD=11111111-0000-4000-8000-0000000000d1   # companion who tries to delete the account
+CE=11111111-0000-4000-8000-0000000000d2   # companion deleted first (case c)
+MD=11111111-0000-4000-8000-0000000000d3   # member booking CD
+ME=11111111-0000-4000-8000-0000000000d4   # member who tries to delete the account while booking
+MF=11111111-0000-4000-8000-0000000000d5   # member booking CE while CE is deleted
+DSVC=22222222-0000-4000-8000-0000000000d1
+ESVC=22222222-0000-4000-8000-0000000000d2
+"${PSQL[@]}" -d "$DB" >/dev/null <<SQL
+insert into auth.users (id, email, aud, role)
+  select u, u::text || '@delrace.test', 'authenticated', 'authenticated' from unnest(array['$CD','$CE','$MD','$ME','$MF']::uuid[]) u;
+insert into public.profiles (id, display_name, age, looking_for, age_min, age_max, is_tester)
+  select u, 'Racer', 30, 'friendship', 18, 60, true from unnest(array['$CD','$CE','$MD','$ME','$MF']::uuid[]) u;
+insert into public.companion_profiles (user_id, headline, city, status, verified)
+  values ('$CD', 'Museum walks guide', 'Pune', 'approved', true), ('$CE', 'Food walks guide', 'Pune', 'approved', true);
+insert into public.companion_services (id, companion_id, category, title, pricing, price_inr, price_tokens, min_minutes, max_minutes)
+  values ('$DSVC', '$CD', 'coffee', 'Coffee (tokens)', 'hourly', 500, 80, 60, 120),
+         ('$ESVC', '$CE', 'coffee', 'Coffee (tokens)', 'hourly', 500, 80, 60, 120);
+insert into public.companion_availability (companion_id, weekday, start_minute, end_minute, timezone)
+  select c, d, 0, 1440, 'Asia/Kolkata' from unnest(array['$CD','$CE']::uuid[]) c, generate_series(0, 6) d;
+select private.ledger_post(u, 400, 'admin_adjustment', 'test', null, 'delrace-fund-' || u) from unnest(array['$MD','$ME','$MF']::uuid[]) u;
+SQL
+DREQ() { echo "select 'id=' || public.booking_request_with_tokens('$1', $SLOT + interval '$2', 60, 'Cafe on FC Road', '', '$3');"; }
+as_owner() { # $1 sql, $2 seconds to hold the transaction open
+  "${PSQL[@]}" -d "$DB" 2>&1 <<SQL
+begin;
+$1
+select pg_sleep($2);
+commit;
+SQL
+}
+# a) A member's booking with companion CD is in progress when CD's account is deleted: the deletion waits, then sees
+#    the hold and is refused; CD and the booking stay.
+as_user "$MD" "$(DREQ "$DSVC" '6 days' delrace-0001)" 3 >/tmp/race_y.$$ &
+sleep 1
+as_owner "delete from auth.users where id = '$CD';" 0 >/tmp/race_z.$$ || true
+wait
+held=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.booking_token_holds where companion_id = '$CD' and status = 'held'")
+alive=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.profiles where id = '$CD'")
+if grep -q "id=" /tmp/race_y.$$ && grep -q "money is in flight: companion_booking_open" /tmp/race_z.$$ && [ "$held" = "1" ] && [ "$alive" = "1" ]; then
+  ok "companion deleted during a booking: the deletion waits, sees the new hold and is refused"
+else
+  bad "companion deletion race: holds=$held profile=$alive booking: $(tr '\n' ' ' </tmp/race_y.$$) deletion: $(tr '\n' ' ' </tmp/race_z.$$)"
+fi
+# b) The same with the member: ME books CD and deletes the account at the same moment.
+as_user "$ME" "$(DREQ "$DSVC" '7 days' delrace-0002)" 3 >/tmp/race_y.$$ &
+sleep 1
+as_owner "delete from auth.users where id = '$ME';" 0 >/tmp/race_z.$$ || true
+wait
+held=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.booking_token_holds where member_id = '$ME' and status = 'held'")
+alive=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.profiles where id = '$ME'")
+if grep -q "id=" /tmp/race_y.$$ && grep -q "money is in flight: booking_tokens_held" /tmp/race_z.$$ && [ "$held" = "1" ] && [ "$alive" = "1" ]; then
+  ok "member deleted during their own booking: the deletion waits, sees the hold and is refused"
+else
+  bad "member deletion race: holds=$held profile=$alive booking: $(tr '\n' ' ' </tmp/race_y.$$) deletion: $(tr '\n' ' ' </tmp/race_z.$$)"
+fi
+# c) CE's deletion is in progress when MF books CE: the booking waits, then fails; no booking, hold or charge is left.
+before=$("${PSQL[@]}" -d "$DB" -c "select balance from public.token_wallets where user_id = '$MF'")
+as_owner "delete from auth.users where id = '$CE';" 3 >/tmp/race_z.$$ &
+sleep 1
+as_user "$MF" "$(DREQ "$ESVC" '6 days' delrace-0003)" 0 >/tmp/race_y.$$ || true
+wait
+after=$("${PSQL[@]}" -d "$DB" -c "select balance from public.token_wallets where user_id = '$MF'")
+nh=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.booking_token_holds where member_id = '$MF'")
+gone=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.profiles where id = '$CE'")
+if ! grep -q "id=" /tmp/race_y.$$ && grep -q "ERROR" /tmp/race_y.$$ && [ "$nh" = "0" ] && [ "$before" = "$after" ] && [ "$gone" = "0" ]; then
+  ok "booking made while the companion's deletion runs: it fails, nothing is held or charged ($before -> $after)"
+else
+  bad "booking after deletion: holds=$nh balance $before -> $after profile=$gone booking: $(tr '\n' ' ' </tmp/race_y.$$)"
+fi
+# d) The narrowest version: a hold is written while holding only the lock every new booking takes on the companion
+#    (key share on companion_profiles, from the bookings foreign key). Foreign-key checks are skipped for this owner
+#    fixture so nothing else serialises the two sessions; the deletion's own lock must make it wait and refuse.
+CG=11111111-0000-4000-8000-0000000000d6
+"${PSQL[@]}" -d "$DB" >/dev/null <<SQL
+insert into auth.users (id, email, aud, role) values ('$CG', 'cg@delrace.test', 'authenticated', 'authenticated');
+insert into public.profiles (id, display_name, age, looking_for, age_min, age_max) values ('$CG', 'Racer', 30, 'friendship', 18, 60);
+insert into public.companion_profiles (user_id, headline, city, status, verified) values ('$CG', 'Park walks guide', 'Pune', 'approved', true);
+SQL
+as_owner "select 1 from public.companion_profiles where user_id = '$CG' for key share;
+set local session_replication_role = replica;
+insert into public.booking_token_holds (booking_id, member_id, companion_id, tokens, status)
+  values (gen_random_uuid(), '$MD', '$CG', 80, 'held');" 3 >/tmp/race_y.$$ &
+sleep 1
+as_owner "delete from auth.users where id = '$CG';" 0 >/tmp/race_z.$$ || true
+wait
+alive=$("${PSQL[@]}" -d "$DB" -c "select count(*) from public.profiles where id = '$CG'")
+if grep -q "money is in flight: companion_booking_open" /tmp/race_z.$$ && [ "$alive" = "1" ]; then
+  ok "a hold written under only the companion key-share lock: the deletion waits for it and is refused"
+else
+  bad "companion lock race: profile=$alive deletion: $(tr '\n' ' ' </tmp/race_z.$$)"
+fi
+
+rm -f /tmp/race_pay_[a-n].$$
+rm -f /tmp/race_[a-z].$$
 exit $fail

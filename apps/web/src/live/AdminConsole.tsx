@@ -5,19 +5,17 @@ import {
   policyBlockers,
   providerBlockers,
   type AdminCreator,
-  type AdminStreamRow,
   type AppealRow,
   type CountryPolicy,
-  type HealthRow,
   type LogRow,
   type ProviderRow,
   type ReportRow,
   type TicketRow,
 } from "./adminData";
-import { CREATOR_STATUS, explainProblems, STREAM_STATUS } from "./liveText";
+import { CREATOR_STATUS } from "./liveText";
 import { useAction } from "./useAction";
 
-type Section = "compliance" | "streams" | "creators" | "providers";
+type Section = "compliance" | "creators" | "providers";
 
 const REASONS: Record<string, string> = {
   minor: "Possible minor",
@@ -73,48 +71,32 @@ function Loading({ error, retry }: { error: string | null; retry: () => void }) 
 
 // ---------- Compliance and moderation ----------
 
-function EmergencyStop() {
-  const { data, error, reload } = useLoad(() => adminApi.settings());
-  const [reason, setReason] = useState("");
-  const { busy, run, messages, setError } = useAction(reload);
-  if (!data) return <Loading error={error} retry={() => void reload()} />;
-  const on = data.emergency_stop;
+/** The console's tabs. Live streaming was removed (task 1b): no Streams tab and no emergency-stop switch. */
+export function adminSections(isAdmin: boolean): { key: Section; label: string }[] {
+  return [
+    { key: "compliance" as const, label: "Compliance" },
+    { key: "creators" as const, label: "Creators" },
+    ...(isAdmin ? [{ key: "providers" as const, label: "Providers" }] : []),
+  ];
+}
+
+/** Live streaming was removed (task 1b): its emergency stop is fixed on by the database and has no switch here. */
+export function LiveRemovedNotice() {
+  const { data } = useLoad(() => adminApi.settings());
   return (
-    <div className={on ? "panel emergency on" : "panel emergency"}>
-      <h3>Emergency stop</h3>
+    <div className="panel">
+      <h3>Live streaming removed</h3>
       <p className="muted small">
-        {on
-          ? `ON since ${when(data.updated_at)}${data.emergency_reason ? `: ${data.emergency_reason}` : ""}. Nobody can go live, watch or join a session.`
-          : "Ends every live stream and active session immediately, closes the provider rooms and refuses new joins until switched off."}
+        Live rooms and live streaming are no longer part of RentMate. The database refuses every broadcast,
+        viewer and private session
+        {data
+          ? data.emergency_stop
+            ? ` (emergency stop on since ${when(data.updated_at)})`
+            : " (emergency stop off)"
+          : ""}
+        . Voice and video calls are not affected. Reports, creator tickets and appeals about past streams stay
+        below.
       </p>
-      <label className="field">
-        <span>Reason (logged)</span>
-        <input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
-      </label>
-      {messages}
-      <button
-        className={on ? "btn block" : "btn block danger-solid"}
-        disabled={busy}
-        onClick={() => {
-          if (reason.trim().length < 3) {
-            setError("Give a reason (3+ characters).");
-            return;
-          }
-          void run(
-            async () => {
-              const r = await adminApi.emergencyStop(!on, reason.trim());
-              if (r.roomsFailed.length > 0) {
-                throw new Error(
-                  `${r.roomsFailed.length} provider room(s) couldn't be closed. Check the streaming dashboard.`,
-                );
-              }
-            },
-            on ? "Emergency stop switched off." : "Emergency stop is ON.",
-          ).then((ok) => ok && setReason(""));
-        }}
-      >
-        {busy ? "Working…" : on ? "Switch emergency stop off" : "Stop all live activity now"}
-      </button>
     </div>
   );
 }
@@ -429,95 +411,6 @@ function ViewerAgeCheck() {
 }
 
 // ---------- Streaming management ----------
-
-function StreamsDashboard() {
-  const streams = useLoad(() => adminApi.streams());
-  const health = useLoad(() => adminApi.health());
-  const [reason, setReason] = useState<Record<string, string>>({});
-  const reload = async () => {
-    await Promise.all([streams.reload(), health.reload()]);
-  };
-  const { busy, run, messages, setError } = useAction(reload);
-  if (!streams.data) return <Loading error={streams.error} retry={() => void streams.reload()} />;
-  const byId = new Map((health.data?.streams ?? []).map((h: HealthRow) => [h.streamId, h]));
-  const live = streams.data.filter((s) => s.status === "live");
-  return (
-    <section className="studio-section">
-      <div className="row between">
-        <h3>{live.length} live now</h3>
-        <button className="btn small" onClick={() => void reload()}>
-          Refresh
-        </button>
-      </div>
-      {health.error && <p className="alert error">Health check: {health.error}</p>}
-      {messages}
-      {streams.data.length === 0 && <p className="muted">No streams in the last 7 days.</p>}
-      <ul className="stream-list">
-        {streams.data.map((s: AdminStreamRow) => {
-          const h = byId.get(s.id);
-          return (
-            <li key={s.id} className="panel stream-card">
-              <div className="row between">
-                <strong>{s.title}</strong>
-                <span className={`pill status-${s.status}`}>{STREAM_STATUS[s.status] ?? s.status}</span>
-              </div>
-              <small className="muted">
-                {s.stage_name} · {s.category}
-                {s.explicit ? " · adult" : ""} · {when(s.started_at ?? s.scheduled_at)}
-              </small>
-              {s.status === "live" && (
-                <p className="small">
-                  Viewers: <strong>{h?.viewers ?? "—"}</strong> · Health:{" "}
-                  <strong className={h && h.status !== "ok" ? "err" : ""}>
-                    {h ? h.status.replace(/_/g, " ") : "unknown"}
-                  </strong>
-                </p>
-              )}
-              {s.problems.filter((p) => p !== "stream_not_open").length > 0 && (
-                <ul className="tips">
-                  {explainProblems(s.problems.filter((p) => p !== "stream_not_open")).map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ul>
-              )}
-              {(s.status === "live" || s.status === "scheduled") && (
-                <div className="row">
-                  <input
-                    aria-label={`Reason to end ${s.title}`}
-                    placeholder="Reason (logged)"
-                    maxLength={500}
-                    value={reason[s.id] ?? ""}
-                    onChange={(e) => setReason({ ...reason, [s.id]: e.target.value })}
-                  />
-                  <button
-                    className="btn small danger-solid"
-                    disabled={busy}
-                    onClick={() => {
-                      const r = (reason[s.id] ?? "").trim();
-                      if (r.length < 3) {
-                        setError("Give a reason to end the stream.");
-                        return;
-                      }
-                      void run(async () => {
-                        const res = await adminApi.terminate(s.id, r);
-                        if (!res.roomClosed)
-                          throw new Error("Stream ended, but the provider room couldn't be closed.");
-                      }, "Stream ended.");
-                    }}
-                  >
-                    End now
-                  </button>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-// ---------- Creator administration ----------
 
 function CreatorRow({ c, reload }: { c: AdminCreator; reload: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
@@ -1144,12 +1037,15 @@ export function ProviderForm({
 
 function ProvidersDashboard() {
   const { data, error, reload } = useLoad(() => adminApi.providers());
-  const status = useLoad(() => adminApi.providerStatus().catch(() => ({ providers: [] })));
+  // The server's answer on whether the call provider's credentials are set. Unknown (null) when it can't be read, never
+  // a misleading "not set".
+  const status = useLoad(() => adminApi.providerStatus());
   const [adding, setAdding] = useState(false);
   if (!data) return <Loading error={error} retry={() => void reload()} />;
   const configured = (key: string) => {
     if (!status.data) return null;
-    return status.data.providers.find((x) => x.key === key)?.configured ?? false;
+    // The server reports the call provider only; any other provider row shows as unknown.
+    return status.data.providers.find((x) => x.key === key)?.configured ?? null;
   };
   return (
     <section className="studio-section">
@@ -1189,17 +1085,11 @@ export function AdminConsole({ onExit }: { onExit: () => void }) {
     adminApi
       .roles()
       .then(setRoles)
-      .catch(() => setError("RentMate Live isn't switched on yet, or you aren't signed in."));
+      .catch(() => setError("Couldn't check your role. Make sure you're signed in, then try again."));
   }, []);
 
   const isAdmin = roles?.includes("admin") ?? false;
   const isMod = isAdmin || (roles?.includes("moderator") ?? false);
-  const sections: { key: Section; label: string; admin?: boolean }[] = [
-    { key: "compliance", label: "Compliance" },
-    { key: "streams", label: "Streams" },
-    { key: "creators", label: "Creators" },
-    { key: "providers", label: "Providers", admin: true },
-  ];
 
   return (
     <div className="app">
@@ -1207,7 +1097,7 @@ export function AdminConsole({ onExit }: { onExit: () => void }) {
         <button className="btn small" onClick={onExit}>
           ← Back
         </button>
-        <span className="brand">RentMate Live · Admin</span>
+        <span className="brand">RentMate · Admin</span>
       </header>
       <main className="shell studio admin">
         {error && <p className="alert error">{error}</p>}
@@ -1226,30 +1116,27 @@ export function AdminConsole({ onExit }: { onExit: () => void }) {
         {isMod && (
           <>
             <nav className="segmented scroll" role="tablist" aria-label="Admin sections">
-              {sections
-                .filter((s) => !s.admin || isAdmin)
-                .map((s) => (
-                  <button
-                    key={s.key}
-                    role="tab"
-                    aria-selected={section === s.key}
-                    className={section === s.key ? "active" : ""}
-                    onClick={() => setSection(s.key)}
-                  >
-                    {s.label}
-                  </button>
-                ))}
+              {adminSections(isAdmin).map((s) => (
+                <button
+                  key={s.key}
+                  role="tab"
+                  aria-selected={section === s.key}
+                  className={section === s.key ? "active" : ""}
+                  onClick={() => setSection(s.key)}
+                >
+                  {s.label}
+                </button>
+              ))}
             </nav>
             {section === "compliance" && (
               <section className="studio-section">
-                <EmergencyStop />
+                <LiveRemovedNotice />
                 <Reports />
                 {isAdmin && <CountryPolicies />}
                 {isAdmin && <ViewerAgeCheck />}
                 <AuditLog />
               </section>
             )}
-            {section === "streams" && <StreamsDashboard />}
             {section === "creators" && <CreatorsDashboard isAdmin={isAdmin} />}
             {section === "providers" && isAdmin && <ProvidersDashboard />}
           </>

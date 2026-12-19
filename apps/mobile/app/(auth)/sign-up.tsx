@@ -1,7 +1,8 @@
 import { AuthHero } from "../../src/components/AuthHero";
+import { Link } from "expo-router";
 import { useState } from "react";
-import { signUp, type FieldErrors } from "../../src/lib/auth";
-import { authClient, callbackUrl } from "../../src/lib/authClient";
+import { continueWithGoogleSignUp, signUp, type FieldErrors } from "../../src/lib/auth";
+import { authClient, callbackUrl, googleOptions, openAuthSession } from "../../src/lib/authClient";
 import { Body, Button, Checkbox, Field, Notice, Screen, Title } from "../../src/ui";
 
 export default function SignUp() {
@@ -9,27 +10,56 @@ export default function SignUp() {
   const [password, setPassword] = useState("");
   const [adult, setAdult] = useState(false);
   const [fields, setFields] = useState<FieldErrors>({});
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"email" | "google" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
   async function submit() {
-    if (!authClient) return;
-    setBusy(true);
+    if (!authClient || busy) return;
+    setBusy("email");
     setError(null);
     const r = await signUp(authClient, { email, password, adultConfirmed: adult }, callbackUrl());
-    setBusy(false);
+    setBusy(null);
     if (!r.ok) {
       setFields(r.fields ?? {});
       setError(r.message ?? null);
     } else if (r.needsConfirmation) setSent(true);
   }
 
+  /** Google creates the account on first use (or signs in an existing member); the 18+ box must be ticked first. */
+  async function continueWithGoogle() {
+    if (!authClient || busy) return;
+    setBusy("google");
+    setError(null);
+    const r = await continueWithGoogleSignUp(
+      authClient,
+      openAuthSession,
+      callbackUrl(),
+      adult,
+      googleOptions,
+    );
+    setBusy(null);
+    if (!r.ok) {
+      setFields("fields" in r && r.fields ? r.fields : {});
+      setError(r.message ?? "Unable to finish Google sign-up.");
+    }
+  }
+
   if (sent) {
     return (
       <Screen>
-        <Title>Check your email</Title>
-        <Body>We sent a confirmation link to {email.trim()}. Open it on this phone, then sign in here.</Body>
+        <Title>Confirm your email</Title>
+        <Body>
+          Your sign-up was received. Your account is not active until you confirm your email: open the link we
+          sent to {email.trim()} on this phone, in the RentMate app, then sign in.
+        </Body>
+        <Body muted>
+          No email after a few minutes? Check spam, and use only the newest email. You can sign in after
+          confirming.
+        </Body>
+        <Link href="/sign-in" replace asChild>
+          <Button label="Go to sign in" kind="plain" onPress={() => undefined} />
+        </Link>
       </Screen>
     );
   }
@@ -37,6 +67,19 @@ export default function SignUp() {
   return (
     <Screen>
       <AuthHero line="Create your account" />
+      <Checkbox
+        label="I confirm that I am 18 or older."
+        checked={adult}
+        onChange={setAdult}
+        error={fields.adult}
+      />
+      <Button
+        label="G  Continue with Google"
+        kind="plain"
+        onPress={() => void continueWithGoogle()}
+        busy={busy === "google"}
+        disabled={busy !== null}
+      />
       <Field
         label="Email"
         value={email}
@@ -56,14 +99,13 @@ export default function SignUp() {
         autoComplete="new-password"
         textContentType="newPassword"
       />
-      <Checkbox
-        label="I confirm that I am 18 or older."
-        checked={adult}
-        onChange={setAdult}
-        error={fields.adult}
-      />
       {error ? <Notice kind="error">{error}</Notice> : null}
-      <Button label="Create account" onPress={() => void submit()} busy={busy} />
+      <Button
+        label="Create account"
+        onPress={() => void submit()}
+        busy={busy === "email"}
+        disabled={busy !== null}
+      />
     </Screen>
   );
 }

@@ -30,7 +30,6 @@ import { SafetyIntro } from "./components/SafetyIntro";
 import { alertsFor, buildNotices, loadMatches, type Counts, type Notice } from "./inbox";
 import { disableWebPush, showAlert } from "./notify";
 import { saveProfileFields, type ProfilePatch } from "./profileApi";
-const CreatorStudio = lazy(() => import("./live/CreatorStudio").then((m) => ({ default: m.CreatorStudio })));
 const AdminConsole = lazy(() => import("./live/AdminConsole").then((m) => ({ default: m.AdminConsole })));
 const Marketplace = lazy(() => import("./market/Marketplace").then((m) => ({ default: m.Marketplace })));
 const CompanionDashboard = lazy(() =>
@@ -40,17 +39,10 @@ const MarketAdmin = lazy(() => import("./market/MarketAdmin").then((m) => ({ def
 import { IncomingCall } from "./rtc/IncomingCall";
 import { AdminGate, MfaSettings } from "./security/AdminGate";
 
-// Calls and live rooms load the media SDK only when someone opens one.
+// Calls load the media SDK only when someone opens one. (Live rooms and live streaming were removed: task 1b.)
 const CallScreen = lazy(() => import("./rtc/CallScreen").then((m) => ({ default: m.CallScreen })));
-const LiveDiscover = lazy(() => import("./rtc/LiveDiscover").then((m) => ({ default: m.LiveDiscover })));
-const LiveViewer = lazy(() => import("./rtc/LiveViewer").then((m) => ({ default: m.LiveViewer })));
-const BroadcastStudio = lazy(() =>
-  import("./rtc/BroadcastStudio").then((m) => ({ default: m.BroadcastStudio })),
-);
 
-/** RentMate Live creator studio (signed-in members only). */
-const isCreatorHash = () => typeof window !== "undefined" && window.location.hash === "#creator";
-/** RentMate Live admin console (the database checks the admin/moderator role). */
+/** Staff console: call provider setup, staff roles, reports and the moderation log (the database checks the role). */
 const isAdminHash = () => typeof window !== "undefined" && window.location.hash === "#admin";
 /** RentMate companionship marketplace: members, companions and moderators. */
 type MarketView = "companions" | "companion" | "market-admin" | null;
@@ -66,14 +58,12 @@ const marketHash = (): MarketView => {
         : null;
 };
 
-/** Calls and live rooms: #call/<id>, #live, #live/<id>, #broadcast/<id>. */
-type RtcView = { kind: "call" | "watch" | "broadcast"; id: string } | { kind: "live" } | null;
+/** Voice and video calls: #call/<id>. Old live-room links (#live, #live/<id>, #broadcast/<id>, #creator) open home. */
+type RtcView = { kind: "call"; id: string } | null;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 export function rtcHash(hash: string): RtcView {
-  if (hash === "#live") return { kind: "live" };
-  const m = new RegExp(`^#(call|live|broadcast)/(${UUID})$`, "i").exec(hash);
-  if (!m) return null;
-  return { kind: m[1] === "live" ? "watch" : (m[1] as "call" | "broadcast"), id: m[2].toLowerCase() };
+  const m = new RegExp(`^#call/(${UUID})$`, "i").exec(hash);
+  return m ? { kind: "call", id: m[1].toLowerCase() } : null;
 }
 const currentRtc = (): RtcView => (typeof window === "undefined" ? null : rtcHash(window.location.hash));
 
@@ -98,14 +88,12 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [recovery, setRecovery] = useState(startRedirect.type === "recovery");
   const [linkProblem] = useState<AuthProblem | null>(startRedirect.problem);
-  const [creator, setCreator] = useState(isCreatorHash);
   const [admin, setAdmin] = useState(isAdminHash);
   const [market, setMarket] = useState<MarketView>(marketHash);
   const [rtc, setRtc] = useState<RtcView>(currentRtc);
 
   useEffect(() => {
     const onHash = () => {
-      setCreator(isCreatorHash());
       setAdmin(isAdminHash());
       setMarket(marketHash());
       setRtc(currentRtc());
@@ -149,11 +137,7 @@ export function App() {
   if (recovery && session) return <NewPasswordScreen onDone={() => setRecovery(false)} />;
   if (!session) return <AuthScreen initialProblem={linkProblem} />;
   const me = session.user.id;
-  const leaveRtc = (to = "") => {
-    if (to) {
-      window.location.hash = to; // fires hashchange, which updates every view flag
-      return;
-    }
+  const leaveRtc = () => {
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
     setRtc(null);
   };
@@ -169,14 +153,7 @@ export function App() {
         }
       >
         {incoming}
-        {rtc.kind === "call" && <CallScreen key={rtc.id} me={me} callId={rtc.id} onExit={() => leaveRtc()} />}
-        {rtc.kind === "live" && <LiveDiscover me={me} onExit={() => leaveRtc()} />}
-        {rtc.kind === "watch" && (
-          <LiveViewer key={rtc.id} me={me} streamId={rtc.id} onExit={() => leaveRtc("#live")} />
-        )}
-        {rtc.kind === "broadcast" && (
-          <BroadcastStudio key={rtc.id} me={me} streamId={rtc.id} onExit={() => leaveRtc("#creator")} />
-        )}
+        <CallScreen key={rtc.id} me={me} callId={rtc.id} onExit={() => leaveRtc()} />
       </Suspense>
     );
   }
@@ -220,25 +197,6 @@ export function App() {
           <MfaSettings />
           <AdminConsole onExit={exitAdmin} />
         </AdminGate>
-      </Suspense>
-    );
-  }
-  if (creator) {
-    return (
-      <Suspense
-        fallback={
-          <main className="empty full">
-            <div className="spinner" aria-hidden="true" />
-          </main>
-        }
-      >
-        <CreatorStudio
-          me={session.user.id}
-          onExit={() => {
-            window.history.replaceState(null, "", window.location.pathname + window.location.search);
-            setCreator(false);
-          }}
-        />
       </Suspense>
     );
   }
@@ -318,7 +276,7 @@ function Home({ session }: { session: Session }) {
     // Free hosting sleeps when idle; explain if waking takes a while.
     const timer = setTimeout(() => setSlow(true), 4000);
     try {
-      const result = await fetchDiscover(session.access_token);
+      const result = await fetchDiscover(session.access_token, fetch, undefined, session.expires_at);
       setPeople(result.people);
       setSummary(result.summary);
       setStatus("ready");
@@ -330,7 +288,7 @@ function Home({ session }: { session: Session }) {
     } finally {
       clearTimeout(timer);
     }
-  }, [session.access_token]);
+  }, [session.access_token, session.expires_at]);
 
   useEffect(() => {
     if (hasProfile) void loadPeople();

@@ -1,3 +1,5 @@
+import { BOOKING_RPC, BOOKING_SELECT, canConfirmMeetup } from "../../../src/lib/shared";
+import { BookingMeetingPlace } from "../../../src/components/BookingMeetingPlace";
 import { GiftSheet } from "../../../src/components/GiftSheet";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -71,18 +73,12 @@ export default function BookingDetail() {
     if (!auth.user) return setError("Please sign in again.");
     setMe(auth.user.id);
     const [row, tk] = await Promise.all([
-      supabase
-        .from("bookings")
-        .select(
-          "id, reference, member_id, companion_id, service_title, starts_at, ends_at, meeting_point, status, checked_in_at",
-        )
-        .eq("id", id)
-        .maybeSingle(),
-      supabase.rpc("my_booking_tokens", { p_booking: id }).maybeSingle(),
+      supabase.from("bookings").select(BOOKING_SELECT).eq("id", id).maybeSingle(),
+      supabase.rpc(BOOKING_RPC.tokens, { p_booking: id }).maybeSingle(),
     ]);
     if (row.error) return setError(bookingErrorMessage(row.error));
     if (!row.data) return setError("Booking not found.");
-    setB(row.data as Booking);
+    setB(row.data as unknown as Booking);
     setTokens(tk.error ? null : ((tk.data as Tokens | null) ?? null));
   }, [id]);
 
@@ -91,6 +87,16 @@ export default function BookingDetail() {
       void load();
     }, [load]),
   );
+
+  async function confirmMet() {
+    if (!supabase || !b) return;
+    setBusy("met");
+    setError(null);
+    const { error: e } = await supabase.rpc(BOOKING_RPC.confirmMeetup, { p_booking: b.id });
+    setBusy(null);
+    if (e) return setError(bookingErrorMessage(e));
+    await load();
+  }
 
   async function act(a: BookingAction) {
     if (!supabase || !b || busy) return;
@@ -102,12 +108,12 @@ export default function BookingDetail() {
     setInfo(null);
     const call =
       a === "accept" || a === "reject"
-        ? supabase.rpc("booking_respond", { p_booking: b.id, p_action: a, p_note: null })
+        ? supabase.rpc(BOOKING_RPC.respond, { p_booking: b.id, p_action: a, p_note: null })
         : a === "cancel"
-          ? supabase.rpc("booking_cancel", { p_booking: b.id, p_reason: reason.trim() || null })
+          ? supabase.rpc(BOOKING_RPC.cancel, { p_booking: b.id, p_reason: reason.trim() || null })
           : a === "complete"
-            ? supabase.rpc("booking_complete", { p_booking: b.id })
-            : supabase.rpc("booking_dispute", { p_booking: b.id, p_reason: reason.trim() });
+            ? supabase.rpc(BOOKING_RPC.complete, { p_booking: b.id })
+            : supabase.rpc(BOOKING_RPC.dispute, { p_booking: b.id, p_reason: reason.trim() });
     const { error: e } = await call;
     setBusy(null);
     if (e) return setError(bookingErrorMessage(e));
@@ -120,7 +126,7 @@ export default function BookingDetail() {
     setBusy("code");
     setError(null);
     setInfo(null);
-    const { data, error: e } = await supabase.rpc("booking_checkin_code", { p_booking: b.id });
+    const { data, error: e } = await supabase.rpc(BOOKING_RPC.checkInCode, { p_booking: b.id });
     setBusy(null);
     if (e) return setError(bookingErrorMessage(e));
     setCode(typeof data === "string" ? data : null);
@@ -133,7 +139,7 @@ export default function BookingDetail() {
     setBusy("checkin");
     setError(null);
     setInfo(null);
-    const { data, error: e } = await supabase.rpc("booking_check_in", { p_booking: b.id, p_code: digits });
+    const { data, error: e } = await supabase.rpc(BOOKING_RPC.checkIn, { p_booking: b.id, p_code: digits });
     setBusy(null);
     if (e) return setError(bookingErrorMessage(e));
     if (data !== true) return setError("That code is not right. Check it with the member and try again.");
@@ -190,8 +196,21 @@ export default function BookingDetail() {
       <Body>
         {formatWhen(b.starts_at)} – {formatWhen(b.ends_at)}
       </Body>
-      <Body>Meeting place: {b.meeting_point}</Body>
       <Body muted>Reference {b.reference}</Body>
+      {me ? <BookingMeetingPlace booking={b} me={me} onChanged={() => void load()} /> : null}
+      {me &&
+      canConfirmMeetup(b as { member_id: string; status: string; starts_at: string }, me) &&
+      tokens &&
+      !tokens.confirmed_by_me ? (
+        <Card>
+          <Text style={{ color: c.text, fontWeight: "700" }}>Did you meet?</Text>
+          <Text style={{ color: c.muted }}>
+            If the check-in code wasn&apos;t entered, confirm here that the meetup happened. The tokens stay
+            held and go to the companion after the review window, unless someone reports a problem.
+          </Text>
+          <Button label="We met" busy={busy === "met"} onPress={() => void confirmMet()} />
+        </Card>
+      ) : null}
       {tokens ? (
         <Card>
           <Text style={{ color: c.text, fontWeight: "700" }}>

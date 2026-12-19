@@ -11,9 +11,8 @@ import {
   MemoryProvider,
   signJwt,
   verifyJwt,
-  type PublishSource,
 } from "../src/live/providers.js";
-import { LiveStoreError, type AdminStream, type LiveStore, type StreamRoom } from "../src/live/store.js";
+import type { LiveStore } from "../src/live/store.js";
 import { MemoryProfileStore } from "../src/store.js";
 
 const SECRET = "test-secret-0123456789abcdef-GHIJKLmnop";
@@ -302,479 +301,85 @@ describe("live policy helpers", () => {
   });
 });
 
-// ---------- Routes ----------
+// ---------- Routes (live rooms removed, task 1b) ----------
 
 const config = loadConfig({ NODE_ENV: "test" });
 const verifier: TokenVerifier = async (t) => (t.startsWith("token-") ? { id: t.slice(6) } : null);
+const auth = { Authorization: "Bearer token-viewer" };
+const OTHER = "33333333-3333-4333-8333-333333333333";
 
-class FakeLiveStore implements LiveStore {
-  watch: string[] = [];
-  broadcast: string[] = [];
-  session: string[] = [];
-  room: StreamRoom | null = {
-    roomName: "sm-room",
-    providerKey: "memory",
-    creatorId: "creator",
-    explicit: false,
-    status: "live",
-  };
-  moderator = false;
-  admin = false;
-  terminated: string[] = [];
-  emergency: boolean | null = null;
-  countries: (string | null)[] = [];
-  streams: AdminStream[] = [
-    {
-      id: STREAM,
-      roomName: "sm-room",
-      providerKey: "memory",
-      status: "live",
-      title: "T",
-      stageName: "S",
-      problems: [],
+// Every route the removed live router served (method, path).
+const REMOVED: [string, string][] = [
+  ["get", "/api/v1/live/streams"],
+  ["post", `/api/v1/live/streams/${STREAM}/join`],
+  ["get", `/api/v1/live/streams/${STREAM}/stats`],
+  ["post", `/api/v1/live/sessions/${SESSION}/join`],
+  ["post", `/api/v1/live/streams/${STREAM}/terminate`],
+  ["post", `/api/v1/live/sessions/${SESSION}/terminate`],
+  ["post", "/api/v1/live/emergency-stop"],
+  ["get", "/api/v1/live/admin/health"],
+  ["get", "/api/v1/live/admin/providers"],
+  ["post", `/api/v1/live/streams/${STREAM}/end`],
+  ["post", `/api/v1/live/streams/${STREAM}/guests/${OTHER}/mute`],
+  ["post", `/api/v1/live/streams/${STREAM}/guests/${OTHER}/remove`],
+];
+
+function setup() {
+  const store = {
+    calls: 0,
+    async callCheck() {
+      store.calls += 1;
+      return ["call_not_found"];
     },
-  ];
-
-  async roles() {
-    return [...(this.admin ? ["admin"] : []), ...(this.moderator ? ["moderator"] : [])];
-  }
-  async listStreams(country: string | null) {
-    this.countries.push(country);
-    return [];
-  }
-  async broadcastCheck() {
-    return this.broadcast;
-  }
-  async watchCheck(_id: string, country: string | null) {
-    this.countries.push(country);
-    return this.watch;
-  }
-  async streamRoom() {
-    return this.room;
-  }
-  async sessionCheck() {
-    return this.session;
-  }
-  async sessionRoom() {
-    return { roomName: "ps-room", providerKey: "memory", mode: "audio" as const };
-  }
-  private requireMod() {
-    if (!this.moderator && !this.admin)
-      throw new LiveStoreError("You don't have permission to do that.", 403);
-  }
-  async terminateStream(id: string) {
-    this.requireMod();
-    this.terminated.push(id);
-  }
-  async terminateSession(id: string) {
-    this.requireMod();
-    this.terminated.push(id);
-  }
-  async setEmergencyStop(on: boolean) {
-    this.requireMod();
-    this.emergency = on;
-  }
-  async adminStreams() {
-    this.requireMod();
-    return this.streams;
-  }
-  cap = 300;
-  host = false;
-  guestsRemoved: string[] = [];
-  async callCheck() {
-    return ["call_not_found"];
-  }
-  async callRoom() {
-    return null;
-  }
-  async callHangup() {
-    return "";
-  }
-  async viewerCap() {
-    return this.cap;
-  }
-  async hostCheck() {
-    return this.host;
-  }
-  ended: string[] = [];
-  async endStream(id: string) {
-    this.ended.push(id);
-  }
-  async removeGuest(_stream: string, guest: string) {
-    if (!this.host) throw new LiveStoreError("You don't have permission to do that.", 403);
-    this.guestsRemoved.push(guest);
-  }
-  /** Mirrors live_set_guest_mute / live_my_publish_sources (proven in supabase/tests/guest_host_mutes.sql). */
-  guestMutes = { audio: false, video: false };
-  isGuest = true;
-  creator = false;
-  private allowed(): PublishSource[] {
-    const s: PublishSource[] = [];
-    if (!this.guestMutes.video) s.push("camera");
-    if (!this.guestMutes.audio) s.push("microphone");
-    return s;
-  }
-  async publishSources() {
-    if (this.creator) return ["camera", "microphone"] as PublishSource[];
-    return this.isGuest ? this.allowed() : [];
-  }
-  async setGuestMute(_stream: string, _guest: string, kind: "audio" | "video", muted: boolean) {
-    if (!this.host) throw new LiveStoreError("You don't have permission to do that.", 403);
-    if (!this.isGuest) throw new LiveStoreError("That person is not a guest on this stream.", 409);
-    this.guestMutes[kind] = muted;
-    return this.allowed();
-  }
-}
-
-function setup(opts: { countryHeader?: string | null; provider?: MemoryProvider | null } = {}) {
-  const store = new FakeLiveStore();
-  const provider = opts.provider === undefined ? new MemoryProvider() : opts.provider;
-  const providers = new Map(provider ? [[provider.key, provider]] : []);
+  };
   const app = createApp({
     config,
     verifyToken: verifier,
     storeFor: () => new MemoryProfileStore(),
     live: {
-      liveStoreFor: () => store,
-      providers,
-      countryHeader: opts.countryHeader === undefined ? "cf-ipcountry" : opts.countryHeader,
+      liveStoreFor: () => store as unknown as LiveStore,
+      providers: new Map([["livekit", new MemoryProvider()]]),
     },
   });
-  return { app, store, provider };
+  return { app, store };
 }
 
-const auth = { Authorization: "Bearer token-viewer" };
+describe("live routes are removed", () => {
+  it("answers 410 Gone for every former live route, signed in, whatever the body", async () => {
+    const { app } = setup();
+    const agent = request(app) as unknown as Record<string, (p: string) => request.Test>;
+    for (const [method, path] of REMOVED) {
+      const res = await agent[method](path)
+        .set(auth)
+        .send({ as: "broadcaster", on: false, reason: "testing removal" });
+      expect(res.status, `${method} ${path}`).toBe(410);
+      expect(res.body).toEqual({ error: "Live streaming is no longer available" });
+    }
+  });
 
-describe("live routes", () => {
-  it("requires sign-in and returns 503 when live isn't configured", async () => {
+  it("still requires sign-in first, and answers 410 even when calls are not configured", async () => {
     const { app } = setup();
     expect((await request(app).get("/api/v1/live/streams")).status).toBe(401);
     const off = createApp({ config, verifyToken: verifier, storeFor: () => new MemoryProfileStore() });
-    expect((await request(off).get("/api/v1/live/streams").set(auth)).status).toBe(503);
+    expect((await request(off).get("/api/v1/live/streams").set(auth)).status).toBe(410);
   });
 
-  it("issues a viewer token only after the database allows it, using the trusted country header", async () => {
-    const { app, store, provider } = setup();
-    const res = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .set("cf-ipcountry", "us")
-      .send({ as: "viewer" });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ room: "sm-room", canPublish: false, url: "wss://memory.invalid" });
-    expect(res.headers["cache-control"]).toBe("no-store");
-    expect(store.countries).toEqual(["US"]);
-    expect(provider!.issued[0]).toMatchObject({ identity: "viewer", canPublish: false, ttlSeconds: 600 });
-  });
-
-  it("refuses with clear reasons and hides blocked streams", async () => {
-    const { app, store, provider } = setup();
-    store.watch = ["explicit_not_allowed_in_country"];
-    const res = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "viewer" });
-    expect(res.status).toBe(403);
-    expect(res.body.reasons).toEqual(["Adult content isn't available in your country."]);
-    store.watch = ["blocked"];
-    const hidden = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "viewer" });
-    expect(hidden.status).toBe(404);
-    expect(provider!.issued).toHaveLength(0);
-  });
-
-  it("refuses suspended accounts everywhere a token is issued, without issuing one", async () => {
-    const { app, store, provider } = setup();
-    store.watch = ["account_suspended"];
-    const watch = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "viewer" });
-    expect(watch.status).toBe(403);
-    expect(watch.body.reasons[0]).toMatch(/suspended/);
-    store.broadcast = ["stream_not_live", "account_suspended"];
-    const broadcast = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "broadcaster" });
-    expect(broadcast.status).toBe(403);
-    store.session = ["participant_suspended"];
-    const session = await request(app).post(`/api/v1/live/sessions/${SESSION}/join`).set(auth).send({});
-    expect(session.status).toBe(403);
-    expect(session.body.reasons).toEqual(["This session isn't available right now."]);
-    expect(provider!.issued).toHaveLength(0);
-  });
-
-  it("lets only the creator end a stream, and closes the room for everyone", async () => {
-    const { app, store, provider } = setup();
-    store.room = { ...store.room!, creatorId: "someone-else" };
-    const denied = await request(app).post(`/api/v1/live/streams/${STREAM}/end`).set(auth).send({});
-    expect(denied.status).toBe(403);
-    expect(store.ended).toHaveLength(0);
-    store.room = { ...store.room!, creatorId: "viewer" };
-    const res = await request(app).post(`/api/v1/live/streams/${STREAM}/end`).set(auth).send({});
-    expect(res.body).toEqual({ ended: true, roomClosed: true });
-    expect(store.ended).toEqual([STREAM]);
-    expect(provider!.closed).toContain("sm-room");
-  });
-
-  it("caps WebRTC viewers per stream but always lets hosts in", async () => {
-    const { app, store, provider } = setup();
-    store.cap = 2;
-    provider!.stats.set("sm-room", { participants: 3, publishers: 1 }); // 2 viewers already
-    const full = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "viewer" });
-    expect(full.status).toBe(503);
-    expect(full.body.reasons[0]).toMatch(/full/);
-    const host = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "broadcaster" });
-    expect(host.status).toBe(200);
-    provider!.stats.set("sm-room", { participants: 2, publishers: 1 }); // 1 viewer: room for one more
-    const ok = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "viewer" });
-    expect(ok.status).toBe(200);
-  });
-
-  it("lets only the host mute or remove a guest, and removes them from the room at once", async () => {
-    const { app, store, provider } = setup();
-    const GUEST = "33333333-3333-4333-8333-333333333333";
-    const denied = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/guests/${GUEST}/mute`)
-      .set(auth)
-      .send({ kind: "audio" });
-    expect(denied.status).toBe(403);
-    const deniedRemove = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/guests/${GUEST}/remove`)
-      .set(auth)
-      .send({});
-    expect(deniedRemove.status).toBe(403);
-    expect(provider!.muted).toHaveLength(0);
-    expect(provider!.removed).toHaveLength(0);
-    store.host = true;
-    const muted = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/guests/${GUEST}/mute`)
-      .set(auth)
-      .send({ kind: "video" });
-    expect(muted.status).toBe(200);
-    expect(provider!.muted).toEqual([{ room: "sm-room", identity: GUEST, kind: "video" }]);
-    const removed = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/guests/${GUEST}/remove`)
-      .set(auth)
-      .send({});
-    expect(removed.body).toEqual({ removed: true, disconnected: true });
-    expect(store.guestsRemoved).toEqual([GUEST]);
-    expect(provider!.removed).toEqual([{ room: "sm-room", identity: GUEST }]);
-    const bad = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/guests/not-a-uuid/mute`)
-      .set(auth)
-      .send({ kind: "audio" });
-    expect(bad.status).toBe(400);
-  });
-
-  it("host mutes persist and are enforced by the media server: camera and microphone, mute and unmute", async () => {
-    const { app, store, provider } = setup();
-    const GUEST = "33333333-3333-4333-8333-333333333333";
-    store.host = true;
-    const post = (kind: "audio" | "video", muted?: boolean) =>
-      request(app)
-        .post(`/api/v1/live/streams/${STREAM}/guests/${GUEST}/mute`)
-        .set(auth)
-        .send(muted === undefined ? { kind } : { kind, muted });
-    // Mute camera: live camera tracks muted now, and the camera source taken away on the server.
-    let r = await post("video");
-    expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ muted: 1, hostMuted: true, sources: ["microphone"], inRoom: true });
-    expect(provider!.muted.at(-1)).toEqual({ room: "sm-room", identity: GUEST, kind: "video" });
-    expect(provider!.sources.at(-1)).toEqual({ room: "sm-room", identity: GUEST, sources: ["microphone"] });
-    // Mute microphone too: nothing left to publish.
-    r = await post("audio", true);
-    expect(r.body).toMatchObject({ muted: 1, sources: [] });
-    expect(provider!.sources.at(-1)!.sources).toEqual([]);
-    // A rejoin while muted gets a token that cannot publish anything.
-    store.broadcast = [];
-    const rejoin = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "broadcaster" });
-    expect(rejoin.status).toBe(200);
-    expect(rejoin.body).toMatchObject({ canPublish: false, publishSources: [] });
-    expect(provider!.issued.at(-1)).toMatchObject({ canPublish: false });
-    // Unmute camera: the permission comes back; nothing is switched on remotely (no new mute calls, no unmute call).
-    const mutesBefore = provider!.muted.length;
-    r = await post("video", false);
-    expect(r.body).toMatchObject({ muted: 0, hostMuted: false, sources: ["camera"] });
-    expect(provider!.muted).toHaveLength(mutesBefore);
-    expect(provider!.sources.at(-1)!.sources).toEqual(["camera"]);
-    const rejoinCamera = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "broadcaster" });
-    expect(rejoinCamera.body).toMatchObject({ canPublish: true, publishSources: ["camera"] });
-    expect(provider!.issued.at(-1)).toMatchObject({ canPublish: true, publishSources: ["camera"] });
-    // Unmute microphone: both sources back.
-    r = await post("audio", false);
-    expect(r.body.sources).toEqual(["camera", "microphone"]);
-    // Muting someone who is not a guest is refused without touching the media server.
-    store.isGuest = false;
-    const sourcesBefore = provider!.sources.length;
-    r = await post("video");
-    expect(r.status).toBe(409);
-    expect(provider!.sources).toHaveLength(sourcesBefore);
-    // Invalid body.
-    expect((await post("screen" as "video")).status).toBe(400);
-  });
-
-  it("a creator's broadcaster token can publish camera and microphone; viewers publish nothing", async () => {
-    const { app, store, provider } = setup();
-    store.creator = true;
-    store.broadcast = [];
-    const b = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "broadcaster" });
-    expect(b.body).toMatchObject({ canPublish: true, publishSources: ["camera", "microphone"] });
-    const v = await request(app).post(`/api/v1/live/streams/${STREAM}/join`).set(auth).send({ as: "viewer" });
-    expect(v.body).toMatchObject({ canPublish: false, publishSources: [] });
-    expect(provider!.issued.at(-1)).toMatchObject({ canPublish: false });
-  });
-
-  it("treats a missing country header as unknown (fails closed)", async () => {
-    const { app, store } = setup({ countryHeader: null });
-    await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .set("cf-ipcountry", "US")
-      .send({ as: "viewer" });
-    expect(store.countries).toEqual([null]);
-  });
-
-  it("lets a broadcaster connect before going live but not with other problems", async () => {
-    const { app, store, provider } = setup();
-    store.broadcast = ["stream_not_live"];
-    const ok = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "broadcaster" });
-    expect(ok.status).toBe(200);
-    expect(provider!.issued[0].canPublish).toBe(true);
-    store.broadcast = ["age_not_verified"];
-    const no = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "broadcaster" });
-    expect(no.status).toBe(403);
-  });
-
-  it("validates input", async () => {
+  it("keeps the signed LiveKit webhook mounted for call rooms (refuses unsigned events, never 410)", async () => {
     const { app } = setup();
-    expect(
-      (await request(app).post("/api/v1/live/streams/not-a-uuid/join").set(auth).send({ as: "viewer" }))
-        .status,
-    ).toBe(400);
-    expect(
-      (await request(app).post(`/api/v1/live/streams/${STREAM}/join`).set(auth).send({ as: "admin" })).status,
-    ).toBe(400);
-    expect(
-      (
-        await request(app)
-          .post(`/api/v1/live/streams/${STREAM}/join`)
-          .set(auth)
-          .send({ as: "viewer", room: "x" })
-      ).status,
-    ).toBe(400);
-  });
-
-  it("returns 503 when the stream's provider has no credentials on this server", async () => {
-    const { app } = setup({ provider: null });
     const res = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/join`)
-      .set(auth)
-      .send({ as: "viewer" });
-    expect(res.status).toBe(503);
-    expect(res.body.error).toMatch(/isn't set up/);
+      .post("/api/v1/live/webhook")
+      .set("content-type", "application/webhook+json")
+      .send("{}");
+    expect(res.status).not.toBe(410);
+    expect(res.status).not.toBe(404);
   });
 
-  it("joins private audio sessions with microphone-only publishing", async () => {
-    const { app, provider } = setup();
-    const res = await request(app).post(`/api/v1/live/sessions/${SESSION}/join`).set(auth).send({});
-    expect(res.status).toBe(200);
-    expect(res.body.mode).toBe("audio");
-    expect(provider!.issued[0]).toMatchObject({ canPublish: true, audioOnly: true, room: "ps-room" });
-  });
-
-  it("shows viewer counts only to people who may watch", async () => {
-    const { app, store, provider } = setup();
-    provider!.stats.set("sm-room", { participants: 7, publishers: 2 });
-    const res = await request(app).get(`/api/v1/live/streams/${STREAM}/stats`).set(auth);
-    expect(res.body).toEqual({ status: "live", viewers: 5 });
-    store.watch = ["viewer_age_not_verified"];
-    expect((await request(app).get(`/api/v1/live/streams/${STREAM}/stats`).set(auth)).status).toBe(403);
-  });
-
-  it("terminates streams for moderators and closes the provider room", async () => {
-    const { app, store, provider } = setup();
-    const denied = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/terminate`)
-      .set(auth)
-      .send({ reason: "Policy violation" });
-    expect(denied.status).toBe(403);
-    expect(provider!.closed).toHaveLength(0);
-    store.moderator = true;
-    const res = await request(app)
-      .post(`/api/v1/live/streams/${STREAM}/terminate`)
-      .set(auth)
-      .send({ reason: "Policy violation" });
-    expect(res.body).toEqual({ terminated: true, roomClosed: true });
-    expect(store.terminated).toEqual([STREAM]);
-    expect(provider!.closed).toEqual(["sm-room"]);
-  });
-
-  it("emergency stop closes every live room", async () => {
-    const { app, store, provider } = setup();
-    store.moderator = true;
-    const res = await request(app)
-      .post("/api/v1/live/emergency-stop")
-      .set(auth)
-      .send({ on: true, reason: "Incident" });
-    expect(res.body).toEqual({ emergencyStop: true, roomsClosed: 1, roomsFailed: [] });
-    expect(store.emergency).toBe(true);
-    expect(provider!.closed).toEqual(["sm-room"]);
-  });
-
-  it("reports stream health to moderators", async () => {
-    const { app, store, provider } = setup();
-    store.moderator = true;
-    provider!.stats.set("sm-room", { participants: 3, publishers: 0 });
-    const res = await request(app).get("/api/v1/live/admin/health").set(auth);
-    expect(res.body.streams[0]).toMatchObject({ streamId: STREAM, status: "no_broadcaster", viewers: 3 });
-  });
-
-  it("shows admins which providers are configured, never their secrets", async () => {
-    const reg = buildRegistry({
-      LIVEKIT_URL: "wss://x",
-      LIVEKIT_API_KEY: "key-id",
-      LIVEKIT_API_SECRET: SECRET,
-    });
-    const store = new FakeLiveStore();
-    const app = createApp({
-      config,
-      verifyToken: verifier,
-      storeFor: () => new MemoryProfileStore(),
-      live: { liveStoreFor: () => store, providers: reg, countryHeader: null },
-    });
-    expect((await request(app).get("/api/v1/live/admin/providers").set(auth)).status).toBe(403);
-    store.admin = true;
-    const res = await request(app).get("/api/v1/live/admin/providers").set(auth);
-    expect(res.body).toEqual({ providers: [{ key: "livekit", configured: true }] });
-    expect(JSON.stringify(res.body)).not.toMatch(/key-id|test-secret/);
+  it("keeps the call routes on the same LiveKit setup", async () => {
+    const { app, store } = setup();
+    expect((await request(app).post("/api/v1/calls/not-a-uuid/join").set(auth)).status).toBe(400);
+    const res = await request(app).post(`/api/v1/calls/${STREAM}/join`).set(auth);
+    expect(res.status).toBe(404);
+    expect(store.calls).toBe(1);
   });
 });
 

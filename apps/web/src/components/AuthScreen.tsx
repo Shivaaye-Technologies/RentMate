@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AndroidDownload } from "./AndroidDownload";
 import { Monogram } from "./Monogram";
 import { BRAND } from "../brand";
 import { ThemeToggle } from "./ThemeToggle";
@@ -180,7 +181,7 @@ export function AuthScreen({ initialProblem = null }: { initialProblem?: AuthPro
       <ul className="pillars" aria-label="RentMate experiences">
         <li>
           <strong>Online</strong>
-          <span>Matches, chat, and soon live rooms and private calls</span>
+          <span>Matches, chat, and private voice and video calls</span>
           <small className="pill-status ready">Dating & chat available</small>
         </li>
         <li>
@@ -201,13 +202,16 @@ export function AuthScreen({ initialProblem = null }: { initialProblem?: AuthPro
   );
 
   const footer = (
-    <footer className="public-links" aria-label="About RentMate">
-      {PUBLIC_PAGES.map((p) => (
-        <a key={p.href} href={p.href}>
-          {p.label}
-        </a>
-      ))}
-    </footer>
+    <>
+      <AndroidDownload />
+      <footer className="public-links" aria-label="About RentMate">
+        {PUBLIC_PAGES.map((p) => (
+          <a key={p.href} href={p.href}>
+            {p.label}
+          </a>
+        ))}
+      </footer>
+    </>
   );
 
   // "Check your email" after sign-up or a password reset request.

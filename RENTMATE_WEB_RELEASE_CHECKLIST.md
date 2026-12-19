@@ -26,7 +26,16 @@ Tick each line with evidence (command output, screenshot or link). "Done" means 
 - [ ] Browser key: referrer-restricted, Maps JavaScript API only → `VITE_GOOGLE_MAPS_BROWSER_KEY`
 - [ ] Server key: Places (New) + Routes only → `GOOGLE_MAPS_SERVER_KEY`
 - [ ] `PLACES_DB_SECRET` set on the API and via `private.set_integration_secret('places', …)`
-- [ ] Migrations applied to staging (incl. `20261130110000_push_device_registry` rename and `20261201100000_booking_meeting_place`)
+- [ ] Migrations applied to staging in the order of `docs/DEPLOYMENT_MIGRATION_ORDER.md` (incl.
+      `20261130110000_push_device_registry` rename and `20261201100000_booking_meeting_place`), after the staging
+      ledger records the `contact_guard_v2` alias
+- [ ] `20261203160000_booking_messages_page` applied **before** deploying this website build (its booking chat has no
+      fallback); `20261203190000_booking_messages_after` applied in the same window
+- [ ] Booking chat on staging: open a booking chat on the website and on Android with the same booking; send from each;
+      turn Wi-Fi off and on, background the Android app and return; both show the same messages in the same order
+- [ ] Contact filter on staging: the seven ordinary messages in `docs/CONTACT_FILTER_POLICY.md` send; "98765" then
+      "43210" is refused
+- [ ] Android download section still says "coming soon" (no approved release in `release/android-release-trust.json`)
 - [ ] `CORS_ORIGINS`, CSP `connect-src`, Supabase redirect URLs updated for the real domain
 
 ## C. Manual: Google Maps and bookings (staging, test accounts, sandbox tokens)

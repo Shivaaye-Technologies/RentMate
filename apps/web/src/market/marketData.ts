@@ -1,3 +1,5 @@
+import { BOOKING_LIST_LIMIT, BOOKING_RPC, BOOKING_SELECT } from "./bookingContract";
+import { reviewCommentProblem } from "../channelGuard";
 import { supabase } from "../supabase";
 import { marketError } from "./marketText";
 
@@ -310,7 +312,7 @@ export const marketApi = {
     note: string;
     key: string;
   }) =>
-    rpc<string>("booking_request", {
+    rpc<string>(BOOKING_RPC.request, {
       p_service: a.service,
       p_starts_at: a.startsAt,
       p_minutes: a.minutes,
@@ -319,7 +321,7 @@ export const marketApi = {
       p_idempotency_key: a.key,
     }),
   tokenQuote: async (service: string, minutes: number) => {
-    const rows = await rpc<BookingTokenQuote[]>("booking_token_quote", {
+    const rows = await rpc<BookingTokenQuote[]>(BOOKING_RPC.quote, {
       p_service: service,
       p_minutes: minutes,
     });
@@ -334,7 +336,7 @@ export const marketApi = {
     note: string;
     key: string;
   }) =>
-    rpc<string>("booking_request_with_tokens", {
+    rpc<string>(BOOKING_RPC.requestWithTokens, {
       p_service: a.service,
       p_starts_at: a.startsAt,
       p_minutes: a.minutes,
@@ -343,34 +345,40 @@ export const marketApi = {
       p_idempotency_key: a.key,
     }),
   bookingTokens: async (booking: string) => {
-    const rows = await rpc<BookingTokenState[]>("my_booking_tokens", { p_booking: booking });
+    const rows = await rpc<BookingTokenState[]>(BOOKING_RPC.tokens, { p_booking: booking });
     return rows[0] ?? null;
   },
-  myBookings: async () =>
-    list(
+  myBookings: async () => {
+    // Same as Android: unanswered requests whose time has passed expire on the server (the same rule as the server's
+    // per-minute job) and return their tokens, before the list is read. Best effort: the job is the backstop.
+    await supabase.rpc(BOOKING_RPC.expireStale);
+    return list(
       (await supabase
         .from("bookings")
-        .select(
-          "id, reference, member_id, companion_id, service_title, category, pricing, starts_at, ends_at, duration_minutes, timezone, price_inr, commission_pct, meeting_point, note, status, cancellation_policy, late_cancellation, payment_status, created_at, checked_in_at, meeting_place_kind, meeting_place_id, meeting_place_name, meeting_place_address, meeting_lat, meeting_lng, meeting_place_confirmed_at",
-        )
+        .select(BOOKING_SELECT)
         .order("starts_at", { ascending: false })
-        .limit(300)) as Result<Booking[]>,
-    ),
+        .limit(BOOKING_LIST_LIMIT)) as Result<Booking[]>,
+    );
+  },
   respond: (id: string, action: "pending" | "accept" | "reject", note?: string) =>
-    rpc<void>("booking_respond", { p_booking: id, p_action: action, p_note: note ?? null }),
+    rpc<void>(BOOKING_RPC.respond, { p_booking: id, p_action: action, p_note: note ?? null }),
   cancel: (id: string, reason: string) =>
-    rpc<void>("booking_cancel", { p_booking: id, p_reason: reason || null }),
-  complete: (id: string) => rpc<void>("booking_complete", { p_booking: id }),
+    rpc<void>(BOOKING_RPC.cancel, { p_booking: id, p_reason: reason || null }),
+  complete: (id: string) => rpc<void>(BOOKING_RPC.complete, { p_booking: id }),
   /** Member only, token bookings: "we met", from the start time. Stops the no-show refund (20261128110000). */
-  confirmMeetup: (id: string) => rpc<void>("booking_confirm_meetup", { p_booking: id }),
-  checkInCode: (id: string) => rpc<string>("booking_checkin_code", { p_booking: id }),
+  confirmMeetup: (id: string) => rpc<void>(BOOKING_RPC.confirmMeetup, { p_booking: id }),
+  checkInCode: (id: string) => rpc<string>(BOOKING_RPC.checkInCode, { p_booking: id }),
   checkIn: async (id: string, code: string) => {
-    const ok = await rpc<boolean>("booking_check_in", { p_booking: id, p_code: code });
+    const ok = await rpc<boolean>(BOOKING_RPC.checkIn, { p_booking: id, p_code: code });
     if (ok !== true) throw new Error("That code is not right. Check it with the member and try again.");
   },
-  dispute: (id: string, reason: string) => rpc<void>("booking_dispute", { p_booking: id, p_reason: reason }),
-  review: (booking: string, rating: number, comment: string) =>
-    rpc<string>("review_create", { p_booking: booking, p_rating: rating, p_comment: comment }),
+  dispute: (id: string, reason: string) =>
+    rpc<void>(BOOKING_RPC.dispute, { p_booking: id, p_reason: reason }),
+  review: (booking: string, rating: number, comment: string) => {
+    const problem = reviewCommentProblem(comment);
+    if (problem) return Promise.reject(new Error(problem));
+    return rpc<string>("review_create", { p_booking: booking, p_rating: rating, p_comment: comment });
+  },
   myReviews: async (me: string) =>
     list(
       (await supabase

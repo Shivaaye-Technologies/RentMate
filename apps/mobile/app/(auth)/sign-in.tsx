@@ -1,8 +1,7 @@
 import { Link } from "expo-router";
 import { useState } from "react";
-import { Linking } from "react-native";
-import { signIn, signInWithGoogle, type FieldErrors } from "../../src/lib/auth";
-import { authClient, callbackUrl } from "../../src/lib/authClient";
+import { continueWithGoogle as runGoogle, signIn, type FieldErrors } from "../../src/lib/auth";
+import { authClient, callbackUrl, googleOptions, openAuthSession } from "../../src/lib/authClient";
 import { AuthHero } from "../../src/components/AuthHero";
 import { Button, Field, Notice, Screen } from "../../src/ui";
 
@@ -30,18 +29,10 @@ export default function SignIn() {
     if (!authClient || busy) return;
     setBusy("google");
     setError(null);
-    const result = await signInWithGoogle(authClient, callbackUrl());
-    if (!result.ok) {
-      setError(result.message ?? "Unable to start Google sign-in.");
-      setBusy(null);
-      return;
-    }
-    try {
-      await Linking.openURL(result.url);
-    } catch {
-      setError("Could not open Google sign-in. Check your browser and try again.");
-    }
+    // Signs in an existing member or creates the account on first use; the session listener then moves them on.
+    const r = await runGoogle(authClient, openAuthSession, callbackUrl(), googleOptions);
     setBusy(null);
+    if (!r.ok) setError(r.message ?? "Unable to finish Google sign-in.");
   }
 
   return (
@@ -52,6 +43,7 @@ export default function SignIn() {
         kind="plain"
         onPress={() => void continueWithGoogle()}
         busy={busy === "google"}
+        disabled={busy !== null}
       />
       <Field
         label="Email"
@@ -74,7 +66,12 @@ export default function SignIn() {
         onSubmitEditing={() => void submit()}
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
-      <Button label="Sign in" onPress={() => void submit()} busy={busy === "email"} />
+      <Button
+        label="Sign in"
+        onPress={() => void submit()}
+        busy={busy === "email"}
+        disabled={busy !== null}
+      />
       <Link href="/forgot-password" asChild>
         <Button label="Forgot your password?" kind="plain" onPress={() => undefined} />
       </Link>

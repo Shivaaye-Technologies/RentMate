@@ -38,6 +38,33 @@ export class ServerAuthError extends Error {
 
 type Req = Omit<ApiRequest, "token">;
 
+/**
+ * Loop breaker (screen recording 2026-12-03): when the API rejects a token Supabase has just issued, every screen that
+ * loads forced another session refresh, and every refresh re-rendered the app. After one such rejection, further 401s
+ * are reported as the same server error for a cool-down period without refreshing again. Concurrent 401s share one
+ * refresh instead of each starting their own.
+ */
+export const SERVER_REJECT_COOLDOWN_MS = 120_000;
+let serverRejectedUntil = 0;
+let refreshing: Promise<RefreshOutcome> | null = null;
+let clock: () => number = () => Date.now();
+
+/** Test hook: reset the breaker and optionally replace the clock. */
+export function resetAuthBreaker(now?: () => number) {
+  serverRejectedUntil = 0;
+  refreshing = null;
+  clock = now ?? (() => Date.now());
+}
+
+function sharedRefresh(auth: SessionAuth): Promise<RefreshOutcome> {
+  if (!refreshing) {
+    refreshing = auth.refresh().finally(() => {
+      refreshing = null;
+    });
+  }
+  return refreshing;
+}
+
 const isStatus = (e: unknown, status: number) =>
   e instanceof ApiError && e.failure.kind === "http" && e.failure.status === status;
 
@@ -49,6 +76,7 @@ export async function authedApiRequest<T>(auth: SessionAuth, req: Req): Promise<
   }
   try {
     const out = await apiRequest<T>({ ...req, token });
+    serverRejectedUntil = 0;
     record("api", "ok", { path: req.path, status: 200 });
     return out;
   } catch (e) {
@@ -67,8 +95,12 @@ export async function authedApiRequest<T>(auth: SessionAuth, req: Req): Promise<
     }
   }
 
+  if (clock() < serverRejectedUntil) {
+    record("api", "401 during server-auth cool-down, not refreshing", { path: req.path, status: 401 });
+    throw new ServerAuthError(401, SERVER_AUTH_MESSAGE);
+  }
   record("api", "401, refreshing session", { path: req.path, status: 401 });
-  const outcome = await auth.refresh();
+  const outcome = await sharedRefresh(auth);
   record("auth", `refresh ${outcome}`);
   if (outcome === "offline") throw new ApiError({ kind: "network", message: NETWORK_MESSAGE });
   if (outcome === "revoked") {
@@ -83,12 +115,14 @@ export async function authedApiRequest<T>(auth: SessionAuth, req: Req): Promise<
   }
   try {
     const out = await apiRequest<T>({ ...req, token: fresh });
+    serverRejectedUntil = 0;
     record("api", "ok after refresh", { path: req.path, status: 200 });
     return out;
   } catch (e) {
     if (isStatus(e, 401)) {
       // Supabase Auth just issued this token, so the API is checking it against the wrong project or key.
       record("api", "server rejected a fresh token", { path: req.path, status: 401 });
+      serverRejectedUntil = clock() + SERVER_REJECT_COOLDOWN_MS;
       throw new ServerAuthError(401, SERVER_AUTH_MESSAGE);
     }
     throw e;

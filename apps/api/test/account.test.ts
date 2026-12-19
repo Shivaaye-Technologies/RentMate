@@ -20,8 +20,18 @@ const makeApp = (accountFor?: () => AccountDeleter) =>
  *   POST   /storage/v1/object/list/photos   {prefix, limit, offset}
  *   DELETE /storage/v1/object/photos        {prefixes}
  *   POST   /rest/v1/rpc/delete_my_account   (refuses with P0001 while the folder has files, like the migration)
+ *   POST   /rest/v1/rpc/my_account_deletion_blockers   (what blocks deletion; 20261218090000)
  */
-function fakeSupabase(files: string[], opts: { failRemoveTimes?: number; uploadBeforeRpc?: string } = {}) {
+function fakeSupabase(
+  files: string[],
+  opts: {
+    failRemoveTimes?: number;
+    uploadBeforeRpc?: string;
+    blockers?: string[];
+    checkMissing?: boolean;
+    blockAtDelete?: string;
+  } = {},
+) {
   const state = {
     files: new Set(files),
     deleted: false,
@@ -59,8 +69,25 @@ function fakeSupabase(files: string[], opts: { failRemoveTimes?: number; uploadB
         body.prefixes.map((name: string) => ({ name })),
       );
     }
+    if (method === "POST" && url.pathname === "/rest/v1/rpc/my_account_deletion_blockers") {
+      state.calls.push("check");
+      if (opts.checkMissing)
+        return json(404, {
+          code: "PGRST202",
+          message: "Could not find the function",
+          details: null,
+          hint: null,
+        });
+      return json(200, opts.blockers ?? []);
+    }
     if (method === "POST" && url.pathname === "/rest/v1/rpc/delete_my_account") {
       state.calls.push("rpc");
+      if (opts.blockAtDelete)
+        return json(400, {
+          code: "55006",
+          message: "cannot be deleted while money is in flight",
+          details: opts.blockAtDelete,
+        });
       if (opts.uploadBeforeRpc && state.calls.filter((c) => c === "rpc").length === 1)
         state.files.add(opts.uploadBeforeRpc);
       if ([...state.files].some((f) => f.startsWith(`${USER}/`)))
@@ -119,6 +146,24 @@ describe("DELETE /api/v1/account", () => {
     expect(who).toBe("u-1");
   });
 
+  it("answers 409 with the reason when money is in flight, and deletes nothing", async () => {
+    const app = makeApp(() => ({
+      deleteAccount: async () => {
+        throw new AccountDeletionError(
+          "blocked",
+          "Your account can't be deleted yet because you have a withdrawal in progress.",
+        );
+      },
+    }));
+    const res = await request(app)
+      .delete("/api/v1/account")
+      .set("Authorization", "Bearer member-token")
+      .send({ confirm: "DELETE" });
+    expect(res.status).toBe(409);
+    expect(res.body.stage).toBe("blocked");
+    expect(res.body.error).toMatch(/withdrawal in progress/);
+  });
+
   it("answers 502 with the failed stage and says the account was not deleted", async () => {
     const app = makeApp(() => ({
       deleteAccount: async () => {
@@ -146,7 +191,7 @@ describe("SupabaseAccountDeleter (server-side photo removal, then the account)",
     await expect(deleter.deleteAccount(USER)).resolves.toEqual({ photosRemoved: 3 });
     expect(state.deleted).toBe(true);
     expect([...state.files]).toEqual([`${OTHER}/x.jpg`]); // nobody else's files
-    expect(state.calls).toEqual([`list ${USER}`, "remove 3", `list ${USER}`, "rpc"]);
+    expect(state.calls).toEqual(["check", `list ${USER}`, "remove 3", `list ${USER}`, "rpc"]);
     expect([...state.auth]).toEqual(["Bearer member-token"]); // never a privileged key
   });
 
@@ -184,6 +229,50 @@ describe("SupabaseAccountDeleter (server-side photo removal, then the account)",
     const { state, deleter } = fakeSupabase([]);
     await expect(deleter.deleteAccount(USER)).resolves.toEqual({ photosRemoved: 0 });
     await expect(deleter.deleteAccount(USER)).resolves.toEqual({ photosRemoved: 0 });
-    expect(state.calls).toEqual([`list ${USER}`, "rpc", `list ${USER}`, "rpc"]);
+    expect(state.calls).toEqual(["check", `list ${USER}`, "rpc", "check", `list ${USER}`, "rpc"]);
+  });
+
+  it("money in flight stops deletion before any photo is touched, with a plain reason", async () => {
+    const { state, deleter } = fakeSupabase([`${USER}/a.jpg`], {
+      blockers: ["booking_tokens_held", "withdrawal_open"],
+    });
+    const err = await deleter.deleteAccount(USER).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AccountDeletionError);
+    expect((err as AccountDeletionError).stage).toBe("blocked");
+    expect((err as Error).message).toMatch(/tokens held for a booking and you have a withdrawal in progress/);
+    expect(state.calls).toEqual(["check"]);
+    expect(state.files.size).toBe(1);
+    expect(state.deleted).toBe(false);
+  });
+
+  it("every blocker the database can return has its own plain wording", async () => {
+    for (const [code, text] of [
+      ["booking_disputed", /under dispute/],
+      ["payment_in_progress", /token purchase is still being processed/],
+      ["call_billing_pending", /call has not been billed yet/],
+    ] as const) {
+      const { deleter } = fakeSupabase([], { blockers: [code] });
+      const err = await deleter.deleteAccount(USER).catch((e: unknown) => e);
+      expect((err as Error).message).toMatch(text);
+      expect((err as Error).message).not.toMatch(/money is still in progress/);
+    }
+  });
+
+  it("a hold opened between the check and the delete is refused by the database and reported as blocked", async () => {
+    const { state, deleter } = fakeSupabase([], { blockAtDelete: "companion_booking_open" });
+    const err = await deleter.deleteAccount(USER).catch((e: unknown) => e);
+    expect((err as AccountDeletionError).stage).toBe("blocked");
+    expect((err as Error).message).toMatch(/booking that is not finished/);
+    expect(state.deleted).toBe(false);
+  });
+
+  it("if the check cannot run (missing function, stale schema cache, outage), no photo is touched", async () => {
+    const { state, deleter } = fakeSupabase([`${USER}/a.jpg`], { checkMissing: true });
+    const err = await deleter.deleteAccount(USER).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AccountDeletionError);
+    expect((err as AccountDeletionError).stage).toBe("account");
+    expect(state.calls).toEqual(["check"]);
+    expect(state.files.size).toBe(1);
+    expect(state.deleted).toBe(false);
   });
 });

@@ -30,6 +30,7 @@ export default function RootLayout() {
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
           <Stack.Screen name="(app)" options={{ headerShown: false }} />
           <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
+          <Stack.Screen name="auth/reset" options={{ title: "Reset password" }} />
         </Stack>
       </SessionProvider>
     </SafeAreaProvider>

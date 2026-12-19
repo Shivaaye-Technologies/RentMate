@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Booking } from "../market/marketData";
+import { BOOKING_RPC } from "../market/bookingContract";
 import { supabase } from "../supabase";
 import { BookingLocationPicker, choicePayload, type PlaceChoice } from "./BookingLocationPicker";
 import { GoogleAttribution } from "./GoogleAttribution";
@@ -140,7 +141,7 @@ export function BookingMeetingMap({
     if (!pending) return;
     setBusy(true);
     setError(null);
-    const { error: e } = await supabase.rpc("booking_answer_place", {
+    const { error: e } = await supabase.rpc(BOOKING_RPC.answerPlace, {
       p_proposal: pending.id,
       p_action: action,
     });

@@ -17,11 +17,12 @@ import {
 } from "./marketData";
 import {
   COMPANION_STATUS,
+  companionRow,
   formatINR,
   fromMinutes,
   MARKET_RULES,
   minutesLabel,
-  splitList,
+  serviceRow,
   toMinutes,
   validateCompanion,
   validateService,
@@ -290,14 +291,7 @@ function CompanionForm({
     const errs = validateCompanion(d);
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    const row = {
-      headline: d.headline.trim(),
-      about: d.about.trim(),
-      city: d.city.trim(),
-      area: d.area.trim(),
-      languages: splitList(d.languages, 8),
-      interests: splitList(d.interests, 12),
-    };
+    const row = companionRow(d);
     void run(
       () => (profile ? marketApi.updateCompanion(me, row) : marketApi.applyCompanion(me, row)),
       profile ? "Profile saved." : "Application sent. A moderator will review it.",
@@ -432,18 +426,7 @@ function Services({ me, state, reload }: { me: string; state: State; reload: () 
           setErrors(errs);
           if (Object.keys(errs).length) return;
           void run(
-            () =>
-              marketApi.addService(me, {
-                category: d.category,
-                title: d.title.trim(),
-                description: d.description.trim(),
-                pricing: d.pricing,
-                price_inr: Number(d.price),
-                price_tokens: d.priceTokens.trim() ? Number(d.priceTokens) : null,
-                min_minutes: Number(d.minMinutes),
-                max_minutes: Number(d.maxMinutes),
-                active: true,
-              }),
+            () => marketApi.addService(me, { ...serviceRow(d), active: true }),
             "Activity added.",
           ).then((ok) => ok && setD(EMPTY_SERVICE));
         }}

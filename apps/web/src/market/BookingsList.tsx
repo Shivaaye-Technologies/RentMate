@@ -1,5 +1,6 @@
 import { GiftButton } from "../components/GiftButton";
 import { BookingMeetingMap } from "../maps/BookingMeetingMap";
+import { BookingChat } from "./BookingChat";
 import { useEffect, useState } from "react";
 import { useAction } from "../live/useAction";
 import { marketApi, type Booking, type Review } from "./marketData";
@@ -103,6 +104,7 @@ export function BookingCard({
   const [mode, setMode] = useState<null | "cancel" | "dispute" | "review" | "reject">(null);
   const [text, setText] = useState("");
   const [rating, setRating] = useState(5);
+  const [chatOpen, setChatOpen] = useState(false);
   const [tokenState, setTokenState] = useState<Awaited<ReturnType<typeof marketApi.bookingTokens>> | null>(
     null,
   );
@@ -187,6 +189,15 @@ export function BookingCard({
             {b.meeting_place_confirmed_at ? " · confirmed" : ""}
           </summary>
           <BookingMeetingMap booking={b} me={me} onChanged={() => void reload()} />
+        </details>
+      ) : null}
+      {["requested", "pending", "accepted", "completed", "disputed"].includes(b.status) ? (
+        <details
+          className="meeting-details"
+          onToggle={(e) => setChatOpen((e.target as HTMLDetailsElement).open)}
+        >
+          <summary>💬 Booking chat</summary>
+          <BookingChat bookingId={b.id} me={me} open={chatOpen} />
         </details>
       ) : null}
 

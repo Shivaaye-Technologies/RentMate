@@ -94,15 +94,6 @@ export interface AppealRow {
   created_at: string;
 }
 
-export interface HealthRow {
-  streamId: string;
-  status: "ok" | "no_broadcaster" | "provider_unreachable" | "provider_missing" | "policy_problem";
-  viewers: number | null;
-  problems: string[];
-  title: string;
-  stageName: string;
-}
-
 /** Friendly message for a database error, without internals. */
 export function adminError(e: { code?: string; message?: string }): string {
   if (e.code === "42501") return "You don't have permission to do that.";
@@ -118,14 +109,14 @@ async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-/** Calls the API (live moderation needs the server to talk to the streaming provider). */
+/** Calls the API (only the server can tell whether provider credentials are set). Paths start after /api/v1. */
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error("Please sign in again.");
   let res: Response;
   try {
-    res = await fetch(`${apiBaseUrl()}/api/v1/live${path}`, {
+    res = await fetch(`${apiBaseUrl()}/api/v1${path}`, {
       ...init,
       headers: {
         "content-type": "application/json",
@@ -144,7 +135,8 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const adminApi = {
   roles: () => rpc<string[]>("my_live_roles"),
   providers: () => rpc<ProviderRow[]>("admin_list_providers"),
-  providerStatus: () => api<{ providers: { key: string; configured: boolean }[] }>("/admin/providers"),
+  // The call provider's status (live streaming and its /live API were removed in task 1b).
+  providerStatus: () => api<{ providers: { key: string; configured: boolean }[] }>("/calls/admin/provider"),
   saveProvider: (p: ProviderRow, termsReviewed: boolean) =>
     rpc<void>("admin_upsert_provider", {
       p_key: p.key,
@@ -213,17 +205,6 @@ export const adminApi = {
       p_activate: activate,
     }),
   streams: () => rpc<AdminStreamRow[]>("admin_list_streams"),
-  health: () => api<{ checkedAt: string; streams: HealthRow[] }>("/admin/health"),
-  terminate: (streamId: string, reason: string) =>
-    api<{ terminated: boolean; roomClosed: boolean }>(`/streams/${streamId}/terminate`, {
-      method: "POST",
-      body: JSON.stringify({ reason }),
-    }),
-  emergencyStop: (on: boolean, reason: string) =>
-    api<{ emergencyStop: boolean; roomsClosed: number; roomsFailed: string[] }>("/emergency-stop", {
-      method: "POST",
-      body: JSON.stringify({ on, reason }),
-    }),
   settings: async () => {
     const { data, error } = await supabase
       .from("live_settings")

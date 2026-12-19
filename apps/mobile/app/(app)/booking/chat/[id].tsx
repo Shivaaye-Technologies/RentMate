@@ -1,7 +1,8 @@
 import { useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -10,100 +11,117 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { bookingErrorMessage } from "../../../../src/lib/bookings";
 import { supabase } from "../../../../src/lib/supabase";
 import { Button, Notice, usePalette } from "../../../../src/ui";
-import { dbFailure } from "../../../../src/lib/diagnostics";
-import { CONTACT_BLOCKED_MESSAGE, findContactInfo } from "../../../../src/lib/shared";
+import {
+  CHAT_COLUMNS,
+  CONTACT_MESSAGES,
+  chatSendErrorMessage,
+  contactProblem,
+  createChatSync,
+  findSplitContactInfo,
+  type ChatMessage,
+  type ChatSync,
+  type ChatSyncState,
+} from "../../../../src/lib/shared";
 
-type Msg = {
-  id: string;
-  sender_id: string | null;
-  kind: "text" | "system";
-  body: string;
-  created_at: string;
-};
+/** If realtime has not joined by then, the chat loads anyway (and catches up when realtime arrives). */
+const REALTIME_FALLBACK_MS = 4000;
 
-/** Chat for one booking. Only its two participants can read or write (enforced by the database). */
+/**
+ * Chat for one booking. Only its two participants can read or write (enforced by the database). Same history pages,
+ * order, catch-up and duplicate handling as the website (createChatSync in apps/web/src/market/bookingChatHistory.ts):
+ * it opens on the newest messages, loads older ones as the member scrolls up, and catches up after a dropped
+ * connection or when the app returns to the foreground.
+ */
 export default function BookingChat() {
   const c = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [me, setMe] = useState<string | null>(null);
-  const [msgs, setMsgs] = useState<Msg[] | null>(null);
+  const [view, setView] = useState<ChatSyncState | null>(null);
   const [text, setText] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const list = useRef<FlatList<Msg>>(null);
-
-  const load = useCallback(async () => {
-    if (!supabase || !id) return;
-    // Any failure (offline, timeout, permission) ends the spinner with a message; it never spins forever.
-    try {
-      const { data: auth } = await supabase.auth.getUser();
-      setMe(auth.user?.id ?? null);
-      const { data, error: e } = await supabase
-        .from("booking_messages")
-        .select("id, sender_id, kind, body, created_at")
-        .eq("booking_id", id)
-        .order("created_at", { ascending: true })
-        .limit(500);
-      if (e) {
-        dbFailure("booking_messages", e);
-        return setError(bookingErrorMessage(e));
-      }
-      setMsgs((data ?? []) as Msg[]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load this booking chat.");
-    }
-  }, [id]);
+  const sync = useRef<ChatSync | null>(null);
 
   useEffect(() => {
-    void load();
     const client = supabase;
     if (!client || !id) return;
+    setView(null);
+    void client.auth.getUser().then(({ data }) => setMe(data.user?.id ?? null));
+    const s = createChatSync({ client, bookingId: id, onState: setView });
+    sync.current = s;
+    // The subscription comes first: the controller loads history only once it is joined (or after the fallback).
     const channel = client
       .channel(`booking-chat-${id}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "booking_messages", filter: `booking_id=eq.${id}` },
-        (p) => setMsgs((m) => (m && !m.some((x) => x.id === (p.new as Msg).id) ? [...m, p.new as Msg] : m)),
+        (p) => s.insert(p.new as ChatMessage),
       )
-      .subscribe();
+      .subscribe((status) => s.status(status));
+    const fallback = setTimeout(() => {
+      if (!s.state().ready) void s.resume();
+    }, REALTIME_FALLBACK_MS);
+    // Back in the foreground: Android may have paused the socket without a status change, so catch up.
+    const appState = AppState.addEventListener("change", (next) => {
+      if (next === "active") void s.resume();
+    });
     return () => {
+      clearTimeout(fallback);
+      appState.remove();
+      s.dispose();
+      sync.current = null;
       void client.removeChannel(channel);
     };
-  }, [id, load]);
+  }, [id]);
+
+  const msgs = view?.ready || (view?.messages.length ?? 0) > 0 ? (view?.messages ?? []) : null;
+  const error = sendError ?? view?.error ?? null;
+  const loadingOlder = view?.loadingOlder ?? false;
 
   async function send() {
     const body = text.trim();
     if (!supabase || !id || !body || busy) return;
-    if (findContactInfo(body)) {
-      setError(CONTACT_BLOCKED_MESSAGE);
+    const own = (view?.messages ?? []).filter((m) => m.sender_id === me && m.kind === "text");
+    // A reply from the other person ends the member's turn (contact guard v8, as the database checks it).
+    const others = (view?.messages ?? []).filter((m) => m.sender_id !== me && m.kind === "text");
+    const split = findSplitContactInfo(own, body, Date.now(), others);
+    const local = contactProblem(body) ?? (split ? CONTACT_MESSAGES[split] : null);
+    if (local) {
+      setSendError(local);
       return;
     }
     setBusy(true);
-    setError(null);
+    setSendError(null);
     const { data, error: e } = await supabase
       .from("booking_messages")
       .insert({ booking_id: id, body })
-      .select("id, sender_id, kind, body, created_at")
+      .select(CHAT_COLUMNS)
       .single();
     setBusy(false);
-    if (e) return setError(bookingErrorMessage(e));
+    if (e) return setSendError(chatSendErrorMessage(e));
     setText("");
-    setMsgs((m) => (m && !m.some((x) => x.id === (data as Msg).id) ? [...m, data as Msg] : m));
+    sync.current?.sent(data as unknown as ChatMessage);
   }
+
+  // Inverted list: index 0 is the newest message, drawn at the bottom; reaching the "end" means the top.
+  const newestFirst = (msgs ?? []).slice().reverse();
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }} edges={["bottom", "left", "right"]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         {!msgs && !error ? <ActivityIndicator style={{ marginTop: 24 }} color={c.accent} /> : null}
         <FlatList
-          ref={list}
-          data={msgs ?? []}
+          inverted
+          data={newestFirst}
           keyExtractor={(m) => m.id}
           contentContainerStyle={{ padding: 16, gap: 8 }}
-          onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+          onEndReached={() => void sync.current?.loadOlder()}
+          onEndReachedThreshold={0.3}
+          ListFooterComponent={
+            loadingOlder ? <ActivityIndicator style={{ marginVertical: 8 }} color={c.accent} /> : undefined
+          }
           renderItem={({ item }) =>
             item.kind === "system" ? (
               <Text style={{ color: c.muted, textAlign: "center", fontSize: 13 }}>{item.body}</Text>
@@ -122,9 +140,19 @@ export default function BookingChat() {
             )
           }
         />
-        {error ? (
+        {view && view.ready && !view.live ? (
           <View style={{ paddingHorizontal: 16 }}>
+            <Text style={{ color: c.muted, fontSize: 13 }} accessibilityRole="text">
+              Reconnecting… new messages will appear when the connection is back.
+            </Text>
+          </View>
+        ) : null}
+        {error ? (
+          <View style={{ paddingHorizontal: 16, gap: 6 }}>
             <Notice kind="error">{error}</Notice>
+            {view?.error && !sendError ? (
+              <Button label="Try again" kind="plain" onPress={() => void sync.current?.resume()} />
+            ) : null}
           </View>
         ) : null}
         <View

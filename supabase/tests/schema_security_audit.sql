@@ -35,7 +35,11 @@ begin
                           'payouts_claim', 'payouts_mark_rejected', 'payouts_mark_retry', 'payouts_mark_submitted',
                           'payouts_record_event',
                           -- 20261203120000: web payment API and Razorpay events; refused without the 'payments' secret.
-                          'payments_attach_provider_order', 'payments_order_for_provider', 'payments_record_event');
+                          'payments_attach_provider_order', 'payments_order_for_provider', 'payments_record_event',
+                          -- 20261218110000: background job leases and heartbeats; refused without the 'job_runner' secret.
+                          'jobs_claim', 'jobs_finish',
+                          -- 20261218120000: phone-code SMS gate; refused without the 'sms_hook' secret.
+                          'sms_hook_admit');
   r := r || case when t is null then 'ok anon can execute only the reviewed allowlist; ' else 'FAIL anon executes: ' || t || '; ' end;
 
   -- The ledger cannot be written by members or signed-out callers.

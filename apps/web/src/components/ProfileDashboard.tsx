@@ -235,20 +235,6 @@ export function ProfileDashboard({
           <small>Offer friendly company for public activities, set your prices and availability.</small>
         </span>
       </a>
-      <a className="demo-entry" href="#live">
-        <Icon name="bolt" size={18} />
-        <span>
-          <strong>Watch live</strong>
-          <small>Streams from approved creators, with chat. Nothing is recorded.</small>
-        </span>
-      </a>
-      <a className="demo-entry" href="#creator">
-        <Icon name="star" size={18} />
-        <span>
-          <strong>RentMate Live creator studio</strong>
-          <small>Apply to broadcast, verify, schedule streams and manage consent.</small>
-        </span>
-      </a>
       <div className="panel invite-panel">
         <h2 className="display-sm">Bring your friends</h2>
         <p className="muted">

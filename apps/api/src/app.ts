@@ -10,14 +10,15 @@ import { displayDistanceKm, isOnline, rankMatches, summarize, type MatchProfile 
 import { DeleteAccountInput, ProfileInput } from "./validation.js";
 import { AccountDeletionError, type AccountDeleter } from "./account.js";
 import { AgeAttestationRequiredError } from "./profileErrors.js";
-import { liveRouter, type LiveDeps } from "./live/routes.js";
-import { callsRouter } from "./live/calls.js";
+import { callsRouter, type CallDeps } from "./live/calls.js";
 import { webhookRouter, type WebhookDeps } from "./live/webhook.js";
 import { billingRouter, rtdnRouter, type BillingDeps } from "./billing/routes.js";
 import { pushDevicesRouter } from "./push/routes.js";
 import { verificationWebhookRouter, type VerificationDeps } from "./verification/routes.js";
 import { payoutWebhookRouter, type PayoutWebhookDeps } from "./payouts/routes.js";
 import { paymentsRouter, razorpayWebhookRouter, type PaymentDeps } from "./payments/routes.js";
+import { safeRoute, type Monitor } from "./monitoring.js";
+import { smsHookRouter, type SmsHookDeps } from "./sms/hook.js";
 import type { PushDeviceStore } from "./push/store.js";
 
 // apps/api/package.json sits one level above both src/ (tests) and dist/ (production).
@@ -82,63 +83,6 @@ export const ROUTES = [
     description: "Propose a meeting place (verified with Google)",
   },
   {
-    method: "GET",
-    path: "/api/v1/live/streams",
-    auth: true,
-    description: "Live and upcoming streams you may watch",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/join",
-    auth: true,
-    description: "Short-lived room token after policy checks",
-  },
-  { method: "GET", path: "/api/v1/live/streams/:id/stats", auth: true, description: "Live viewer count" },
-  {
-    method: "POST",
-    path: "/api/v1/live/sessions/:id/join",
-    auth: true,
-    description: "Join a private session",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/terminate",
-    auth: true,
-    description: "Moderators: end a stream now",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/sessions/:id/terminate",
-    auth: true,
-    description: "Moderators: end a session now",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/emergency-stop",
-    auth: true,
-    description: "Moderators: stop all live",
-  },
-  { method: "GET", path: "/api/v1/live/admin/health", auth: true, description: "Moderators: stream health" },
-  { method: "GET", path: "/api/v1/live/admin/providers", auth: true, description: "Admins: provider setup" },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/end",
-    auth: true,
-    description: "Creator: end the stream",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/guests/:user/mute",
-    auth: true,
-    description: "Host: mute a guest's microphone or camera",
-  },
-  {
-    method: "POST",
-    path: "/api/v1/live/streams/:id/guests/:user/remove",
-    auth: true,
-    description: "Host: remove a guest now",
-  },
-  {
     method: "POST",
     path: "/api/v1/calls/:id/join",
     auth: true,
@@ -149,6 +93,12 @@ export const ROUTES = [
     path: "/api/v1/calls/:id/end",
     auth: true,
     description: "Hang up and close the call room",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/calls/admin/provider",
+    auth: true,
+    description: "Admins: whether the call provider is configured on the server (never the credentials)",
   },
   {
     method: "POST",
@@ -166,7 +116,7 @@ export const ROUTES = [
     method: "POST",
     path: "/api/v1/live/webhook",
     auth: false,
-    description: "LiveKit signed webhooks (signature checked)",
+    description: "LiveKit signed webhooks for voice and video calls (signature checked)",
   },
   {
     method: "POST",
@@ -192,7 +142,18 @@ export const ROUTES = [
     auth: false,
     description: "Razorpay payment events (signature checked)",
   },
+  {
+    method: "POST",
+    path: "/api/v1/hooks/send-sms",
+    auth: false,
+    description: "Supabase Auth's Send SMS hook for phone codes (signature checked; limits enforced)",
+  },
 ] as const;
+
+/** The static path segments of the documented routes, for error reports that must not carry ids or user text. */
+const ROUTE_SEGMENTS: ReadonlySet<string> = new Set(
+  ROUTES.flatMap((r) => r.path.split("/")).filter((seg) => seg && !seg.startsWith(":")),
+);
 
 /** Data access the routes depend on. */
 export interface ProfileStore {
@@ -207,8 +168,9 @@ export interface AppDeps {
   verifyToken: TokenVerifier | null;
   /** Returns the store for an authenticated request (Supabase uses the caller's token). */
   storeFor: (req: Request) => ProfileStore;
-  /** SOULMATE LIVE (optional: without it the live routes return 503). */
-  live?: LiveDeps;
+  /** Voice and video calls over LiveKit (optional: without it the call routes return 503). Live rooms and live
+   * streaming were removed (task 1b): /api/v1/live/* answers 410, except the signed LiveKit webhook calls rely on. */
+  live?: CallDeps;
   /** LiveKit webhooks (optional: without them the webhook route returns 503). */
   webhook?: WebhookDeps;
   /** Server-side account deletion (optional: without it DELETE /api/v1/account returns 503). */
@@ -227,6 +189,10 @@ export interface AppDeps {
   payoutWebhook?: PayoutWebhookDeps | null;
   /** Razorpay test-mode token purchases (optional: without it the payment routes return 503). */
   payments?: PaymentDeps | null;
+  /** Error monitoring (optional: without it unhandled errors are only logged). Events are redacted before sending. */
+  monitor?: Monitor;
+  /** Supabase Auth's Send SMS hook (optional: without it the route answers 503 in the hook's error format). */
+  smsHook?: SmsHookDeps | null;
 }
 
 /** "abc123" for https://abc123.supabase.co; the bare host for a custom domain; null when unset. */
@@ -254,12 +220,15 @@ export function createApp({
   verification,
   payoutWebhook,
   payments,
+  monitor,
+  smsHook,
 }: AppDeps) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.TRUST_PROXY ?? (config.NODE_ENV === "production" ? 1 : 0));
   app.use(helmet());
-  app.use(cors({ origin: config.CORS_ORIGINS }));
+  // Date is exposed so the website can judge sign-in expiry by the server clock, not a possibly wrong device clock.
+  app.use(cors({ origin: config.CORS_ORIGINS, exposedHeaders: ["Date"] }));
   // Before the JSON parser: the webhook signature covers the raw body. Not behind requireAuth: LiveKit signs it.
   app.use(
     "/api/v1/live/webhook",
@@ -269,6 +238,15 @@ export function createApp({
   app.use("/api/v1/verification/webhook", verificationWebhookRouter(verification ?? null));
   app.use("/api/v1/payouts/webhook", payoutWebhookRouter(payoutWebhook ?? null));
   app.use("/api/v1/payments/razorpay/webhook", razorpayWebhookRouter(payments ?? null));
+  // Signed by Supabase Auth over the raw body (Standard Webhooks); not behind requireAuth.
+  if (smsHook) app.use("/api/v1/hooks/send-sms", smsHookRouter(smsHook));
+  else
+    app.post("/api/v1/hooks/send-sms", (_req, res) => {
+      // Supabase's hook format: a refusal is HTTP 200 with the error in the body, passed on to the app.
+      res
+        .status(200)
+        .json({ error: { http_code: 503, message: "SMS verification isn't switched on for RentMate yet." } });
+    });
   app.use(express.json({ limit: "100kb" }));
 
   // Root: what this service is and how to use it. Never includes configuration values.
@@ -356,6 +334,10 @@ export function createApp({
       const { photosRemoved } = await accountFor(req).deleteAccount(req.user!.id);
       res.status(200).json({ deleted: true, photosRemoved });
     } catch (err) {
+      if (err instanceof AccountDeletionError && err.stage === "blocked") {
+        res.status(409).json({ error: err.message, stage: err.stage });
+        return;
+      }
       if (err instanceof AccountDeletionError) {
         res.status(502).json({
           error: `${err.message} Your account was not deleted; please try again.`,
@@ -409,13 +391,14 @@ export function createApp({
   api.use("/places", placesRouter(placesDeps));
   api.use("/bookings", bookingPlaceRouter(placesDeps));
 
+  // Live rooms and live streaming were removed (task 1b; the database also refuses them). The signed webhook above
+  // stays mounted: LiveKit sends call-room events there.
+  api.use("/live", (_req, res) => {
+    res.status(410).json({ error: "Live streaming is no longer available" });
+  });
   if (live) {
-    api.use("/live", liveRouter(live));
     api.use("/calls", callsRouter(live));
   } else {
-    api.use("/live", (_req, res) => {
-      res.status(503).json({ error: "Live streaming is not configured" });
-    });
     api.use("/calls", (_req, res) => {
       res.status(503).json({ error: "Calls are not configured" });
     });
@@ -427,8 +410,27 @@ export function createApp({
     res.status(404).json({ error: "Not found" });
   });
 
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    // Client errors raised before a route runs (malformed or oversized JSON): answer with their status. They are not
+    // reported: anyone can cause them, and their messages quote the request body.
+    const status =
+      (err as { status?: unknown; statusCode?: unknown })?.status ??
+      (err as { statusCode?: unknown })?.statusCode;
+    const type = (err as { type?: unknown })?.type;
+    const bodyParserError =
+      typeof type === "string" &&
+      (type.startsWith("entity.") || type === "encoding.unsupported" || type === "charset.unsupported");
+    if (bodyParserError && typeof status === "number" && status >= 400 && status < 500) {
+      res.status(status).json({ error: status === 413 ? "Request body too large" : "Invalid request body" });
+      return;
+    }
     console.error("[api] unhandled error:", err instanceof Error ? err.message : err);
+    monitor?.captureException(err, {
+      // The route as a template of the documented paths (for example /api/v1/calls/:param/join): never the URL's
+      // values, query string, body or headers.
+      request: { method: req.method, route: safeRoute(req.originalUrl, [], ROUTE_SEGMENTS) ?? "(unknown)" },
+      ...(req.user?.id ? { userId: req.user.id } : {}),
+    });
     res.status(500).json({ error: "Internal server error" });
   });
 

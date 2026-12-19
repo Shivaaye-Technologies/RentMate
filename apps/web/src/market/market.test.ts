@@ -392,3 +392,55 @@ describe("meetup check-in (shared with Android)", () => {
     expect(normaliseCheckInCode("12 34 56")).toBe("123456");
   });
 });
+
+describe("marketError never shows raw database text (website and Android companion editor)", () => {
+  it("hides technical wording but keeps messages RentMate wrote for members", () => {
+    expect(
+      marketError({
+        code: "42501",
+        message: 'new row violates row-level security policy for table "companion_services"',
+      }),
+    ).toBe("You can't do that.");
+    expect(
+      marketError({ code: "XX000", message: 'relation "public.companion_profiles" does not exist' }),
+    ).not.toMatch(/relation/);
+    expect(
+      marketError({ code: "P0001", message: 'null value in column "title" violates not-null constraint' }),
+    ).toBe("Something went wrong. Please try again.");
+    expect(marketError({ code: "PGRST301", message: "JWT expired" })).toBe(
+      "Something went wrong. Please try again.",
+    );
+    expect(marketError({ code: "P0001", message: "This service is not available." })).toBe(
+      "This service is not available.",
+    );
+  });
+  it("turns the marketplace chat verification refusal into the Verification hint (20261218100000)", () => {
+    const member = marketError({
+      code: "P0001",
+      details: "verification:phone,email,selfie",
+      message: "Verify your phone, email, selfie before messaging companions.",
+    });
+    expect(member).toMatch(/phone number, email address and selfie/);
+    expect(member).toMatch(/Profile → Verification/);
+    const companion = marketError({
+      code: "P0001",
+      details: "verification:selfie,government_id",
+      message: "Verify your selfie, government_id before replying to members.",
+    });
+    expect(companion).toMatch(/selfie/);
+    expect(companion).not.toMatch(/government_id/);
+    expect(companion).toMatch(/Verification/);
+  });
+  it("names a contact-detail refusal on a profile field", () => {
+    expect(marketError({ code: "23514", details: "contact:phone", message: "x" })).toMatch(/phone/i);
+  });
+  it("the Android companion editor uses it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(
+      new URL("../../../mobile/app/(app)/companion-profile.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(src).toContain("marketError(error)");
+    expect(src).not.toContain("bookingErrorMessage");
+  });
+});

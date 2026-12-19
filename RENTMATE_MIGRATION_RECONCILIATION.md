@@ -117,6 +117,10 @@ Not yet applied on staging:
    11. `20261203112000_concurrency_hardening`;
    12. `20261203120000_web_token_payments`. See `docs/RENTMATE_STAGING_ANDROID_ACCEPTANCE.md` for the tests after each.
 
+   **Updated 2026-12-03:** the list above omits `20261201120000_no_show_respects_meetup_evidence_forward` (idempotent
+   on staging) and the later files `20261203130000` to `20261203190000`. The complete, current order is in
+   `docs/DEPLOYMENT_MIGRATION_ORDER.md`, which supersedes this list for ordering.
+
    After each one, check `select name from supabase_migrations.schema_migrations order by version desc limit 1` and
    compare the md5 of its statements with the file.
 

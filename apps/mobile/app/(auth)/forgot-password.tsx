@@ -11,9 +11,10 @@ export default function ForgotPassword() {
   const [sent, setSent] = useState(false);
 
   async function submit() {
-    if (!authClient) return;
+    if (!authClient || busy) return;
     setBusy(true);
     setError(null);
+    setFieldError(null);
     const r = await requestPasswordReset(authClient, email, resetUrl());
     setBusy(false);
     if (r.ok) return setSent(true);
@@ -26,8 +27,9 @@ export default function ForgotPassword() {
       <Screen>
         <Title>Check your email</Title>
         <Body>
-          If {email.trim()} has a RentMate account, we sent a link to choose a new password. Open it on this
-          phone.
+          Your request was accepted. If {email.trim()} has a RentMate account, we sent a link to choose a new
+          password. Open it on this phone, in the RentMate app. The link works once; a newer email replaces
+          it.
         </Body>
       </Screen>
     );

@@ -18,6 +18,13 @@ export type Booking = {
   meeting_point: string;
   status: BookingStatus;
   checked_in_at?: string | null;
+  meeting_place_kind?: "google_place" | "custom" | null;
+  meeting_place_id?: string | null;
+  meeting_place_name?: string | null;
+  meeting_place_address?: string | null;
+  meeting_lat?: number | null;
+  meeting_lng?: number | null;
+  meeting_place_confirmed_at?: string | null;
 };
 
 export type BookingAction = "accept" | "reject" | "cancel" | "complete" | "dispute";

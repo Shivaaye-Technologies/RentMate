@@ -1,3 +1,4 @@
+import { BOOKING_RPC } from "../../../../src/lib/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Text } from "react-native";
@@ -71,7 +72,7 @@ export default function NewBooking() {
     if (!supabase || !service || !minutes || service.price_tokens == null) return;
     let live = true;
     void supabase
-      .rpc("booking_token_quote", { p_service: service.id, p_minutes: minutes })
+      .rpc(BOOKING_RPC.quote, { p_service: service.id, p_minutes: minutes })
       .single()
       .then(({ data, error: e }) => {
         if (!live) return;
@@ -90,7 +91,7 @@ export default function NewBooking() {
     setError(null);
     const tokens = quote?.token_booking_available === true;
     const { data, error: e } = tokens
-      ? await supabase.rpc("booking_request_with_tokens", {
+      ? await supabase.rpc(BOOKING_RPC.requestWithTokens, {
           p_service: service.id,
           p_starts_at: start,
           p_minutes: minutes,
@@ -98,7 +99,7 @@ export default function NewBooking() {
           p_note: note.trim(),
           p_idempotency_key: key.current,
         })
-      : await supabase.rpc("booking_request", {
+      : await supabase.rpc(BOOKING_RPC.request, {
           p_service: service.id,
           p_starts_at: start,
           p_minutes: minutes,

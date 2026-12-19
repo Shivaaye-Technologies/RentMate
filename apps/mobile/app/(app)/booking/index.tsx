@@ -1,3 +1,4 @@
+import { BOOKING_LIST_LIMIT, BOOKING_RPC, BOOKING_SELECT } from "../../../src/lib/shared";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Text } from "react-native";
@@ -29,19 +30,17 @@ export default function MyBookings() {
       if (!auth.user) return setError("Please sign in again.");
       setMe(auth.user.id);
       // Unanswered requests whose time has passed expire on the server and return their tokens.
-      await supabase.rpc("booking_expire_stale");
+      await supabase.rpc(BOOKING_RPC.expireStale);
       const { data, error: e } = await supabase
         .from("bookings")
-        .select(
-          "id, reference, member_id, companion_id, service_title, starts_at, ends_at, meeting_point, status",
-        )
+        .select(BOOKING_SELECT)
         .order("starts_at", { ascending: false })
-        .limit(100);
+        .limit(BOOKING_LIST_LIMIT);
       if (e) {
         dbFailure("bookings", e);
         return setError(bookingErrorMessage(e));
       }
-      setRows((data ?? []) as Booking[]);
+      setRows((data ?? []) as unknown as Booking[]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load your bookings.");
     }

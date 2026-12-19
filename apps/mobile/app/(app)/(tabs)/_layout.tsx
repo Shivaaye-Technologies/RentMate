@@ -1,5 +1,7 @@
 import { Tabs } from "expo-router";
 import { Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { tabBarMetrics } from "../../../src/lib/tabBar";
 import { usePalette } from "../../../src/ui";
 
 function TabIcon({ symbol, color, focused }: { symbol: string; color: string; focused: boolean }) {
@@ -23,6 +25,8 @@ function TabIcon({ symbol, color, focused }: { symbol: string; color: string; fo
 /** The five main tabs. Light bar, active tab highlighted in lavender. */
 export default function TabsLayout() {
   const c = usePalette();
+  // Edge-to-edge Android: the bar must sit above the system navigation bar (3-button or gesture), not under it.
+  const bar = tabBarMetrics(useSafeAreaInsets().bottom);
   return (
     <Tabs
       backBehavior="history"
@@ -35,9 +39,9 @@ export default function TabsLayout() {
           backgroundColor: c.tabBar,
           borderTopWidth: 1,
           borderTopColor: c.border,
-          height: 72,
-          paddingTop: 8,
-          paddingBottom: 10,
+          height: bar.height,
+          paddingTop: bar.paddingTop,
+          paddingBottom: bar.paddingBottom,
         },
         tabBarLabelStyle: { fontSize: 12, fontWeight: "700" },
       }}

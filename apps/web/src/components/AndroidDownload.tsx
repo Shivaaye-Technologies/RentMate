@@ -1,0 +1,41 @@
+import { androidDownload, type AndroidDownload as Download } from "../androidRelease";
+
+/** "Download the Android app": the official link when a verified release exists, otherwise "coming soon". */
+export function AndroidDownload({ download = androidDownload() }: { download?: Download }) {
+  return (
+    <section className="panel android-download" aria-labelledby="android-download-title">
+      <h2 id="android-download-title" className="display-sm">
+        RentMate for Android
+      </h2>
+      {download.kind === "apk" ? (
+        <>
+          <p>Same account, same bookings, wallet and chats as the website.</p>
+          <a className="btn" href={download.url} rel="noopener noreferrer">
+            Download Android app (v{download.versionName})
+          </a>
+          <details>
+            <summary className="small">How to install safely</summary>
+            <ol className="small">
+              <li>
+                Download only from this page. RentMate never sends APK files by chat, email or WhatsApp.
+              </li>
+              <li>
+                Android will ask you to allow installs from your browser ("unknown sources"). Allow it for
+                this install only, then turn it off again in Settings.
+              </li>
+              <li>
+                Optional check: the file's SHA-256 must be <code className="hash">{download.sha256}</code>.
+              </li>
+              <li>Android 8.0 or newer. You must be 18 or older to use RentMate.</li>
+            </ol>
+          </details>
+        </>
+      ) : (
+        <p className="muted">
+          Android app coming soon. Until it is published, use RentMate here on the website; your account will
+          work in the app too.
+        </p>
+      )}
+    </section>
+  );
+}

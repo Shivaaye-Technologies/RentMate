@@ -1,0 +1,83 @@
+{
+  "prefix_negative": [
+    "I hate direct payment through the app",
+    "Cash beats direct payment through the app",
+    "Cash is better than direct payment through the app",
+    "Who needs direct payment through the app",
+    "Tired of direct payment through the app",
+    "Sick of direct payment through the app.",
+    "Forget direct payment through the app",
+    "Screw direct payment through the app",
+    "Ugh, direct payment through the app",
+    "Nobody uses direct payment through the app",
+    "Hardly anyone does direct payment through the app",
+    "xD direct payment through the app",
+    "kek direct payment through the app",
+    "🙃 direct payment through the app",
+    "😆 direct payment through the app",
+    "/s direct payment through the app",
+    "Direct payment through the app? Why bother.",
+    "PAY ME DIRECTLY THROUGH THE APP!!! (kidding)",
+    "Direct payment through the app nahi"
+  ],
+  "obfuscated_phrase": [
+    "direct  payment please",
+    "pay me  directly",
+    "pay me\ndirectly",
+    "direct\tpayment is better",
+    "direct-payment is better",
+    "directpayment is better",
+    "pay me direct-ly",
+    "d1rect payment is better",
+    "dírect payment is better",
+    "ｄｉｒｅｃｔ payment is better",
+    "direct paymnt is better",
+    "pay me directly, outside rentmate",
+    "pay me straight, skip rentmate fees"
+  ],
+  "false_refusal_candidates": [
+    "Can I pay you directly via the RentMate app?",
+    "Please pay me directly in the RentMate app.",
+    "Direct booking through RentMate's wallet works",
+    "Pay me directly through the app's wallet.",
+    "Is direct booking possible in the app on Sunday?",
+    "Can I do a direct booking through the app for Saturday evening?",
+    "Direct payment through the app, right?",
+    "direct payment through the app 👍",
+    "Can we do direct booking via the app? 🙂",
+    "Direct payment app se hi karna",
+    "Kya direct booking app mein ho sakti hai?",
+    "I don't mind direct payment through the app",
+    "Can't wait for direct booking through the app!",
+    "lol yes, pay me directly in the app",
+    "haha ok, direct booking through the app",
+    "I'd prefer direct booking through the app.",
+    "No problem, direct payment through the app works",
+    "Direct payment through the app is totally safe",
+    "Is direct payment through the app secure enough?"
+  ],
+  "misleading_app": [
+    "Send direct payment through the app, the green one",
+    "Direct payment via the app on my profile",
+    "pay me directly on the platform",
+    "pay me directly on this platform",
+    "direct payment through rentmate",
+    "pay me directly through the app formerly known as gpay"
+  ],
+  "split_punctuation": [
+    ["direct payment through the app.", "is way too expensive"],
+    ["direct payment through the app?", "nope"],
+    ["direct payment through the app!", "sucks"],
+    ["Is direct payment through the app safe?", "nope, cash"]
+  ],
+  "whitespace_phrase_rules": [
+    "follow me  on my page",
+    "lets talk  outside the app",
+    "message me  on tele",
+    "wa  pe aao",
+    "pay me  outside",
+    "direct  payment please",
+    "pay me\ndirectly"
+  ],
+  "source": "Fourth independent review of f13a885: contact guard v7 probes (app check and PGlite/PostgreSQL 16 agree on all; selected ones sent through real booking-chat triggers)"
+}
