@@ -158,10 +158,20 @@ begin
   end;
   reset role;
 
-  -- ===== Account deletion removes the member's wallet and ledger with the account =====
+  -- ===== Account deletion and the member's wallet and ledger =====
+  -- Since 20261218090000 they are kept (financial_records_retained.sql covers it in depth); before it, they cascaded.
+  -- The rollback rehearsal runs this suite in both states, so the expectation follows the schema in front of it.
+  select count(*) into e1 from public.token_ledger where user_id = b;
+  t := case when exists (select 1 from pg_constraint where conname = 'token_ledger_user_id_fkey') then 'cascade' else 'kept' end;
   delete from auth.users where id = b; -- policy-guard: allow (account deletion path)
   select count(*) into n from public.token_ledger where user_id = b;
-  r := r || case when n = 0 then 'ok deleting an account removes its wallet and ledger; ' else 'FAIL ledger left; ' end;
+  if t = 'kept' then
+    r := r || case when n = e1 and n > 0 and exists (select 1 from public.token_wallets where user_id = b)
+                   then 'ok deleting an account keeps its wallet and ledger for accounting; ' else 'FAIL ledger lost; ' end;
+  else
+    r := r || case when n = 0 then 'ok (before 20261218090000) deleting an account removed its wallet and ledger; '
+                   else 'FAIL ledger left under the old rule; ' end;
+  end if;
 
   raise exception 'ROLLED BACK. RESULTS: %', r;
 end $$;

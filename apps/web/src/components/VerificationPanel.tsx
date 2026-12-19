@@ -12,6 +12,13 @@ import {
   type CheckState,
 } from "../verificationStates";
 import { Icon } from "./Icon";
+import {
+  RESEND_SECONDS,
+  confirmPhoneCode,
+  maskedPhone,
+  sendPhoneCode,
+  type PhoneAuth,
+} from "../phoneVerification";
 
 /**
  * Profile → Verification. Shows only what the database confirms: per-check states from my_verification_progress (the
@@ -26,6 +33,8 @@ export function VerificationPanel({ me, companion: forced }: { me?: string; comp
   // People with a companion profile also see the government ID and age check.
   const [hasCompanionProfile, setHasCompanionProfile] = useState(false);
   const companion = forced ?? hasCompanionProfile;
+  // Bumped after a confirmed phone code so the checks are read again from the server.
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -56,7 +65,7 @@ export function VerificationPanel({ me, companion: forced }: { me?: string; comp
     return () => {
       live = false;
     };
-  }, [me, forced]);
+  }, [me, forced, reload]);
 
   const steps = verificationSteps(status, companion);
   const prog = states ? progress(states) : null;
@@ -105,6 +114,7 @@ export function VerificationPanel({ me, companion: forced }: { me?: string; comp
           );
         })}
       </ul>
+      {states && states.phone !== "verified" && <PhoneCodeForm onVerified={() => setReload((n) => n + 1)} />}
       {status && !status.selfie && (
         <p className="muted small">
           Selfie and ID checks open here once RentMate&apos;s verification partner is connected.
@@ -116,5 +126,121 @@ export function VerificationPanel({ me, companion: forced }: { me?: string; comp
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * Phone check: Supabase Auth texts a 6-digit code (through RentMate's SMS hook, which enforces the limits) and confirms
+ * it. Until an SMS provider is switched on, sending answers with a clear message and the number is not changed.
+ */
+function PhoneCodeForm({ onVerified }: { onVerified: () => void }) {
+  const auth = supabase.auth as unknown as PhoneAuth;
+  const [typed, setTyped] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+  const [msg, setMsg] = useState<{ kind: "error" | "info"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  async function send(number: string) {
+    setBusy(true);
+    setMsg(null);
+    const r = await sendPhoneCode(auth, number);
+    setBusy(false);
+    if (!r.ok) return setMsg({ kind: "error", text: r.message });
+    setSentTo(r.phone);
+    setCode("");
+    setWait(RESEND_SECONDS);
+    setMsg({ kind: "info", text: `Code sent to ${maskedPhone(r.phone)}. It expires in a few minutes.` });
+  }
+  async function confirm() {
+    if (!sentTo) return;
+    setBusy(true);
+    const r = await confirmPhoneCode(auth, sentTo, code);
+    setBusy(false);
+    if (!r.ok) return setMsg({ kind: "error", text: r.message });
+    setMsg({ kind: "info", text: "Phone number confirmed." });
+    onVerified();
+  }
+
+  return (
+    <form
+      className="phone-verify"
+      aria-label="Verify your phone number"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void (sentTo ? confirm() : send(typed));
+      }}
+    >
+      {!sentTo ? (
+        <label className="field">
+          <span>Mobile number</span>
+          <input
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="98765 43210"
+            maxLength={16}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+        </label>
+      ) : (
+        <label className="field">
+          <span>6-digit code</span>
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+          />
+        </label>
+      )}
+      <button className="btn" type="submit" disabled={busy}>
+        {busy ? "Please wait…" : sentTo ? "Confirm number" : "Send code"}
+      </button>
+      {sentTo && (
+        <p className="small">
+          <button
+            type="button"
+            className="btn link"
+            disabled={busy || wait > 0}
+            onClick={() => void send(sentTo)}
+          >
+            {wait > 0 ? `Send a new code in ${wait}s` : "Send a new code"}
+          </button>{" "}
+          ·{" "}
+          <button
+            type="button"
+            className="btn link"
+            disabled={busy}
+            onClick={() => {
+              setSentTo(null);
+              setCode("");
+              setMsg(null);
+              setWait(0);
+            }}
+          >
+            Use a different number
+          </button>
+        </p>
+      )}
+      {msg && (
+        <p
+          className={msg.kind === "error" ? "error" : "muted small"}
+          role={msg.kind === "error" ? "alert" : "status"}
+        >
+          {msg.text}
+        </p>
+      )}
+    </form>
   );
 }

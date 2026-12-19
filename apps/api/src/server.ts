@@ -9,18 +9,21 @@ import { SupabaseProfileStore } from "./supabaseStore.js";
 import { SupabaseAccountDeleter } from "./account.js";
 import { buildRegistry } from "./live/providers.js";
 import { SupabaseIntegrationStore, SupabaseLiveStore } from "./live/store.js";
-import { drainKicks } from "./live/webhook.js";
 import { GooglePlayClient, parseServiceAccount } from "./billing/googlePlay.js";
 import { SupabaseBillingStore } from "./billing/store.js";
 import { SupabasePushDeviceStore } from "./push/store.js";
 import { SupabaseVerificationStore } from "./verification/store.js";
 import { SupabasePayoutStore } from "./payouts/store.js";
-import { SandboxPayoutProvider, startPayoutWorker } from "./payouts/worker.js";
 import { RazorpayClient } from "./payments/razorpay.js";
 import { SupabaseMemberPaymentStore, SupabaseSystemPaymentStore } from "./payments/store.js";
-import { startBookingExpiry, SupabaseBookingJobs } from "./jobs/bookingExpiry.js";
+import { buildJobs, configSecrets, startJobLoop } from "./jobs/runner.js";
+import { monitoringFromEnv } from "./monitoring.js";
+import { SupabaseSmsGate } from "./sms/hook.js";
+import { hostname } from "node:os";
 
 const config = loadConfig();
+// Error monitoring: off unless MONITORING_INGEST_URL is set (docs/ERROR_MONITORING.md). Events are redacted.
+const monitor = monitoringFromEnv(process.env, "api", fetch, configSecrets(config));
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = config;
 const supabaseReady = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -120,8 +123,22 @@ const payments =
       }
     : null;
 
+// Phone codes: Supabase Auth's Send SMS hook. No SMS provider exists in this build (sender: null), so every code is
+// refused until one is chosen, contracted and DLT-registered (docs/PHONE_VERIFICATION.md).
+const smsHook =
+  supabaseReady && config.SMS_HOOK_SECRET && config.SMS_HOOK_DB_SECRET
+    ? {
+        secret: config.SMS_HOOK_SECRET,
+        gate: new SupabaseSmsGate(SUPABASE_URL!, SUPABASE_ANON_KEY!, config.SMS_HOOK_DB_SECRET),
+        sender: null,
+        ...(config.SMS_TEMPLATE ? { template: config.SMS_TEMPLATE } : {}),
+      }
+    : null;
+
 const app = createApp({
   config,
+  monitor,
+  smsHook,
   verification,
   payoutWebhook,
   payments,
@@ -164,30 +181,36 @@ const app = createApp({
   },
 });
 
-// Remove blocked, suspended or removed people from rooms they are already in (every 3 seconds).
-if (integration && providers.get("livekit")?.configured) {
-  let running = false;
-  setInterval(() => {
-    if (running) return;
-    running = true;
-    drainKicks(providers, integration)
-      .catch((err) => console.error("[api] room removal failed:", err instanceof Error ? err.message : err))
-      .finally(() => {
-        running = false;
-      });
-  }, 3000).unref();
+// Background jobs (booking expiry, no-show refunds, settlement, map purge, payouts every minute; LiveKit room removal
+// every 3 seconds). IN_PROCESS_JOBS=frequent leaves the money jobs to a scheduled worker and keeps room removal here;
+// IN_PROCESS_JOBS=false leaves everything to an always-on worker (src/worker.ts, docs/BACKGROUND_JOBS.md), so a
+// sleeping API never delays a refund or payout. Running both is safe: every job locks its own rows.
+if (config.IN_PROCESS_JOBS !== "false") {
+  const groups = buildJobs(config);
+  const secrets = configSecrets(config);
+  const opts = {
+    holder: `api:${hostname()}:${process.pid}`.slice(0, 80),
+    leases: groups.leases,
+    log: (m: string) => console.log(m.replace("[jobs]", "[api]")),
+    logError: (m: string) => console.error(m.replace("[jobs]", "[api]")),
+    report: (err: unknown, ctx: { job: string; attempts: number }) =>
+      monitor.captureException(err, { tags: { job: ctx.job }, extra: { attempts: ctx.attempts } }),
+  };
+  if (config.IN_PROCESS_JOBS === "true" && groups.minute.length)
+    void startJobLoop(groups.minute, 60_000, opts, secrets).tick();
+  if (groups.frequent.length)
+    startJobLoop(groups.frequent, 3_000, { ...opts, retries: 0, timeoutMs: 10_000 }, secrets);
 }
 
-// Booking jobs: stale requests expire (holds refunded); finished token bookings settle or go to moderator review.
-if (supabaseReady && config.BOOKING_JOBS_DB_SECRET) {
-  startBookingExpiry(
-    new SupabaseBookingJobs(SUPABASE_URL!, SUPABASE_ANON_KEY!, config.BOOKING_JOBS_DB_SECRET),
-  );
-}
-
-if (payoutStore && config.PAYOUT_PROVIDER === "sandbox") {
-  startPayoutWorker(payoutStore, new SandboxPayoutProvider());
-}
+// Crashes are reported (redacted) before the process exits, as Node would exit by default; the platform restarts it.
+// The full stack stays in the local log.
+const crash = (kind: string, err: unknown) => {
+  console.error(`[api] ${kind}:`, err instanceof Error ? (err.stack ?? err.message) : "non-error value");
+  monitor.captureException(err, { tags: { kind } });
+  void monitor.flush(2000).finally(() => process.exit(1));
+};
+process.on("unhandledRejection", (reason) => crash("unhandledRejection", reason));
+process.on("uncaughtException", (err) => crash("uncaughtException", err));
 
 const server = app.listen(config.PORT, () => {
   // Logs the port the socket actually bound, not values copied from the configuration.

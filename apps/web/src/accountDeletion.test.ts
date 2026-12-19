@@ -54,4 +54,14 @@ describe("deleteAccountViaServer", () => {
     await expect(deleteAccountViaServer("tok", "https://api", failed)).rejects.toThrow(/not deleted/);
     await expect(deleteAccountViaServer("tok", "https://api", reply(401))).rejects.toThrow(/401/);
   });
+
+  it("shows why deletion is blocked while money is in flight (409)", async () => {
+    const blocked = reply(409, {
+      error: "Your account can't be deleted yet because you have tokens held for a booking.",
+      stage: "blocked",
+    });
+    await expect(deleteAccountViaServer("tok", "https://api", blocked)).rejects.toThrow(
+      /tokens held for a booking/,
+    );
+  });
 });

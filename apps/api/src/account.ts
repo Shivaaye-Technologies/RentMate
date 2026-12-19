@@ -6,7 +6,23 @@ export interface AccountDeleter {
   deleteAccount(userId: string): Promise<{ photosRemoved: number }>;
 }
 
-export type AccountDeletionStage = "photos" | "account";
+/** "blocked": money is in flight for the account (a booking hold or an open withdrawal); nothing was deleted. */
+export type AccountDeletionStage = "photos" | "account" | "blocked";
+
+/** Why the database refuses to delete an account (public.my_account_deletion_blockers, 20261218090000). */
+const BLOCKER_TEXT: Record<string, string> = {
+  booking_tokens_held: "you have tokens held for a booking",
+  companion_booking_open: "you have a booking that is not finished",
+  withdrawal_open: "you have a withdrawal in progress",
+  booking_disputed: "a booking of yours is under dispute",
+  payment_in_progress: "a token purchase is still being processed",
+  call_billing_pending: "a recent call has not been billed yet",
+};
+
+export function deletionBlockedMessage(blockers: string[]): string {
+  const reasons = blockers.map((b) => BLOCKER_TEXT[b] ?? "money is still in progress on your account");
+  return `Your account can't be deleted yet because ${[...new Set(reasons)].join(" and ")}. Finish or cancel it first, then try again.`;
+}
 
 export class AccountDeletionError extends Error {
   constructor(
@@ -45,7 +61,17 @@ export class SupabaseAccountDeleter implements AccountDeleter {
     return (data ?? []).filter((f) => f.id !== null && f.name).map((f) => `${userId}/${f.name}`);
   }
 
+  /** Asks the database what blocks deletion, before any photo is touched. Any failure, including "function not found"
+   * (a database not yet migrated, or a stale schema cache), stops here: no photo is removed without the check. */
+  private async blockers(): Promise<string[]> {
+    const { data, error } = await this.db.rpc("my_account_deletion_blockers");
+    if (error) throw new AccountDeletionError("account", "Couldn't check your account before deleting it.");
+    return Array.isArray(data) ? data.filter((b): b is string => typeof b === "string") : [];
+  }
+
   async deleteAccount(userId: string): Promise<{ photosRemoved: number }> {
+    const blocked = await this.blockers();
+    if (blocked.length > 0) throw new AccountDeletionError("blocked", deletionBlockedMessage(blocked));
     let removed = 0;
     for (let round = 0; ; round++) {
       const names = await this.listOwn(userId);
@@ -58,6 +84,9 @@ export class SupabaseAccountDeleter implements AccountDeleter {
     }
     const { error } = await this.db.rpc("delete_my_account");
     if (error) {
+      // 55006: money went in flight between the check and the delete (a booking or withdrawal opened meanwhile).
+      if (error.code === "55006")
+        throw new AccountDeletionError("blocked", deletionBlockedMessage((error.details ?? "").split(",")));
       // P0001: a photo appeared after the folder was emptied (for example an upload from another device).
       throw new AccountDeletionError(
         "account",

@@ -74,6 +74,34 @@ const EnvSchema = z.object({
    */
   BOOKING_JOBS_DB_SECRET: z.string().min(32).optional(),
   /**
+   * Background job leases and heartbeats (public.jobs_claim / jobs_finish, admins see public.admin_job_health). Must
+   * match private.set_integration_secret('job_runner', ...). Optional: without it the jobs still run, with no lease
+   * or heartbeat.
+   */
+  JOB_RUNNER_DB_SECRET: z.string().min(32).optional(),
+  /**
+   * Where the background jobs run (docs/BACKGROUND_JOBS.md). "true" (default): all of them in the API process.
+   * "frequent": only LiveKit room removal (every 3 s) in the API; a scheduled worker (npm run worker:once) runs the
+   * money jobs. "false": none in the API; an always-on worker (npm run worker) runs all of them.
+   */
+  IN_PROCESS_JOBS: z.enum(["true", "frequent", "false"]).default("true"),
+  /**
+   * Phone codes: Supabase Auth's Send SMS hook secret ("v1,whsec_..." from the dashboard) and the database secret for
+   * public.sms_hook_admit (private.set_integration_secret('sms_hook', ...)). No SMS provider exists in this build, so
+   * even when both are set every code is refused with "SMS verification isn't switched on" (docs/PHONE_VERIFICATION.md).
+   */
+  SMS_HOOK_SECRET: z
+    .string()
+    .regex(/^(v1,)?whsec_[A-Za-z0-9+/=]{24,}$/, 'must be the Supabase hook secret ("v1,whsec_...")')
+    .optional(),
+  SMS_HOOK_DB_SECRET: z.string().min(32).optional(),
+  /** The message text with {code}; must match the TRAI DLT-registered template once one exists. */
+  SMS_TEMPLATE: z
+    .string()
+    .max(160)
+    .refine((t) => t.includes("{code}"), "must contain {code}")
+    .optional(),
+  /**
    * Google Maps Platform server key (Places API (New) and Routes API only; restrict it to those APIs). Never sent to
    * browsers: the web app uses its own referrer-restricted Maps JavaScript key. Without it the place routes answer 503.
    */
@@ -124,6 +152,9 @@ export const SECRET_KEYS = [
   "BILLING_DB_SECRET",
   "GOOGLE_PLAY_RTDN_TOKEN",
   "BOOKING_JOBS_DB_SECRET",
+  "JOB_RUNNER_DB_SECRET",
+  "SMS_HOOK_SECRET",
+  "SMS_HOOK_DB_SECRET",
   "GOOGLE_MAPS_SERVER_KEY",
   "PLACES_DB_SECRET",
   "VERIFICATION_WEBHOOK_SECRET",

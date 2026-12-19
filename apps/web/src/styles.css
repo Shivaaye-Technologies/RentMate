@@ -4384,6 +4384,14 @@ li.unread {
 }
 
 /* Profile → Verification (only what the database confirms) */
+/* Phone code form in Profile → Verification. */
+.phone-verify {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  max-width: 360px;
+}
+
 .verify-list {
   list-style: none;
   margin: 12px 0 0;

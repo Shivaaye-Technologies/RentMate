@@ -17,6 +17,8 @@ import { pushDevicesRouter } from "./push/routes.js";
 import { verificationWebhookRouter, type VerificationDeps } from "./verification/routes.js";
 import { payoutWebhookRouter, type PayoutWebhookDeps } from "./payouts/routes.js";
 import { paymentsRouter, razorpayWebhookRouter, type PaymentDeps } from "./payments/routes.js";
+import { safeRoute, type Monitor } from "./monitoring.js";
+import { smsHookRouter, type SmsHookDeps } from "./sms/hook.js";
 import type { PushDeviceStore } from "./push/store.js";
 
 // apps/api/package.json sits one level above both src/ (tests) and dist/ (production).
@@ -140,7 +142,18 @@ export const ROUTES = [
     auth: false,
     description: "Razorpay payment events (signature checked)",
   },
+  {
+    method: "POST",
+    path: "/api/v1/hooks/send-sms",
+    auth: false,
+    description: "Supabase Auth's Send SMS hook for phone codes (signature checked; limits enforced)",
+  },
 ] as const;
+
+/** The static path segments of the documented routes, for error reports that must not carry ids or user text. */
+const ROUTE_SEGMENTS: ReadonlySet<string> = new Set(
+  ROUTES.flatMap((r) => r.path.split("/")).filter((seg) => seg && !seg.startsWith(":")),
+);
 
 /** Data access the routes depend on. */
 export interface ProfileStore {
@@ -176,6 +189,10 @@ export interface AppDeps {
   payoutWebhook?: PayoutWebhookDeps | null;
   /** Razorpay test-mode token purchases (optional: without it the payment routes return 503). */
   payments?: PaymentDeps | null;
+  /** Error monitoring (optional: without it unhandled errors are only logged). Events are redacted before sending. */
+  monitor?: Monitor;
+  /** Supabase Auth's Send SMS hook (optional: without it the route answers 503 in the hook's error format). */
+  smsHook?: SmsHookDeps | null;
 }
 
 /** "abc123" for https://abc123.supabase.co; the bare host for a custom domain; null when unset. */
@@ -203,6 +220,8 @@ export function createApp({
   verification,
   payoutWebhook,
   payments,
+  monitor,
+  smsHook,
 }: AppDeps) {
   const app = express();
   app.disable("x-powered-by");
@@ -219,6 +238,15 @@ export function createApp({
   app.use("/api/v1/verification/webhook", verificationWebhookRouter(verification ?? null));
   app.use("/api/v1/payouts/webhook", payoutWebhookRouter(payoutWebhook ?? null));
   app.use("/api/v1/payments/razorpay/webhook", razorpayWebhookRouter(payments ?? null));
+  // Signed by Supabase Auth over the raw body (Standard Webhooks); not behind requireAuth.
+  if (smsHook) app.use("/api/v1/hooks/send-sms", smsHookRouter(smsHook));
+  else
+    app.post("/api/v1/hooks/send-sms", (_req, res) => {
+      // Supabase's hook format: a refusal is HTTP 200 with the error in the body, passed on to the app.
+      res
+        .status(200)
+        .json({ error: { http_code: 503, message: "SMS verification isn't switched on for RentMate yet." } });
+    });
   app.use(express.json({ limit: "100kb" }));
 
   // Root: what this service is and how to use it. Never includes configuration values.
@@ -306,6 +334,10 @@ export function createApp({
       const { photosRemoved } = await accountFor(req).deleteAccount(req.user!.id);
       res.status(200).json({ deleted: true, photosRemoved });
     } catch (err) {
+      if (err instanceof AccountDeletionError && err.stage === "blocked") {
+        res.status(409).json({ error: err.message, stage: err.stage });
+        return;
+      }
       if (err instanceof AccountDeletionError) {
         res.status(502).json({
           error: `${err.message} Your account was not deleted; please try again.`,
@@ -378,8 +410,27 @@ export function createApp({
     res.status(404).json({ error: "Not found" });
   });
 
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    // Client errors raised before a route runs (malformed or oversized JSON): answer with their status. They are not
+    // reported: anyone can cause them, and their messages quote the request body.
+    const status =
+      (err as { status?: unknown; statusCode?: unknown })?.status ??
+      (err as { statusCode?: unknown })?.statusCode;
+    const type = (err as { type?: unknown })?.type;
+    const bodyParserError =
+      typeof type === "string" &&
+      (type.startsWith("entity.") || type === "encoding.unsupported" || type === "charset.unsupported");
+    if (bodyParserError && typeof status === "number" && status >= 400 && status < 500) {
+      res.status(status).json({ error: status === 413 ? "Request body too large" : "Invalid request body" });
+      return;
+    }
     console.error("[api] unhandled error:", err instanceof Error ? err.message : err);
+    monitor?.captureException(err, {
+      // The route as a template of the documented paths (for example /api/v1/calls/:param/join): never the URL's
+      // values, query string, body or headers.
+      request: { method: req.method, route: safeRoute(req.originalUrl, [], ROUTE_SEGMENTS) ?? "(unknown)" },
+      ...(req.user?.id ? { userId: req.user.id } : {}),
+    });
     res.status(500).json({ error: "Internal server error" });
   });
 

@@ -414,6 +414,23 @@ describe("marketError never shows raw database text (website and Android compani
       "This service is not available.",
     );
   });
+  it("turns the marketplace chat verification refusal into the Verification hint (20261218100000)", () => {
+    const member = marketError({
+      code: "P0001",
+      details: "verification:phone,email,selfie",
+      message: "Verify your phone, email, selfie before messaging companions.",
+    });
+    expect(member).toMatch(/phone number, email address and selfie/);
+    expect(member).toMatch(/Profile → Verification/);
+    const companion = marketError({
+      code: "P0001",
+      details: "verification:selfie,government_id",
+      message: "Verify your selfie, government_id before replying to members.",
+    });
+    expect(companion).toMatch(/selfie/);
+    expect(companion).not.toMatch(/government_id/);
+    expect(companion).toMatch(/Verification/);
+  });
   it("names a contact-detail refusal on a profile field", () => {
     expect(marketError({ code: "23514", details: "contact:phone", message: "x" })).toMatch(/phone/i);
   });

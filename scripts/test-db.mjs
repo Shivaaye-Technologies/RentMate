@@ -105,6 +105,10 @@ for (const test of [
   "booking_chat_history.sql",
   "booking_chat_catchup.sql",
   "live_rooms_closed.sql",
+  "financial_records_retained.sql",
+  "marketplace_chat_verification.sql",
+  "job_heartbeats.sql",
+  "sms_hook_limits.sql",
 ]) {
   // Suites written while live rooms were open run inside one transaction that first applies the closure's rollback,
   // so they keep proving the historical feature and the rollback file itself; all of it is rolled back afterwards.
